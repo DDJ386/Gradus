@@ -36,11 +36,8 @@ void cxlalloc_set_log(const char *level);
  *
  * Defaults to the mmap driver if `cxlalloc_init_backend` was not called.
  */
-void cxlalloc_init(const char *name,
-                   size_t size,
-                   uint8_t thread_id,
-                   uint8_t thread_count,
-                   uint8_t process_id,
+void cxlalloc_init(const char *name, size_t size, uint8_t thread_id,
+                   uint8_t thread_count, uint8_t process_id,
                    uint8_t process_count);
 
 bool cxlalloc_is_clean(void);

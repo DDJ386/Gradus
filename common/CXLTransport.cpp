@@ -4,8 +4,7 @@
 
 #include "common/CXLTransport.h"
 
-namespace star
-{
+namespace star {
 
 CXLTransport *cxl_transport = nullptr;
 

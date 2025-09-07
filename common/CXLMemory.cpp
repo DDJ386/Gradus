@@ -4,8 +4,7 @@
 
 #include "common/CXLMemory.h"
 
-namespace star
-{
+namespace star {
 
 CXLMemory cxl_memory;
 

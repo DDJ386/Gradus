@@ -3,8 +3,7 @@
 //
 #include "common/CXL_EBR.h"
 
-namespace star
-{
+namespace star {
 
 CXL_EBR *global_ebr_meta = nullptr;
 

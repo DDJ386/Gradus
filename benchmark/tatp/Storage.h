@@ -4,25 +4,22 @@
 
 #pragma once
 
-#include "core/Table.h"
 #include "benchmark/tatp/Schema.h"
+#include "core/Table.h"
 
-namespace star
-{
+namespace star {
 
-namespace tatp
-{
+namespace tatp {
 struct Storage {
-	subscriber::key subscriber_key;
-	subscriber::value subscriber_value;
+    subscriber::key subscriber_key;
+    subscriber::value subscriber_value;
 
-        access_info::key access_info_key;
-	access_info::value access_info_value;
+    access_info::key access_info_key;
+    access_info::value access_info_value;
 
-        void cleanup()
-        {
-                // do nothing
-        }
+    void cleanup() {
+        // do nothing
+    }
 };
 
 } // namespace tatp

@@ -4,12 +4,11 @@
 
 #pragma once
 
-#include <cstring>
 #include "common/CXLMemory.h"
 #include "protocol/Pasha/SCCManager.h"
+#include <cstring>
 
-namespace star
-{
+namespace star {
 
 /*
  * We maintain one bit for each host in each tuple.
@@ -17,74 +16,71 @@ namespace star
  * otherwise a cacheline flush / non-temporal load is required.
  */
 class SCCWriteThrough : public SCCManager {
-    public:
-        void init_scc_metadata(void *scc_meta, std::size_t cur_host_id)
-        {
-                MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
-                clear_all_bits(*meta);
-                set_bit(*meta, cur_host_id);
+  public:
+    void init_scc_metadata(void *scc_meta, std::size_t cur_host_id) {
+        MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
+        clear_all_bits(*meta);
+        set_bit(*meta, cur_host_id);
+    }
+
+    void do_read(void *scc_meta, std::size_t cur_host_id, void *dst,
+                 const void *src, uint64_t size) {
+        MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
+
+        if (is_bit_set(*meta, cur_host_id) == false) {
+            clflush(src, size);
+            set_bit(*meta, cur_host_id);
+
+            // statistics
+            num_cache_miss.fetch_add(1);
+        } else {
+            // statistics
+            num_cache_hit.fetch_add(1);
         }
 
-        void do_read(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size)
-        {
-                MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
+        // do read
+        std::memcpy(dst, src, size);
+    }
 
-                if (is_bit_set(*meta, cur_host_id) == false) {
-                        clflush(src, size);
-                        set_bit(*meta, cur_host_id);
+    void do_write(void *scc_meta, std::size_t cur_host_id, void *dst,
+                  const void *src, uint64_t size) {
+        MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
 
-                        // statistics
-                        num_cache_miss.fetch_add(1);
-                } else {
-                        // statistics
-                        num_cache_hit.fetch_add(1);
-                }
+        // should always hold for 2PL and Sundial
+        CHECK(is_bit_set(*meta, cur_host_id) == true);
 
-                // do read
-                std::memcpy(dst, src, size);
-        }
+        // clear all the bits except the current host
+        clear_all_bits(*meta);
+        set_bit(*meta, cur_host_id);
 
-        void do_write(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size)
-        {
-                MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
+        // do write
+        std::memcpy(dst, src, size);
+        clwb(dst, size);
+    }
 
-                // should always hold for 2PL and Sundial
-                CHECK(is_bit_set(*meta, cur_host_id) == true);
+  private:
+    using MetaType = uint16_t;
+    static constexpr uint64_t bits_per_word = sizeof(MetaType) * 8;
 
-                // clear all the bits except the current host
-                clear_all_bits(*meta);
-                set_bit(*meta, cur_host_id);
+    // Function to set a bit at a given position in the bitmap
+    static void set_bit(MetaType &bitmap, int bit_index) {
+        CHECK(bit_index < bits_per_word);
+        bitmap |= (1 << bit_index); // Set the specific bit to 1
+    }
 
-                // do write
-                std::memcpy(dst, src, size);
-                clwb(dst, size);
-        }
+    // Function to clear a bit at a given position in the bitmap
+    static void clear_bit(MetaType &bitmap, int bit_index) {
+        CHECK(bit_index < bits_per_word);
+        bitmap &= ~(1 << bit_index); // Clear the specific bit to 0
+    }
 
-    private:
-        using MetaType = uint16_t;
-        static constexpr uint64_t bits_per_word = sizeof(MetaType) * 8;
+    static void clear_all_bits(MetaType &bitmap) { bitmap = 0; }
 
-        // Function to set a bit at a given position in the bitmap
-        static void set_bit(MetaType &bitmap, int bit_index) {
-                CHECK(bit_index < bits_per_word);
-                bitmap |= (1 << bit_index);  // Set the specific bit to 1
-        }
-
-        // Function to clear a bit at a given position in the bitmap
-        static void clear_bit(MetaType &bitmap, int bit_index) {
-                CHECK(bit_index < bits_per_word);
-                bitmap &= ~(1 << bit_index);  // Clear the specific bit to 0
-        }
-
-        static void clear_all_bits(MetaType &bitmap) {
-                bitmap = 0;
-        }
-
-        // Function to check if a bit is set (returns true if set, false if clear)
-        static bool is_bit_set(MetaType &bitmap, int bit_index) {
-                CHECK(bit_index < bits_per_word);
-                return (bitmap & (1 << bit_index)) != 0;
-        }
+    // Function to check if a bit is set (returns true if set, false if clear)
+    static bool is_bit_set(MetaType &bitmap, int bit_index) {
+        CHECK(bit_index < bits_per_word);
+        return (bitmap & (1 << bit_index)) != 0;
+    }
 };
 
 } // namespace star

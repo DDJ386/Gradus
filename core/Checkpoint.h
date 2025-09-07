@@ -1,0 +1,11 @@
+#pragma once
+
+namespace star {
+enum LotusCheckpointScheme {
+    COW_OFF_CHECKPOINT_OFF_LOGGING_OFF = 0,
+    COW_OFF_CHECKPOINT_OFF_LOGGING_ON = 1,
+    COW_ON_CHECKPOINT_OFF_LOGGING_ON = 2,
+    COW_ON_CHECKPOINT_ON_LOGGING_OFF = 3,
+    COW_ON_CHECKPOINT_ON_LOGGING_ON = 4
+};
+}

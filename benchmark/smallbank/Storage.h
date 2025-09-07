@@ -4,28 +4,25 @@
 
 #pragma once
 
-#include "core/Table.h"
 #include "benchmark/smallbank/Schema.h"
+#include "core/Table.h"
 
-namespace star
-{
+namespace star {
 
-namespace smallbank
-{
+namespace smallbank {
 struct Storage {
-	savings::key savings_key;
-	savings::value savings_value;
+    savings::key savings_key;
+    savings::value savings_value;
 
-        checking::key first_checking_key;
-	checking::value first_checking_value;
+    checking::key first_checking_key;
+    checking::value first_checking_value;
 
-        checking::key second_checking_key;
-	checking::value second_checking_value;
+    checking::key second_checking_key;
+    checking::value second_checking_value;
 
-        void cleanup()
-        {
-                // do nothing
-        }
+    void cleanup() {
+        // do nothing
+    }
 };
 
 } // namespace smallbank
