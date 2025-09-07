@@ -20,7 +20,7 @@
 #include "common/Time.h"
 #include "common/WALLogger.h"
 #include "core/Checkpoint.h"
-#include "core/Macros.h"
+// #include "core/Macros.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include <glog/logging.h>

@@ -45,21 +45,17 @@ template <class Database> class TwoPL {
         uint64_t next_tid = 0;
 
         // larger than the TID of any record read or written by the transaction
-
         for (std::size_t i = 0; i < readSet.size(); i++) {
             next_tid = std::max(next_tid, readSet[i].get_tid());
         }
 
         // larger than the worker's most recent chosen TID
-
         next_tid = std::max(next_tid, max_tid);
 
         // increment
-
         next_tid++;
 
         // update worker's most recent chosen TID
-
         max_tid = next_tid;
 
         return next_tid;

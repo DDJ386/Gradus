@@ -28,7 +28,7 @@ struct TwoPLMetadata {
     bool is_valid{false};
 };
 
-uint64_t TwoPLMetadataInit(bool is_tuple_valid = true) {
+inline uint64_t TwoPLMetadataInit(bool is_tuple_valid = true) {
     auto lmeta = new TwoPLMetadata();
     lmeta->is_valid = is_tuple_valid;
     return reinterpret_cast<uint64_t>(lmeta);
