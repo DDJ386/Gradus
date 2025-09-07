@@ -6,9 +6,11 @@
 
 #include "core/Partitioner.h"
 
+#include "common/Zipf.h"
 #include "common/Percentile.h"
 #include "core/Delay.h"
 #include "core/Worker.h"
+#include "core/Checkpoint.h"
 #include "glog/logging.h"
 
 #include "protocol/Aria/Aria.h"
@@ -77,14 +79,14 @@ template <class Workload> class AriaExecutor : public Worker {
 
         if (context.log_path != "" && context.wal_group_commit_time != 0) {
             if (context.lotus_checkpoint ==
-                LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) {
+               static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
                 logger = context.master_logger;
             } else {
                 logger = context.slave_loggers[id];
             }
         } else {
             if (context.lotus_checkpoint ==
-                LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF) {
+               static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
                 logger = context.master_logger;
             } else {
                 logger = context.master_logger;

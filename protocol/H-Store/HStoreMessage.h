@@ -12,6 +12,7 @@
 
 #include "protocol/H-Store/HStoreHelper.h"
 #include "protocol/H-Store/HStoreTransaction.h"
+#include "protocol/TwoPL/TwoPLHelper.h"
 #include "protocol/TwoPL/TwoPLRWKey.h"
 
 namespace star {

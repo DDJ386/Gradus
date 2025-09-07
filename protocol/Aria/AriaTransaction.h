@@ -5,6 +5,7 @@
 #pragma once
 
 #include "common/Operation.h"
+#include "common/WALLogger.h"
 #include "core/Defs.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"

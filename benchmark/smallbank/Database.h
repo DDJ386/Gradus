@@ -12,6 +12,7 @@
 #include "core/Macros.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include "core/Checkpoint.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -81,8 +82,8 @@ class Database {
     }
 
     void initialize(const Context &context) {
-        if (context.lotus_checkpoint == COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
-            context.lotus_checkpoint == COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+        if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
+            context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON )) {
             for (int i = 0; i < 6; ++i) {
                 threadpools.push_back(new ThreadPool(1));
             }

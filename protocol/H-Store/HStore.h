@@ -14,6 +14,7 @@
 #include "protocol/H-Store/HStoreHelper.h"
 #include "protocol/H-Store/HStoreMessage.h"
 #include "protocol/H-Store/HStoreTransaction.h"
+#include "protocol/TwoPL/TwoPLMessage.h"
 #include <glog/logging.h>
 
 namespace star {

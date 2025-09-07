@@ -6,8 +6,10 @@
 #include <vector>
 
 #include "common/DeferCode.h"
+#include "common/Zipf.h"
 #include "core/Executor.h"
 #include "core/Macros.h"
+#include "core/Checkpoint.h"
 #include "protocol/H-Store/HStore.h"
 #include <sys/syscall.h>
 #include <sys/types.h>
@@ -4591,8 +4593,8 @@ class HStoreExecutor
         std::chrono::steady_clock::now();
     bool time_to_checkpoint() {
         if (this->context.lotus_checkpoint ==
-                LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
-            this->context.lotus_checkpoint == COW_OFF_CHECKPOINT_OFF_LOGGING_ON)
+               static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
+            this->context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_ON))
             return false;
         auto now = std::chrono::steady_clock::now();
         if (std::chrono::duration_cast<std::chrono::seconds>(

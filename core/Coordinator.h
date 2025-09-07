@@ -55,8 +55,8 @@ class Coordinator {
             std::string redo_filename = context.log_path + "_group_commit.txt";
             std::string logger_type;
             if (context.lotus_checkpoint ==
-                LotusCheckpointScheme::
-                    COW_ON_CHECKPOINT_ON_LOGGING_OFF) { // logging off so that
+                static_cast<int>(LotusCheckpointScheme::
+                    COW_ON_CHECKPOINT_ON_LOGGING_OFF)) { // logging off so that
                                                         // logging and
                                                         // checkpoint threads
                 // will not compete for bandwidth
@@ -109,7 +109,7 @@ class Coordinator {
                 context.log_path + "_non_group_commit.txt";
             std::string logger_type;
             if (context.lotus_checkpoint ==
-                LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF) {
+                static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
                 logger_type = "Blackhole Logger";
                 context.master_logger = new star::BlackholeLogger(
                     redo_filename, context.emulated_persist_latency);
@@ -245,7 +245,7 @@ class Coordinator {
         std::vector<std::thread> logger_threads;
         if (context.log_path != "" && context.wal_group_commit_time != 0 &&
             context.lotus_checkpoint !=
-                LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) {
+                static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
             logger_threads.emplace_back(
                 &PashaGroupCommitLogger::start,
                 reinterpret_cast<PashaGroupCommitLogger *>(
@@ -480,7 +480,7 @@ class Coordinator {
 
         if (context.log_path != "" && context.wal_group_commit_time != 0 &&
             context.lotus_checkpoint !=
-                LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) {
+                static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
             logger_threads[0].join();
         }
 

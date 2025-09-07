@@ -7,6 +7,7 @@
 #include "common/Message.h"
 #include "common/Operation.h"
 #include "common/WALLogger.h"
+#include "core/Context.h"
 #include "core/Defs.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"

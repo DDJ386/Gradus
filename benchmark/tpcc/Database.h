@@ -22,6 +22,7 @@
 #include "core/Macros.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include "core/Checkpoint.h"
 #include <glog/logging.h>
 
 #include "common/CXLMemory.h"
@@ -139,8 +140,8 @@ class Database {
     }
 
     void initialize(const Context &context) {
-        if (context.lotus_checkpoint == COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
-            context.lotus_checkpoint == COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+        if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
+            context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON )) {
             for (int i = 0; i < 6; ++i) {
                 threadpools.push_back(new ThreadPool(1));
             }
@@ -194,11 +195,11 @@ class Database {
                         warehouseTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_warehouse_vec.push_back(
                         std::make_unique<HStoreCOWTable<
                             997, warehouse::key, warehouse::value,
@@ -248,11 +249,11 @@ class Database {
                                                     partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_district_vec.push_back(
                         std::make_unique<
                             HStoreCOWTable<997, district::key, district::value,
@@ -301,11 +302,11 @@ class Database {
                     customerTableID, partitionID);
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_customer_vec.push_back(
                         std::make_unique<
                             HStoreCOWTable<997, customer::key, customer::value,
@@ -396,11 +397,11 @@ class Database {
                         historyTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_history_vec.push_back(
                         std::make_unique<HStoreCOWTable<
                             997, history::key, history::value,
@@ -449,11 +450,11 @@ class Database {
                         newOrderTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_new_order_vec.push_back(
                         std::make_unique<HStoreCOWTable<
                             997, new_order::key, new_order::value,
@@ -503,11 +504,11 @@ class Database {
                         orderTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_order_vec.push_back(
                         std::make_unique<HStoreCOWTable<
                             997, order::key, order::value, order::KeyComparator,
@@ -562,11 +563,11 @@ class Database {
                                                           partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_order_cust_vec.push_back(
                         std::make_unique<HStoreCOWTable<
                             997, order_customer::key, order_customer::value,
@@ -619,11 +620,11 @@ class Database {
                         orderLineTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_order_line_vec.push_back(
                         std::make_unique<HStoreCOWTable<
                             997, order_line::key, order_line::value,
@@ -673,11 +674,11 @@ class Database {
                         stockTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                     context.lotus_checkpoint ==
-                        COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+                        static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_stock_vec.push_back(
                         std::make_unique<HStoreCOWTable<
                             997, stock::key, stock::value, stock::KeyComparator,
@@ -724,9 +725,9 @@ class Database {
                     TableBTreeOLC<item::key, item::value, item::KeyComparator,
                                   item::ValueComparator>>(itemTableID, 0));
         } else {
-            if (context.lotus_checkpoint == COW_ON_CHECKPOINT_OFF_LOGGING_ON ||
-                context.lotus_checkpoint == COW_ON_CHECKPOINT_ON_LOGGING_OFF ||
-                context.lotus_checkpoint == COW_ON_CHECKPOINT_ON_LOGGING_ON) {
+            if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
+                context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
+                context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                 tbl_item_vec.push_back(
                     std::make_unique<HStoreCOWTable<997, item::key, item::value,
                                                     item::KeyComparator,
