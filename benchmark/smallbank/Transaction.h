@@ -39,13 +39,10 @@ template <class Transaction> class Balance : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    Balance(std::size_t coordinator_id, std::size_t partition_id,
-            std::size_t granule_id, DatabaseType &db,
-            const ContextType &context, RandomType &random,
-            Partitioner &partitioner, std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica),
-          db(db), context(context), random(random), partition_id(partition_id),
-          granule_id(granule_id),
+    Balance(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
+            const ContextType &context, RandomType &random, Partitioner &partitioner, std::size_t ith_replica = 0)
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
+          partition_id(partition_id), granule_id(granule_id),
           query(makeBalanceQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
@@ -55,32 +52,23 @@ template <class Transaction> class Balance : public Transaction {
         storage = nullptr;
     }
 
-    virtual int32_t get_partition_count() override {
-        return query.number_of_parts();
-    }
+    virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override {
-        return query.get_part(ith_partition);
-    }
+    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
+    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
 
-    virtual bool is_single_partition() override {
-        return query.cross_partition == false;
-    }
+    virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time
-                << ith_replica << this->txn_random_seed_start << partition_id
-                << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
+                << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -97,8 +85,7 @@ template <class Transaction> class Balance : public Transaction {
 
     TransactionResult execute(std::size_t worker_id) override {
         storage->cleanup();
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         // Balance, or Bal(N), is a parameterized transaction that represents
         // calculating the total balance for a customer. It looks up Account to
@@ -111,15 +98,13 @@ template <class Transaction> class Balance : public Transaction {
 
         int savingsTableID = savings::tableID;
         storage->savings_key.ACCOUNT_ID = account_id;
-        this->search_for_read(savingsTableID,
-                              context.getPartitionID(account_id),
-                              storage->savings_key, storage->savings_value, 0);
+        this->search_for_read(savingsTableID, context.getPartitionID(account_id), storage->savings_key,
+                              storage->savings_value, 0);
 
         int checkingTableID = checking::tableID;
         storage->first_checking_key.ACCOUNT_ID = account_id;
-        this->search_for_read(
-            checkingTableID, context.getPartitionID(account_id),
-            storage->first_checking_key, storage->first_checking_value, 0);
+        this->search_for_read(checkingTableID, context.getPartitionID(account_id), storage->first_checking_key,
+                              storage->first_checking_value, 0);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -127,15 +112,12 @@ template <class Transaction> class Balance : public Transaction {
         }
         t_local_work.reset();
 
-        auto sum = storage->savings_value.BALANCE +
-                   storage->first_checking_value.BALANCE;
+        auto sum = storage->savings_value.BALANCE + storage->first_checking_value.BALANCE;
 
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override {
-        query = makeBalanceQuery()(context, partition_id, granule_id, random);
-    }
+    void reset_query() override { query = makeBalanceQuery()(context, partition_id, granule_id, random); }
 
   private:
     DatabaseType &db;
@@ -153,15 +135,12 @@ template <class Transaction> class DepositChecking : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    DepositChecking(std::size_t coordinator_id, std::size_t partition_id,
-                    std::size_t granule_id, DatabaseType &db,
-                    const ContextType &context, RandomType &random,
-                    Partitioner &partitioner, std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica),
-          db(db), context(context), random(random), partition_id(partition_id),
-          granule_id(granule_id),
-          query(makeDepositCheckingQuery()(context, partition_id, granule_id,
-                                           random)) {
+    DepositChecking(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
+                    const ContextType &context, RandomType &random, Partitioner &partitioner,
+                    std::size_t ith_replica = 0)
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
+          partition_id(partition_id), granule_id(granule_id),
+          query(makeDepositCheckingQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
 
@@ -170,32 +149,23 @@ template <class Transaction> class DepositChecking : public Transaction {
         storage = nullptr;
     }
 
-    virtual int32_t get_partition_count() override {
-        return query.number_of_parts();
-    }
+    virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override {
-        return query.get_part(ith_partition);
-    }
+    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
+    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
 
-    virtual bool is_single_partition() override {
-        return query.cross_partition == false;
-    }
+    virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time
-                << ith_replica << this->txn_random_seed_start << partition_id
-                << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
+                << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -212,8 +182,7 @@ template <class Transaction> class DepositChecking : public Transaction {
 
     TransactionResult execute(std::size_t worker_id) override {
         storage->cleanup();
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         // DepositChecking, or DC(N,V), is a parameterized transaction that
         // represents making a deposit on the checking account of a customer.
@@ -232,12 +201,10 @@ template <class Transaction> class DepositChecking : public Transaction {
 
         int checkingTableID = checking::tableID;
         storage->first_checking_key.ACCOUNT_ID = account_id;
-        this->search_for_update(
-            checkingTableID, context.getPartitionID(account_id),
-            storage->first_checking_key, storage->first_checking_value, 0);
-        this->update(checkingTableID, context.getPartitionID(account_id),
-                     storage->first_checking_key, storage->first_checking_value,
-                     0);
+        this->search_for_update(checkingTableID, context.getPartitionID(account_id), storage->first_checking_key,
+                                storage->first_checking_value, 0);
+        this->update(checkingTableID, context.getPartitionID(account_id), storage->first_checking_key,
+                     storage->first_checking_value, 0);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -250,10 +217,7 @@ template <class Transaction> class DepositChecking : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override {
-        query = makeDepositCheckingQuery()(context, partition_id, granule_id,
-                                           random);
-    }
+    void reset_query() override { query = makeDepositCheckingQuery()(context, partition_id, granule_id, random); }
 
   private:
     DatabaseType &db;
@@ -271,15 +235,12 @@ template <class Transaction> class TransactSaving : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    TransactSaving(std::size_t coordinator_id, std::size_t partition_id,
-                   std::size_t granule_id, DatabaseType &db,
-                   const ContextType &context, RandomType &random,
-                   Partitioner &partitioner, std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica),
-          db(db), context(context), random(random), partition_id(partition_id),
-          granule_id(granule_id),
-          query(makeTransactSavingQuery()(context, partition_id, granule_id,
-                                          random)) {
+    TransactSaving(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
+                   const ContextType &context, RandomType &random, Partitioner &partitioner,
+                   std::size_t ith_replica = 0)
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
+          partition_id(partition_id), granule_id(granule_id),
+          query(makeTransactSavingQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
 
@@ -288,32 +249,23 @@ template <class Transaction> class TransactSaving : public Transaction {
         storage = nullptr;
     }
 
-    virtual int32_t get_partition_count() override {
-        return query.number_of_parts();
-    }
+    virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override {
-        return query.get_part(ith_partition);
-    }
+    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
+    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
 
-    virtual bool is_single_partition() override {
-        return query.cross_partition == false;
-    }
+    virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time
-                << ith_replica << this->txn_random_seed_start << partition_id
-                << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
+                << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -330,8 +282,7 @@ template <class Transaction> class TransactSaving : public Transaction {
 
     TransactionResult execute(std::size_t worker_id) override {
         storage->cleanup();
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         // TransactSaving, or TS(N, V), represents making a deposit or
         // withdrawal on the savings account. It increases the savings balance
@@ -345,11 +296,10 @@ template <class Transaction> class TransactSaving : public Transaction {
 
         int savingsTableID = savings::tableID;
         storage->savings_key.ACCOUNT_ID = account_id;
-        this->search_for_update(
-            savingsTableID, context.getPartitionID(account_id),
-            storage->savings_key, storage->savings_value, 0);
-        this->update(savingsTableID, context.getPartitionID(account_id),
-                     storage->savings_key, storage->savings_value, 0);
+        this->search_for_update(savingsTableID, context.getPartitionID(account_id), storage->savings_key,
+                                storage->savings_value, 0);
+        this->update(savingsTableID, context.getPartitionID(account_id), storage->savings_key, storage->savings_value,
+                     0);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -366,10 +316,7 @@ template <class Transaction> class TransactSaving : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override {
-        query = makeTransactSavingQuery()(context, partition_id, granule_id,
-                                          random);
-    }
+    void reset_query() override { query = makeTransactSavingQuery()(context, partition_id, granule_id, random); }
 
   private:
     DatabaseType &db;
@@ -387,15 +334,11 @@ template <class Transaction> class Amalgamate : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    Amalgamate(std::size_t coordinator_id, std::size_t partition_id,
-               std::size_t granule_id, DatabaseType &db,
-               const ContextType &context, RandomType &random,
-               Partitioner &partitioner, std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica),
-          db(db), context(context), random(random), partition_id(partition_id),
-          granule_id(granule_id),
-          query(makeAmalgamateQuery()(context, partition_id, granule_id,
-                                      random)) {
+    Amalgamate(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
+               const ContextType &context, RandomType &random, Partitioner &partitioner, std::size_t ith_replica = 0)
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
+          partition_id(partition_id), granule_id(granule_id),
+          query(makeAmalgamateQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
 
@@ -404,32 +347,23 @@ template <class Transaction> class Amalgamate : public Transaction {
         storage = nullptr;
     }
 
-    virtual int32_t get_partition_count() override {
-        return query.number_of_parts();
-    }
+    virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override {
-        return query.get_part(ith_partition);
-    }
+    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
+    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
 
-    virtual bool is_single_partition() override {
-        return query.cross_partition == false;
-    }
+    virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time
-                << ith_replica << this->txn_random_seed_start << partition_id
-                << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
+                << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -446,8 +380,7 @@ template <class Transaction> class Amalgamate : public Transaction {
 
     TransactionResult execute(std::size_t worker_id) override {
         storage->cleanup();
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         // Amalgamate, or Amg(NI, N2), represents moving all the funds from one
         // customer to another. It reads the balances for both accounts of
@@ -462,28 +395,23 @@ template <class Transaction> class Amalgamate : public Transaction {
 
         int checkingTableID = checking::tableID;
         storage->first_checking_key.ACCOUNT_ID = first_account_id;
-        this->search_for_update(
-            checkingTableID, context.getPartitionID(first_account_id),
-            storage->first_checking_key, storage->first_checking_value, 0);
-        this->update(checkingTableID, context.getPartitionID(first_account_id),
-                     storage->first_checking_key, storage->first_checking_value,
-                     0);
+        this->search_for_update(checkingTableID, context.getPartitionID(first_account_id), storage->first_checking_key,
+                                storage->first_checking_value, 0);
+        this->update(checkingTableID, context.getPartitionID(first_account_id), storage->first_checking_key,
+                     storage->first_checking_value, 0);
 
         storage->second_checking_key.ACCOUNT_ID = second_account_id;
-        this->search_for_update(
-            checkingTableID, context.getPartitionID(second_account_id),
-            storage->second_checking_key, storage->second_checking_value, 0);
-        this->update(checkingTableID, context.getPartitionID(second_account_id),
-                     storage->second_checking_key,
+        this->search_for_update(checkingTableID, context.getPartitionID(second_account_id),
+                                storage->second_checking_key, storage->second_checking_value, 0);
+        this->update(checkingTableID, context.getPartitionID(second_account_id), storage->second_checking_key,
                      storage->second_checking_value, 0);
 
         int savingsTableID = savings::tableID;
         storage->savings_key.ACCOUNT_ID = first_account_id;
-        this->search_for_update(
-            savingsTableID, context.getPartitionID(first_account_id),
-            storage->savings_key, storage->savings_value, 0);
-        this->update(savingsTableID, context.getPartitionID(first_account_id),
-                     storage->savings_key, storage->savings_value, 0);
+        this->search_for_update(savingsTableID, context.getPartitionID(first_account_id), storage->savings_key,
+                                storage->savings_value, 0);
+        this->update(savingsTableID, context.getPartitionID(first_account_id), storage->savings_key,
+                     storage->savings_value, 0);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -491,10 +419,8 @@ template <class Transaction> class Amalgamate : public Transaction {
         }
         t_local_work.reset();
 
-        storage->second_checking_value.BALANCE +=
-            storage->first_checking_value.BALANCE;
-        storage->second_checking_value.BALANCE +=
-            storage->savings_value.BALANCE;
+        storage->second_checking_value.BALANCE += storage->first_checking_value.BALANCE;
+        storage->second_checking_value.BALANCE += storage->savings_value.BALANCE;
 
         storage->first_checking_value.BALANCE = 0;
         storage->savings_value.BALANCE = 0;
@@ -502,10 +428,7 @@ template <class Transaction> class Amalgamate : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override {
-        query =
-            makeAmalgamateQuery()(context, partition_id, granule_id, random);
-    }
+    void reset_query() override { query = makeAmalgamateQuery()(context, partition_id, granule_id, random); }
 
   private:
     DatabaseType &db;
@@ -523,15 +446,11 @@ template <class Transaction> class WriteCheck : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    WriteCheck(std::size_t coordinator_id, std::size_t partition_id,
-               std::size_t granule_id, DatabaseType &db,
-               const ContextType &context, RandomType &random,
-               Partitioner &partitioner, std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica),
-          db(db), context(context), random(random), partition_id(partition_id),
-          granule_id(granule_id),
-          query(makeWriteCheckQuery()(context, partition_id, granule_id,
-                                      random)) {
+    WriteCheck(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
+               const ContextType &context, RandomType &random, Partitioner &partitioner, std::size_t ith_replica = 0)
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
+          partition_id(partition_id), granule_id(granule_id),
+          query(makeWriteCheckQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
 
@@ -540,32 +459,23 @@ template <class Transaction> class WriteCheck : public Transaction {
         storage = nullptr;
     }
 
-    virtual int32_t get_partition_count() override {
-        return query.number_of_parts();
-    }
+    virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override {
-        return query.get_part(ith_partition);
-    }
+    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
+    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
 
-    virtual bool is_single_partition() override {
-        return query.cross_partition == false;
-    }
+    virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time
-                << ith_replica << this->txn_random_seed_start << partition_id
-                << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
+                << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -582,8 +492,7 @@ template <class Transaction> class WriteCheck : public Transaction {
 
     TransactionResult execute(std::size_t worker_id) override {
         storage->cleanup();
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         // WriteCheck, or WC(N,V), represents writing a check against an
         // account. Its operation is to look up Account to get the CustomerlD
@@ -598,20 +507,17 @@ template <class Transaction> class WriteCheck : public Transaction {
 
         int checkingTableID = checking::tableID;
         storage->first_checking_key.ACCOUNT_ID = account_id;
-        this->search_for_update(
-            checkingTableID, context.getPartitionID(account_id),
-            storage->first_checking_key, storage->first_checking_value, 0);
-        this->update(checkingTableID, context.getPartitionID(account_id),
-                     storage->first_checking_key, storage->first_checking_value,
-                     0);
+        this->search_for_update(checkingTableID, context.getPartitionID(account_id), storage->first_checking_key,
+                                storage->first_checking_value, 0);
+        this->update(checkingTableID, context.getPartitionID(account_id), storage->first_checking_key,
+                     storage->first_checking_value, 0);
 
         int savingsTableID = savings::tableID;
         storage->savings_key.ACCOUNT_ID = account_id;
-        this->search_for_update(
-            savingsTableID, context.getPartitionID(account_id),
-            storage->savings_key, storage->savings_value, 0);
-        this->update(savingsTableID, context.getPartitionID(account_id),
-                     storage->savings_key, storage->savings_value, 0);
+        this->search_for_update(savingsTableID, context.getPartitionID(account_id), storage->savings_key,
+                                storage->savings_value, 0);
+        this->update(savingsTableID, context.getPartitionID(account_id), storage->savings_key, storage->savings_value,
+                     0);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -619,8 +525,7 @@ template <class Transaction> class WriteCheck : public Transaction {
         }
         t_local_work.reset();
 
-        if ((storage->first_checking_value.BALANCE +
-             storage->savings_value.BALANCE) < query.amount) {
+        if ((storage->first_checking_value.BALANCE + storage->savings_value.BALANCE) < query.amount) {
             storage->first_checking_value.BALANCE -= (query.amount + 1);
         } else {
             storage->first_checking_value.BALANCE -= query.amount;
@@ -629,10 +534,7 @@ template <class Transaction> class WriteCheck : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override {
-        query =
-            makeWriteCheckQuery()(context, partition_id, granule_id, random);
-    }
+    void reset_query() override { query = makeWriteCheckQuery()(context, partition_id, granule_id, random); }
 
   private:
     DatabaseType &db;
@@ -650,15 +552,11 @@ template <class Transaction> class SendPayment : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    SendPayment(std::size_t coordinator_id, std::size_t partition_id,
-                std::size_t granule_id, DatabaseType &db,
-                const ContextType &context, RandomType &random,
-                Partitioner &partitioner, std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica),
-          db(db), context(context), random(random), partition_id(partition_id),
-          granule_id(granule_id),
-          query(makeSendPaymentQuery()(context, partition_id, granule_id,
-                                       random)) {
+    SendPayment(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
+                const ContextType &context, RandomType &random, Partitioner &partitioner, std::size_t ith_replica = 0)
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
+          partition_id(partition_id), granule_id(granule_id),
+          query(makeSendPaymentQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
 
@@ -667,32 +565,23 @@ template <class Transaction> class SendPayment : public Transaction {
         storage = nullptr;
     }
 
-    virtual int32_t get_partition_count() override {
-        return query.number_of_parts();
-    }
+    virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override {
-        return query.get_part(ith_partition);
-    }
+    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
+    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
 
-    virtual bool is_single_partition() override {
-        return query.cross_partition == false;
-    }
+    virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time
-                << ith_replica << this->txn_random_seed_start << partition_id
-                << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
+                << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -709,8 +598,7 @@ template <class Transaction> class SendPayment : public Transaction {
 
     TransactionResult execute(std::size_t worker_id) override {
         storage->cleanup();
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         // Send $5 from acct_id_0's checking account to acct_id_1's checking
         // account.
@@ -723,19 +611,15 @@ template <class Transaction> class SendPayment : public Transaction {
 
         int checkingTableID = checking::tableID;
         storage->first_checking_key.ACCOUNT_ID = first_account_id;
-        this->search_for_update(
-            checkingTableID, context.getPartitionID(first_account_id),
-            storage->first_checking_key, storage->first_checking_value, 0);
-        this->update(checkingTableID, context.getPartitionID(first_account_id),
-                     storage->first_checking_key, storage->first_checking_value,
-                     0);
+        this->search_for_update(checkingTableID, context.getPartitionID(first_account_id), storage->first_checking_key,
+                                storage->first_checking_value, 0);
+        this->update(checkingTableID, context.getPartitionID(first_account_id), storage->first_checking_key,
+                     storage->first_checking_value, 0);
 
         storage->second_checking_key.ACCOUNT_ID = second_account_id;
-        this->search_for_update(
-            checkingTableID, context.getPartitionID(second_account_id),
-            storage->second_checking_key, storage->second_checking_value, 0);
-        this->update(checkingTableID, context.getPartitionID(second_account_id),
-                     storage->second_checking_key,
+        this->search_for_update(checkingTableID, context.getPartitionID(second_account_id),
+                                storage->second_checking_key, storage->second_checking_value, 0);
+        this->update(checkingTableID, context.getPartitionID(second_account_id), storage->second_checking_key,
                      storage->second_checking_value, 0);
 
         t_local_work.end();
@@ -754,10 +638,7 @@ template <class Transaction> class SendPayment : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override {
-        query =
-            makeSendPaymentQuery()(context, partition_id, granule_id, random);
-    }
+    void reset_query() override { query = makeSendPaymentQuery()(context, partition_id, granule_id, random); }
 
   private:
     DatabaseType &db;

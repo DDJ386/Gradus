@@ -43,9 +43,8 @@ class Random : public star::Random {
 
   private:
     static const std::vector<std::string> &customer_last_names() {
-        static std::vector<std::string> last_names = {
-            "BAR", "OUGHT", "ABLE",  "PRI",   "PRES",
-            "ESE", "ANTI",  "CALLY", "ATION", "EING"};
+        static std::vector<std::string> last_names = {"BAR", "OUGHT", "ABLE",  "PRI",   "PRES",
+                                                      "ESE", "ANTI",  "CALLY", "ATION", "EING"};
         return last_names;
     }
 

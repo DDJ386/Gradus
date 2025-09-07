@@ -29,14 +29,11 @@ class StringPiece {
         }
     }
 
-    StringPiece(const char *str, size_type length)
-        : data_(str), length_(length) {}
+    StringPiece(const char *str, size_type length) : data_(str), length_(length) {}
 
-    StringPiece(const std::string &str)
-        : data_(str.data()), length_(str.length()) {}
+    StringPiece(const std::string &str) : data_(str.data()), length_(str.length()) {}
 
-    StringPiece(const StringPiece &that)
-        : data_(that.data_), length_(that.length_) {}
+    StringPiece(const StringPiece &that) : data_(that.data_), length_(that.length_) {}
 
     const char *data() const { return data_; }
 
@@ -97,23 +94,15 @@ class StringPiece {
 
     bool operator<(const StringPiece &that) const { return compare(that) < 0; }
 
-    bool operator<=(const StringPiece &that) const {
-        return compare(that) <= 0;
-    }
+    bool operator<=(const StringPiece &that) const { return compare(that) <= 0; }
 
     bool operator>(const StringPiece &that) const { return compare(that) > 0; }
 
-    bool operator>=(const StringPiece &that) const {
-        return compare(that) >= 0;
-    }
+    bool operator>=(const StringPiece &that) const { return compare(that) >= 0; }
 
-    bool operator==(const StringPiece &that) const {
-        return compare(that) == 0;
-    }
+    bool operator==(const StringPiece &that) const { return compare(that) == 0; }
 
-    bool operator!=(const StringPiece &that) const {
-        return compare(that) != 0;
-    }
+    bool operator!=(const StringPiece &that) const { return compare(that) != 0; }
 
     std::string toString() const {
         if (data_ == nullptr)

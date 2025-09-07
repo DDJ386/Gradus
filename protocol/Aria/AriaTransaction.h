@@ -21,11 +21,10 @@ class AriaTransaction {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    AriaTransaction(std::size_t coordinator_id, std::size_t partition_id,
-                    Partitioner &partitioner, std::size_t ith_replica)
-        : coordinator_id(coordinator_id), partition_id(partition_id),
-          startTime(std::chrono::steady_clock::now()), partitioner(partitioner),
-          ith_replica(ith_replica) {
+    AriaTransaction(std::size_t coordinator_id, std::size_t partition_id, Partitioner &partitioner,
+                    std::size_t ith_replica)
+        : coordinator_id(coordinator_id), partition_id(partition_id), startTime(std::chrono::steady_clock::now()),
+          partitioner(partitioner), ith_replica(ith_replica) {
         reset();
     }
 
@@ -52,62 +51,39 @@ class AriaTransaction {
     std::size_t commit_write_back_time_us = 0;
     std::size_t remote_work_time_us = 0;
     std::size_t local_work_time_us = 0;
-    std::size_t stall_time_us =
-        0; // Waiting for locks (partition-level or row-level) due to conflicts
+    std::size_t stall_time_us = 0; // Waiting for locks (partition-level or row-level) due to conflicts
 
     std::size_t commit_prepare_time_us = 0;
     std::size_t commit_persistence_time_us = 0;
     std::size_t commit_replication_time_us = 0;
-    virtual void record_commit_replication_time(uint64_t us) {
-        commit_replication_time_us += us;
-    }
+    virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
-    virtual size_t get_commit_replication_time() {
-        return commit_replication_time_us;
-    }
-    virtual void record_commit_persistence_time(uint64_t us) {
-        commit_persistence_time_us += us;
-    }
+    virtual size_t get_commit_replication_time() { return commit_replication_time_us; }
+    virtual void record_commit_persistence_time(uint64_t us) { commit_persistence_time_us += us; }
 
-    virtual size_t get_commit_persistence_time() {
-        return commit_persistence_time_us;
-    }
+    virtual size_t get_commit_persistence_time() { return commit_persistence_time_us; }
 
-    virtual void record_commit_prepare_time(uint64_t us) {
-        commit_prepare_time_us += us;
-    }
+    virtual void record_commit_prepare_time(uint64_t us) { commit_prepare_time_us += us; }
 
     virtual size_t get_commit_prepare_time() { return commit_prepare_time_us; }
 
-    virtual void record_remote_work_time(uint64_t us) {
-        remote_work_time_us += us;
-    }
+    virtual void record_remote_work_time(uint64_t us) { remote_work_time_us += us; }
 
     virtual size_t get_remote_work_time() { return remote_work_time_us; }
 
-    virtual void record_local_work_time(uint64_t us) {
-        local_work_time_us += us;
-    }
+    virtual void record_local_work_time(uint64_t us) { local_work_time_us += us; }
 
     virtual size_t get_local_work_time() { return local_work_time_us; }
 
-    virtual void record_commit_work_time(uint64_t us) {
-        commit_work_time_us += us;
-    }
+    virtual void record_commit_work_time(uint64_t us) { commit_work_time_us += us; }
 
     virtual size_t get_commit_work_time() { return commit_work_time_us; }
 
-    virtual void record_commit_write_back_time(uint64_t us) {
-        commit_write_back_time_us += us;
-    }
+    virtual void record_commit_write_back_time(uint64_t us) { commit_write_back_time_us += us; }
 
-    virtual size_t get_commit_write_back_time() {
-        return commit_write_back_time_us;
-    }
+    virtual size_t get_commit_write_back_time() { return commit_write_back_time_us; }
 
-    virtual void record_commit_unlock_time(uint64_t us) {
-        commit_unlock_time_us += us;
-    }
+    virtual void record_commit_unlock_time(uint64_t us) { commit_unlock_time_us += us; }
 
     virtual size_t get_commit_unlock_time() { return commit_unlock_time_us; }
 
@@ -140,9 +116,8 @@ class AriaTransaction {
     virtual void reset_query() = 0;
 
     template <class KeyType, class ValueType>
-    void search_local_index(std::size_t table_id, std::size_t partition_id,
-                            const KeyType &key, ValueType &value, bool readonly,
-                            std::size_t granule_id = 0) {
+    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+                            bool readonly, std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
         }
@@ -162,8 +137,7 @@ class AriaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_read(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &key, ValueType &value,
+    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
                          std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -182,8 +156,7 @@ class AriaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_update(std::size_t table_id, std::size_t partition_id,
-                           const KeyType &key, ValueType &value,
+    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
                            std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -202,8 +175,7 @@ class AriaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id,
-                const KeyType &key, const ValueType &value,
+    void update(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
                 std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -221,47 +193,37 @@ class AriaTransaction {
     }
 
     template <class KeyType>
-    void scan_for_read(std::size_t table_id, std::size_t partition_id,
-                       const KeyType &min_key, const KeyType &max_key,
-                       uint64_t limit, void *results,
-                       std::size_t granule_id = 0) {
+    void scan_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                       uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_update(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_insert(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_insert(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_delete(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_delete(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType, class ValueType>
-    void insert_row(std::size_t table_id, std::size_t partition_id,
-                    const KeyType &key, const ValueType &value,
+    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
                     std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void delete_row(std::size_t table_id, std::size_t partition_id,
-                    const KeyType &key, std::size_t granule_id = 0) {
+    void delete_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
@@ -281,10 +243,8 @@ class AriaTransaction {
 
     void set_epoch(uint32_t epoch) { this->epoch = epoch; }
 
-    bool process_requests(std::size_t worker_id,
-                          bool last_call_in_transaction = true) {
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+    bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
         // cannot use unsigned type in reverse iteration
         for (int i = int(readSet.size()) - 1; i >= 0; i--) {
             // early return
@@ -315,8 +275,7 @@ class AriaTransaction {
     bool waw, war, raw;
 
     // read_key, id, key_offset
-    std::function<void(AriaRWKey &, std::size_t, std::size_t)>
-        readRequestHandler;
+    std::function<void(AriaRWKey &, std::size_t, std::size_t)> readRequestHandler;
 
     // processed a request?
     std::function<std::size_t(std::size_t)> remote_request_handler;

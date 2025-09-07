@@ -28,12 +28,10 @@ template <class Database> class TwoPLGC {
     using MessageFactoryType = TwoPLGCMessageFactory;
     using MessageHandlerType = TwoPLGCMessageHandler;
 
-    TwoPLGC(DatabaseType &db, const ContextType &context,
-            Partitioner &partitioner)
+    TwoPLGC(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    uint64_t search(std::size_t table_id, std::size_t partition_id,
-                    const void *key, void *value) const {
+    uint64_t search(std::size_t table_id, std::size_t partition_id, const void *key, void *value) const {
         ITable *table = db.find_table(table_id, partition_id);
         auto value_bytes = table->value_size();
         auto row = table->search(key);
@@ -67,8 +65,7 @@ template <class Database> class TwoPLGC {
         return next_tid;
     }
 
-    void abort(TransactionType &txn,
-               std::vector<std::unique_ptr<Message>> &syncMessages,
+    void abort(TransactionType &txn, std::vector<std::unique_ptr<Message>> &syncMessages,
                std::vector<std::unique_ptr<Message>> &asyncMessages) {
         // assume all writes are updates
         auto &readSet = txn.readSet;
@@ -85,11 +82,9 @@ template <class Database> class TwoPLGC {
                     std::atomic<uint64_t> &tid = *table->search_metadata(key);
                     TwoPLHelper::read_lock_release(tid);
                 } else {
-                    auto coordinatorID =
-                        partitioner.master_coordinator(partitionId);
-                    txn.network_size += MessageFactoryType::new_abort_message(
-                        *syncMessages[coordinatorID], *table, readKey.get_key(),
-                        false);
+                    auto coordinatorID = partitioner.master_coordinator(partitionId);
+                    txn.network_size += MessageFactoryType::new_abort_message(*syncMessages[coordinatorID], *table,
+                                                                              readKey.get_key(), false);
                 }
             }
 
@@ -100,11 +95,9 @@ template <class Database> class TwoPLGC {
                     std::atomic<uint64_t> &tid = *table->search_metadata(key);
                     TwoPLHelper::write_lock_release(tid);
                 } else {
-                    auto coordinatorID =
-                        partitioner.master_coordinator(partitionId);
-                    txn.network_size += MessageFactoryType::new_abort_message(
-                        *syncMessages[coordinatorID], *table, readKey.get_key(),
-                        true);
+                    auto coordinatorID = partitioner.master_coordinator(partitionId);
+                    txn.network_size += MessageFactoryType::new_abort_message(*syncMessages[coordinatorID], *table,
+                                                                              readKey.get_key(), true);
                 }
             }
         }
@@ -112,8 +105,7 @@ template <class Database> class TwoPLGC {
         sync_messages(txn, false);
     }
 
-    bool commit(TransactionType &txn,
-                std::vector<std::unique_ptr<Message>> &syncMessages,
+    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &syncMessages,
                 std::vector<std::unique_ptr<Message>> &asyncMessages) {
         if (txn.abort_lock) {
             abort(txn, syncMessages, asyncMessages);
@@ -137,8 +129,7 @@ template <class Database> class TwoPLGC {
         return true;
     }
 
-    void write(TransactionType &txn, uint64_t commit_tid,
-               std::vector<std::unique_ptr<Message>> &messages) {
+    void write(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
         auto &readSet = txn.readSet;
         auto &writeSet = txn.writeSet;
 
@@ -155,19 +146,16 @@ template <class Database> class TwoPLGC {
                 table->update(key, value);
             } else {
                 txn.pendingResponses++;
-                auto coordinatorID =
-                    partitioner.master_coordinator(partitionId);
-                txn.network_size += MessageFactoryType::new_write_message(
-                    *messages[coordinatorID], *table, writeKey.get_key(),
-                    writeKey.get_value());
+                auto coordinatorID = partitioner.master_coordinator(partitionId);
+                txn.network_size += MessageFactoryType::new_write_message(*messages[coordinatorID], *table,
+                                                                          writeKey.get_key(), writeKey.get_value());
             }
         }
 
         sync_messages(txn);
     }
 
-    void release_lock(TransactionType &txn, uint64_t commit_tid,
-                      std::vector<std::unique_ptr<Message>> &messages) {
+    void release_lock(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
         // release read locks
         auto &readSet = txn.readSet;
 
@@ -183,12 +171,9 @@ template <class Database> class TwoPLGC {
                     std::atomic<uint64_t> &tid = *table->search_metadata(key);
                     TwoPLHelper::read_lock_release(tid);
                 } else {
-                    auto coordinatorID =
-                        partitioner.master_coordinator(partitionId);
-                    txn.network_size +=
-                        MessageFactoryType::new_release_read_lock_message(
-                            *messages[coordinatorID], *table,
-                            readKey.get_key());
+                    auto coordinatorID = partitioner.master_coordinator(partitionId);
+                    txn.network_size += MessageFactoryType::new_release_read_lock_message(*messages[coordinatorID],
+                                                                                          *table, readKey.get_key());
                 }
             }
         }
@@ -208,20 +193,16 @@ template <class Database> class TwoPLGC {
                 table->update(key, value);
                 TwoPLHelper::write_lock_release(tid, commit_tid);
             } else {
-                auto coordinatorID =
-                    partitioner.master_coordinator(partitionId);
-                txn.network_size +=
-                    MessageFactoryType::new_release_write_lock_message(
-                        *messages[coordinatorID], *table, writeKey.get_key(),
-                        commit_tid);
+                auto coordinatorID = partitioner.master_coordinator(partitionId);
+                txn.network_size += MessageFactoryType::new_release_write_lock_message(*messages[coordinatorID], *table,
+                                                                                       writeKey.get_key(), commit_tid);
             }
         }
 
         sync_messages(txn, false);
     }
 
-    void replicate(TransactionType &txn, uint64_t commit_tid,
-                   std::vector<std::unique_ptr<Message>> &messages) {
+    void replicate(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
         auto &readSet = txn.readSet;
         auto &writeSet = txn.writeSet;
 
@@ -256,11 +237,8 @@ template <class Database> class TwoPLGC {
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = k;
-                    txn.network_size +=
-                        MessageFactoryType::new_replication_message(
-                            *messages[coordinatorID], *table,
-                            writeKey.get_key(), writeKey.get_value(),
-                            commit_tid);
+                    txn.network_size += MessageFactoryType::new_replication_message(
+                        *messages[coordinatorID], *table, writeKey.get_key(), writeKey.get_value(), commit_tid);
                 }
             }
 

@@ -18,8 +18,7 @@ namespace star {
 
 class SCCManagerFactory {
   public:
-    static SCCManager *create_scc_manager(const std::string &protocol,
-                                          const std::string &scc_mechanism) {
+    static SCCManager *create_scc_manager(const std::string &protocol, const std::string &scc_mechanism) {
         SCCManager *scc_manager = nullptr;
 
         if (protocol == "SundialPasha") {

@@ -24,18 +24,13 @@ class MPSCRingBuffer {
     };
 
     MPSCRingBuffer(uint64_t entry_struct_size, uint64_t entry_num)
-        : entry_struct_size(entry_struct_size),
-          entry_data_size(entry_struct_size - 9), entry_num(entry_num), head(0),
+        : entry_struct_size(entry_struct_size), entry_data_size(entry_struct_size - 9), entry_num(entry_num), head(0),
           tail(0), count(0) {
-        LOG(INFO) << "entry_struct_size: " << entry_struct_size
-                  << " entry_num: " << entry_num;
-        entries_buffer =
-            reinterpret_cast<char *>(cxl_memory.cxlalloc_malloc_wrapper(
-                entry_struct_size * entry_num,
-                CXLMemory::TRANSPORT_ALLOCATION));
+        LOG(INFO) << "entry_struct_size: " << entry_struct_size << " entry_num: " << entry_num;
+        entries_buffer = reinterpret_cast<char *>(
+            cxl_memory.cxlalloc_malloc_wrapper(entry_struct_size * entry_num, CXLMemory::TRANSPORT_ALLOCATION));
         for (int i = 0; i < entry_num; i++) {
-            Entry *entry = reinterpret_cast<Entry *>(entries_buffer.get() +
-                                                     i * entry_struct_size);
+            Entry *entry = reinterpret_cast<Entry *>(entries_buffer.get() + i * entry_struct_size);
             entry->is_ready = 0;
             entry->remaining_size = 0;
             entry->dequeue_offset = 0;
@@ -65,23 +60,19 @@ class MPSCRingBuffer {
         CHECK(data_size <= entry_data_size);
 
         /* try to gain access to the queue */
-        cur_count = std::atomic_fetch_add_explicit(&count, 1,
-                                                   std::memory_order_acquire);
+        cur_count = std::atomic_fetch_add_explicit(&count, 1, std::memory_order_acquire);
         if (cur_count >= entry_num) {
             /* back off since queue is full */
-            std::atomic_fetch_sub_explicit(&count, 1,
-                                           std::memory_order_release);
+            std::atomic_fetch_sub_explicit(&count, 1, std::memory_order_release);
             return false;
         }
 
         /* gain exclusive access to the entry */
-        cur_tail =
-            std::atomic_fetch_add_explicit(&tail, 1, std::memory_order_release);
+        cur_tail = std::atomic_fetch_add_explicit(&tail, 1, std::memory_order_release);
         cur_tail %= entry_num;
 
         /* get the entry */
-        entry = reinterpret_cast<Entry *>(entries_buffer.get() +
-                                          cur_tail * entry_struct_size);
+        entry = reinterpret_cast<Entry *>(entries_buffer.get() + cur_tail * entry_struct_size);
 
         /* memcpy the data to the target endpoint's receive queue */
         memcpy(entry->data, data, data_size);
@@ -110,8 +101,7 @@ class MPSCRingBuffer {
         cur_head = head.load(std::memory_order_acquire);
 
         /* get the entry */
-        entry = reinterpret_cast<Entry *>(entries_buffer.get() +
-                                          cur_head * entry_struct_size);
+        entry = reinterpret_cast<Entry *>(entries_buffer.get() + cur_head * entry_struct_size);
 
         /* wait for the entry to be ready */
         while (entry->is_ready.load(std::memory_order_acquire) != 1)
@@ -144,8 +134,7 @@ class MPSCRingBuffer {
             head.store((cur_head + 1) % entry_num, std::memory_order_release);
 
             /* reduce count by 1 */
-            std::atomic_fetch_sub_explicit(&count, 1,
-                                           std::memory_order_release);
+            std::atomic_fetch_sub_explicit(&count, 1, std::memory_order_release);
         }
 
         return dequeue_size;
@@ -177,8 +166,7 @@ class MPSCRingBuffer {
          * Loop through cache-line-size (typically 64B) aligned chunks
          * covering the given range.
          */
-        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1);
-             ptr < (uint64_t)addr + len; ptr += cacheline_size) {
+        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1); ptr < (uint64_t)addr + len; ptr += cacheline_size) {
             _mm_clflushopt((void *)ptr);
         }
 
@@ -191,8 +179,7 @@ class MPSCRingBuffer {
          * Loop through cache-line-size (typically 64B) aligned chunks
          * covering the given range.
          */
-        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1);
-             ptr < (uint64_t)addr + len; ptr += cacheline_size) {
+        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1); ptr < (uint64_t)addr + len; ptr += cacheline_size) {
             _mm_clwb((void *)ptr);
         }
 

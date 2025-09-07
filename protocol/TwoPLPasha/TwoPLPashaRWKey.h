@@ -26,13 +26,10 @@ class TwoPLPashaRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() {
-        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
-    }
+    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
 
     uint64_t get_local_index_read_bit() const {
-        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) &
-               LOCAL_INDEX_READ_BIT_MASK;
+        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
     }
 
     // read lock bit
@@ -42,13 +39,9 @@ class TwoPLPashaRWKey {
         bitvec |= READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET;
     }
 
-    void clear_read_lock_bit() {
-        bitvec &= ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);
-    }
+    void clear_read_lock_bit() { bitvec &= ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
 
-    uint64_t get_read_lock_bit() const {
-        return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK;
-    }
+    uint64_t get_read_lock_bit() const { return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
 
     // write lock bit
 
@@ -57,13 +50,9 @@ class TwoPLPashaRWKey {
         bitvec |= WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET;
     }
 
-    void clear_write_lock_bit() {
-        bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
-    }
+    void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    uint64_t get_write_lock_bit() const {
-        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
-    }
+    uint64_t get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
 
     // read lock request bit
 
@@ -72,13 +61,10 @@ class TwoPLPashaRWKey {
         bitvec |= READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_read_lock_request_bit() {
-        bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET);
-    }
+    void clear_read_lock_request_bit() { bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET); }
 
     uint64_t get_read_lock_request_bit() const {
-        return (bitvec >> READ_LOCK_REQUEST_BIT_OFFSET) &
-               READ_LOCK_REQUEST_BIT_MASK;
+        return (bitvec >> READ_LOCK_REQUEST_BIT_OFFSET) & READ_LOCK_REQUEST_BIT_MASK;
     }
 
     // write lock request bit
@@ -88,14 +74,10 @@ class TwoPLPashaRWKey {
         bitvec |= WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_write_lock_request_bit() {
-        bitvec &=
-            ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET);
-    }
+    void clear_write_lock_request_bit() { bitvec &= ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET); }
 
     uint64_t get_write_lock_request_bit() const {
-        return (bitvec >> WRITE_LOCK_REQUEST_BIT_OFFSET) &
-               WRITE_LOCK_REQUEST_BIT_MASK;
+        return (bitvec >> WRITE_LOCK_REQUEST_BIT_OFFSET) & WRITE_LOCK_REQUEST_BIT_MASK;
     }
 
     // table id
@@ -108,9 +90,7 @@ class TwoPLPashaRWKey {
 
     void clear_table_id() { bitvec &= ~(TABLE_ID_MASK << TABLE_ID_OFFSET); }
 
-    uint64_t get_table_id() const {
-        return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK;
-    }
+    uint64_t get_table_id() const { return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK; }
     // partition id
 
     void set_partition_id(uint64_t partition_id) {
@@ -119,13 +99,9 @@ class TwoPLPashaRWKey {
         bitvec |= partition_id << PARTITION_ID_OFFSET;
     }
 
-    void clear_partition_id() {
-        bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET);
-    }
+    void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const {
-        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
-    }
+    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
 
     // granule
     void set_granule_id(uint64_t granule_id) {
@@ -134,13 +110,9 @@ class TwoPLPashaRWKey {
         bitvec |= granule_id << GRANULE_ID_OFFSET;
     }
 
-    void clear_granule_id() {
-        bitvec &= ~(GRANULE_ID_MASK << GRANULE_ID_OFFSET);
-    }
+    void clear_granule_id() { bitvec &= ~(GRANULE_ID_MASK << GRANULE_ID_OFFSET); }
 
-    uint64_t get_granule_id() const {
-        return (bitvec >> GRANULE_ID_OFFSET) & GRANULE_ID_MASK;
-    }
+    uint64_t get_granule_id() const { return (bitvec >> GRANULE_ID_OFFSET) & GRANULE_ID_MASK; }
 
     // tid
     uint64_t get_tid() const { return tid; }
@@ -157,9 +129,7 @@ class TwoPLPashaRWKey {
 
     void *get_value() const { return value; }
 
-    void set_lock_index(std::uint32_t lock_index) {
-        this->lock_index = lock_index;
-    }
+    void set_lock_index(std::uint32_t lock_index) { this->lock_index = lock_index; }
 
     int32_t get_lock_index() { return lock_index; }
 
@@ -174,8 +144,7 @@ class TwoPLPashaRWKey {
 
     int get_request_type() const { return this->type; }
 
-    void set_scan_args(const void *min_key, const void *max_key, uint64_t limit,
-                       void *results, int type) {
+    void set_scan_args(const void *min_key, const void *max_key, uint64_t limit, void *results, int type) {
         this->min_key = min_key;
         this->max_key = max_key;
         this->limit = limit;
@@ -184,21 +153,15 @@ class TwoPLPashaRWKey {
     }
 
     // next-tuple
-    ITable::row_entity get_next_row_entity() const {
-        return this->next_row_entity;
-    }
+    ITable::row_entity get_next_row_entity() const { return this->next_row_entity; }
 
-    void set_next_row_entity(ITable::row_entity &next_row_entity) {
-        this->next_row_entity = next_row_entity;
-    }
+    void set_next_row_entity(ITable::row_entity &next_row_entity) { this->next_row_entity = next_row_entity; }
 
     bool get_next_row_locked() const { return this->is_next_row_locked; }
 
     void set_next_row_locked() { this->is_next_row_locked = true; }
 
-    bool get_require_lock_next_row() const {
-        return this->require_lock_next_row;
-    }
+    bool get_require_lock_next_row() const { return this->require_lock_next_row; }
 
     void set_require_lock_next_row() { this->require_lock_next_row = true; }
 
@@ -218,25 +181,18 @@ class TwoPLPashaRWKey {
     // remote insert
     char *get_inserted_cxl_row() { return this->inserted_cxl_row; }
 
-    void set_inserted_cxl_row(char *cxl_row) {
-        this->inserted_cxl_row = cxl_row;
-    }
+    void set_inserted_cxl_row(char *cxl_row) { this->inserted_cxl_row = cxl_row; }
 
     // cached rows
-    std::tuple<star::ITable::MetaDataType *, void *> get_cached_local_row() {
-        return this->cached_local_row;
-    }
+    std::tuple<star::ITable::MetaDataType *, void *> get_cached_local_row() { return this->cached_local_row; }
 
-    void set_cached_local_row(
-        std::tuple<star::ITable::MetaDataType *, void *> cached_local_row) {
+    void set_cached_local_row(std::tuple<star::ITable::MetaDataType *, void *> cached_local_row) {
         this->cached_local_row = cached_local_row;
     }
 
     char *get_cached_migrated_row() { return this->cached_migrated_row; }
 
-    void set_cached_migrated_row(char *cached_migrated_row) {
-        this->cached_migrated_row = cached_migrated_row;
-    }
+    void set_cached_migrated_row(char *cached_migrated_row) { this->cached_migrated_row = cached_migrated_row; }
 
   private:
     /*

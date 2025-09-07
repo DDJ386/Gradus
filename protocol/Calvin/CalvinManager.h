@@ -25,17 +25,15 @@ template <class Workload> class CalvinManager : public star::Manager {
     using StorageType = typename WorkloadType::StorageType;
 
     using TransactionType = CalvinTransaction;
-    static_assert(std::is_same<typename WorkloadType::TransactionType,
-                               TransactionType>::value,
+    static_assert(std::is_same<typename WorkloadType::TransactionType, TransactionType>::value,
                   "Transaction types do not match.");
     using ContextType = typename DatabaseType::ContextType;
     using RandomType = typename DatabaseType::RandomType;
 
-    CalvinManager(std::size_t coordinator_id, std::size_t id, DatabaseType &db,
-                  const ContextType &context, std::atomic<bool> &stopFlag)
+    CalvinManager(std::size_t coordinator_id, std::size_t id, DatabaseType &db, const ContextType &context,
+                  std::atomic<bool> &stopFlag)
         : base_type(coordinator_id, id, context, stopFlag), db(db),
-          partitioner(coordinator_id, context.coordinator_num,
-                      CalvinHelper::string_to_vint(context.replica_group)) {
+          partitioner(coordinator_id, context.coordinator_num, CalvinHelper::string_to_vint(context.replica_group)) {
         storages.resize(context.batch_size);
         transactions.resize(context.batch_size);
     }

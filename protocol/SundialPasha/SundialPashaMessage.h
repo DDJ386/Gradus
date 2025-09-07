@@ -29,9 +29,8 @@ enum class SundialPashaMessage {
 
 class SundialPashaMessageFactory {
   public:
-    static std::size_t
-    new_data_migration_message(Message &message, ITable &table, const void *key,
-                               uint64_t transaction_id, uint32_t key_offset) {
+    static std::size_t new_data_migration_message(Message &message, ITable &table, const void *key,
+                                                  uint64_t transaction_id, uint32_t key_offset) {
         /*
          * The structure of a data migration request: (primary key,
          * transaction_id, key_offset)
@@ -39,13 +38,10 @@ class SundialPashaMessageFactory {
 
         auto key_size = table.key_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size +
-                            sizeof(transaction_id) + sizeof(key_offset);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(
-                    SundialPashaMessage::DATA_MIGRATION_REQUEST),
-                message_size, table.tableID(), table.partitionID());
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(transaction_id) + sizeof(key_offset);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SundialPashaMessage::DATA_MIGRATION_REQUEST), message_size, table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -62,10 +58,8 @@ class SundialPashaMessageFactory {
          * The structure of a data move out hint: ()
          */
         auto message_size = MessagePiece::get_header_size();
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SundialPashaMessage::DATA_MOVEOUT_HINT),
-                message_size, 0, 0);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SundialPashaMessage::DATA_MOVEOUT_HINT), message_size, 0, 0);
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -74,11 +68,8 @@ class SundialPashaMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_replication_message(Message &message, ITable &table,
-                                               const void *key,
-                                               const void *value,
-                                               uint64_t commit_ts,
-                                               bool sync_redo) {
+    static std::size_t new_replication_message(Message &message, ITable &table, const void *key, const void *value,
+                                               uint64_t commit_ts, bool sync_redo) {
         CHECK(0);
     }
 };
@@ -87,13 +78,9 @@ class SundialPashaMessageHandler {
     using Transaction = SundialPashaTransaction;
 
   public:
-    static void data_migration_request_handler(MessagePiece inputPiece,
-                                               Message &responseMessage,
-                                               ITable &table,
+    static void data_migration_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                                Transaction *txn) {
-        DCHECK(
-            inputPiece.get_message_type() ==
-            static_cast<uint32_t>(SundialPashaMessage::DATA_MIGRATION_REQUEST));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SundialPashaMessage::DATA_MIGRATION_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -113,8 +100,7 @@ class SundialPashaMessageHandler {
         bool success = false;
 
         DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size +
-                   sizeof(transaction_id) + sizeof(key_offset));
+               MessagePiece::get_header_size() + key_size + sizeof(transaction_id) + sizeof(key_offset));
 
         // get row and offset
         const void *key = stringPiece.data();
@@ -131,13 +117,9 @@ class SundialPashaMessageHandler {
         migration_manager->move_row_in(&table, key, row, true);
 
         // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) +
-                            sizeof(key_offset);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(
-                    SundialPashaMessage::DATA_MIGRATION_RESPONSE),
-                message_size, table_id, partition_id);
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SundialPashaMessage::DATA_MIGRATION_RESPONSE), message_size, table_id, partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -150,13 +132,9 @@ class SundialPashaMessageHandler {
         }
     }
 
-    static void data_migration_response_handler(MessagePiece inputPiece,
-                                                Message &responseMessage,
-                                                ITable &table,
+    static void data_migration_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                                 Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(
-                   SundialPashaMessage::DATA_MIGRATION_RESPONSE));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SundialPashaMessage::DATA_MIGRATION_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -175,8 +153,7 @@ class SundialPashaMessageHandler {
         bool success;
 
         DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + sizeof(success) +
-                   sizeof(key_offset));
+               MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
 
         Decoder dec(stringPiece);
         dec >> success >> key_offset;
@@ -185,19 +162,17 @@ class SundialPashaMessageHandler {
         SundialPashaRWKey &readKey = txn->readSet[key_offset];
 
         // search cxl table and get the data
-        char *migrated_row = sundial_pasha_global_helper->get_migrated_row(
-            table_id, partition_id, readKey.get_key(), false);
+        char *migrated_row =
+            sundial_pasha_global_helper->get_migrated_row(table_id, partition_id, readKey.get_key(), false);
         CHECK(migrated_row != nullptr);
 
         // perform execution phase operations
         std::pair<uint64_t, uint64_t> rwts;
         if (readKey.get_write_request_bit()) {
             DCHECK(readKey.get_local_index_read_bit() == 0);
-            success = SundialPashaHelper::remote_write_lock(
-                migrated_row, rwts, txn->transaction_id);
+            success = SundialPashaHelper::remote_write_lock(migrated_row, rwts, txn->transaction_id);
         }
-        auto read_rwts = sundial_pasha_global_helper->remote_read(
-            migrated_row, readKey.get_value(), value_size);
+        auto read_rwts = sundial_pasha_global_helper->remote_read(migrated_row, readKey.get_value(), value_size);
         readKey.set_wts(read_rwts.first);
         readKey.set_rts(read_rwts.second);
         if (readKey.get_write_request_bit()) {
@@ -218,30 +193,23 @@ class SundialPashaMessageHandler {
         txn->network_size += inputPiece.get_message_length();
     }
 
-    static void data_move_out_hint_handler(MessagePiece inputPiece,
-                                           Message &responseMessage,
-                                           ITable &table, Transaction *txn) {
+    static void data_move_out_hint_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
+                                           Transaction *txn) {
         migration_manager->move_row_out(table.partitionID());
     }
 
-    static void replication_request_handler(MessagePiece inputPiece,
-                                            Message &responseMessage,
-                                            ITable &table, Transaction *txn) {
+    static void replication_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
+                                            Transaction *txn) {
         CHECK(0);
     }
 
-    static void replication_response_handler(MessagePiece inputPiece,
-                                             Message &responseMessage,
-                                             ITable &table, Transaction *txn) {
+    static void replication_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
+                                             Transaction *txn) {
         CHECK(0);
     }
 
-    static std::vector<
-        std::function<void(MessagePiece, Message &, ITable &, Transaction *)>>
-    get_message_handlers() {
-        std::vector<std::function<void(MessagePiece, Message &, ITable &,
-                                       Transaction *)>>
-            v;
+    static std::vector<std::function<void(MessagePiece, Message &, ITable &, Transaction *)>> get_message_handlers() {
+        std::vector<std::function<void(MessagePiece, Message &, ITable &, Transaction *)>> v;
         v.resize(static_cast<int>(ControlMessage::NFIELDS));
         v.push_back(data_migration_request_handler);
         v.push_back(data_migration_response_handler);

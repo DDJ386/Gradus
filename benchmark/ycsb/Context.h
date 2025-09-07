@@ -50,27 +50,21 @@ class Context : public star::Context {
         }
     }
 
-    std::size_t getGlobalKeyID(std::size_t key, std::size_t partitionID,
-                               std::size_t granuleID) const {
-        DCHECK(key >= 0 && key < keysPerGranule && partitionID >= 0 &&
-               partitionID < partition_num && granuleID >= 0 &&
+    std::size_t getGlobalKeyID(std::size_t key, std::size_t partitionID, std::size_t granuleID) const {
+        DCHECK(key >= 0 && key < keysPerGranule && partitionID >= 0 && partitionID < partition_num && granuleID >= 0 &&
                granuleID < granules_per_partition);
         std::size_t ret_key;
         if (strategy == PartitionStrategy::ROUND_ROBIN) {
-            ret_key =
-                (key * granules_per_partition + granuleID) * partition_num +
-                partitionID;
+            ret_key = (key * granules_per_partition + granuleID) * partition_num + partitionID;
         } else {
-            ret_key = partitionID * keysPerPartition +
-                      granuleID * keysPerGranule + key;
+            ret_key = partitionID * keysPerPartition + granuleID * keysPerGranule + key;
         }
         CHECK(ret_key >= 0 && ret_key < partition_num * keysPerPartition);
         return ret_key;
     }
 
     std::size_t getGlobalKeyID(std::size_t key, std::size_t partitionID) const {
-        DCHECK(key >= 0 && key < keysPerPartition && partitionID >= 0 &&
-               partitionID < partition_num);
+        DCHECK(key >= 0 && key < keysPerPartition && partitionID >= 0 && partitionID < partition_num);
         std::size_t ret_key;
         if (strategy == PartitionStrategy::ROUND_ROBIN) {
             ret_key = key * partition_num + partitionID;
@@ -93,8 +87,7 @@ class Context : public star::Context {
         Context c = *this;
         c.crossPartitionProbability = 100;
         c.operation_replication = false;
-        c.star_sync_in_single_master_phase =
-            this->star_sync_in_single_master_phase;
+        c.star_sync_in_single_master_phase = this->star_sync_in_single_master_phase;
         return c;
     }
 

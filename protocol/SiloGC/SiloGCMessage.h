@@ -30,21 +30,16 @@ enum class SiloGCMessage {
 
 class SiloGCMessageFactory {
   public:
-    static std::size_t new_search_message(Message &message, ITable &table,
-                                          const void *key,
-                                          uint32_t key_offset) {
+    static std::size_t new_search_message(Message &message, ITable &table, const void *key, uint32_t key_offset) {
         /*
          * The structure of a search request: (primary key, read key offset)
          */
 
         auto key_size = table.key_size();
 
-        auto message_size =
-            MessagePiece::get_header_size() + key_size + sizeof(key_offset);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::SEARCH_REQUEST),
-                message_size, table.tableID(), table.partitionID());
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SiloGCMessage::SEARCH_REQUEST), message_size, table.tableID(), table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -54,20 +49,16 @@ class SiloGCMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_lock_message(Message &message, ITable &table,
-                                        const void *key, uint32_t key_offset) {
+    static std::size_t new_lock_message(Message &message, ITable &table, const void *key, uint32_t key_offset) {
         /*
          * The structure of a lock request: (primary key, write key offset)
          */
 
         auto key_size = table.key_size();
 
-        auto message_size =
-            MessagePiece::get_header_size() + key_size + sizeof(key_offset);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::LOCK_REQUEST),
-                message_size, table.tableID(), table.partitionID());
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SiloGCMessage::LOCK_REQUEST), message_size, table.tableID(), table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -77,10 +68,8 @@ class SiloGCMessageFactory {
         return message_size;
     }
 
-    static std::size_t
-    new_read_validation_message(Message &message, ITable &table,
-                                const void *key, uint32_t key_offset,
-                                uint64_t tid, bool last_validation) {
+    static std::size_t new_read_validation_message(Message &message, ITable &table, const void *key,
+                                                   uint32_t key_offset, uint64_t tid, bool last_validation) {
         /*
          * The structure of a read validation request: (primary key, read key
          * offset, tid)
@@ -88,13 +77,11 @@ class SiloGCMessageFactory {
 
         auto key_size = table.key_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size +
-                            sizeof(key_offset) + sizeof(tid) +
-                            sizeof(last_validation);
+        auto message_size =
+            MessagePiece::get_header_size() + key_size + sizeof(key_offset) + sizeof(tid) + sizeof(last_validation);
         auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_REQUEST),
-                message_size, table.tableID(), table.partitionID());
+            MessagePiece::construct_message_piece_header(static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_REQUEST),
+                                                         message_size, table.tableID(), table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -104,8 +91,7 @@ class SiloGCMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_abort_message(Message &message, ITable &table,
-                                         const void *key) {
+    static std::size_t new_abort_message(Message &message, ITable &table, const void *key) {
         /*
          * The structure of an abort request: (primary key)
          */
@@ -113,10 +99,8 @@ class SiloGCMessageFactory {
         auto key_size = table.key_size();
 
         auto message_size = MessagePiece::get_header_size() + key_size;
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::ABORT_REQUEST),
-                message_size, table.tableID(), table.partitionID());
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SiloGCMessage::ABORT_REQUEST), message_size, table.tableID(), table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -125,8 +109,7 @@ class SiloGCMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_write_message(Message &message, ITable &table,
-                                         const void *key, const void *value,
+    static std::size_t new_write_message(Message &message, ITable &table, const void *key, const void *value,
                                          uint64_t commit_tid) {
         /*
          * The structure of a write request: (primary key, field value,
@@ -136,12 +119,9 @@ class SiloGCMessageFactory {
         auto key_size = table.key_size();
         auto field_size = table.field_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size +
-                            field_size + sizeof(commit_tid);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::WRITE_REQUEST),
-                message_size, table.tableID(), table.partitionID());
+        auto message_size = MessagePiece::get_header_size() + key_size + field_size + sizeof(commit_tid);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SiloGCMessage::WRITE_REQUEST), message_size, table.tableID(), table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -152,9 +132,7 @@ class SiloGCMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_replication_message(Message &message, ITable &table,
-                                               const void *key,
-                                               const void *value,
+    static std::size_t new_replication_message(Message &message, ITable &table, const void *key, const void *value,
                                                uint64_t commit_tid) {
         /*
          * The structure of a replication request: (primary key, field value,
@@ -164,12 +142,10 @@ class SiloGCMessageFactory {
         auto key_size = table.key_size();
         auto field_size = table.field_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size +
-                            field_size + sizeof(commit_tid);
+        auto message_size = MessagePiece::get_header_size() + key_size + field_size + sizeof(commit_tid);
         auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::REPLICATION_REQUEST),
-                message_size, table.tableID(), table.partitionID());
+            MessagePiece::construct_message_piece_header(static_cast<uint32_t>(SiloGCMessage::REPLICATION_REQUEST),
+                                                         message_size, table.tableID(), table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -185,11 +161,9 @@ class SiloGCMessageHandler {
     using Transaction = SiloTransaction;
 
   public:
-    static void search_request_handler(MessagePiece inputPiece,
-                                       Message &responseMessage, ITable &table,
+    static void search_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                        Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::SEARCH_REQUEST));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::SEARCH_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -205,8 +179,7 @@ class SiloGCMessageHandler {
         auto stringPiece = inputPiece.toStringPiece();
         uint32_t key_offset;
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
 
         // get row and offset
         const void *key = stringPiece.data();
@@ -219,20 +192,16 @@ class SiloGCMessageHandler {
         DCHECK(dec.size() == 0);
 
         // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + value_size +
-                            sizeof(uint64_t) + sizeof(key_offset);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::SEARCH_RESPONSE),
-                message_size, table_id, partition_id);
+        auto message_size = MessagePiece::get_header_size() + value_size + sizeof(uint64_t) + sizeof(key_offset);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SiloGCMessage::SEARCH_RESPONSE), message_size, table_id, partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
 
         // reserve size for read
         responseMessage.data.append(value_size, 0);
-        void *dest =
-            &responseMessage.data[0] + responseMessage.data.size() - value_size;
+        void *dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
         // read to message buffer
         auto tid = SiloHelper::read(row, dest, value_size);
 
@@ -240,11 +209,9 @@ class SiloGCMessageHandler {
         responseMessage.flush();
     }
 
-    static void search_response_handler(MessagePiece inputPiece,
-                                        Message &responseMessage, ITable &table,
+    static void search_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                         Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::SEARCH_RESPONSE));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::SEARCH_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -260,8 +227,7 @@ class SiloGCMessageHandler {
         uint32_t key_offset;
 
         DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + value_size + sizeof(tid) +
-                   sizeof(key_offset));
+               MessagePiece::get_header_size() + value_size + sizeof(tid) + sizeof(key_offset));
 
         StringPiece stringPiece = inputPiece.toStringPiece();
         stringPiece.remove_prefix(value_size);
@@ -276,11 +242,9 @@ class SiloGCMessageHandler {
         txn->network_size += inputPiece.get_message_length();
     }
 
-    static void lock_request_handler(MessagePiece inputPiece,
-                                     Message &responseMessage, ITable &table,
+    static void lock_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                      Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::LOCK_REQUEST));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::LOCK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -296,8 +260,7 @@ class SiloGCMessageHandler {
 
         uint32_t key_offset;
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
 
         const void *key = stringPiece.data();
         std::atomic<uint64_t> &tid = *table.search_metadata(key);
@@ -312,12 +275,9 @@ class SiloGCMessageHandler {
         DCHECK(dec.size() == 0);
 
         // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(bool) +
-                            sizeof(uint64_t) + sizeof(uint32_t);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::LOCK_RESPONSE),
-                message_size, table_id, partition_id);
+        auto message_size = MessagePiece::get_header_size() + sizeof(bool) + sizeof(uint64_t) + sizeof(uint32_t);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SiloGCMessage::LOCK_RESPONSE), message_size, table_id, partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -325,11 +285,9 @@ class SiloGCMessageHandler {
         responseMessage.flush();
     }
 
-    static void lock_response_handler(MessagePiece inputPiece,
-                                      Message &responseMessage, ITable &table,
+    static void lock_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                       Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::LOCK_RESPONSE));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::LOCK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -345,8 +303,7 @@ class SiloGCMessageHandler {
         uint32_t key_offset;
 
         DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + sizeof(success) +
-                   sizeof(latest_tid) + sizeof(key_offset));
+               MessagePiece::get_header_size() + sizeof(success) + sizeof(latest_tid) + sizeof(key_offset));
 
         StringPiece stringPiece = inputPiece.toStringPiece();
         Decoder dec(stringPiece);
@@ -381,12 +338,9 @@ class SiloGCMessageHandler {
         }
     }
 
-    static void read_validation_request_handler(MessagePiece inputPiece,
-                                                Message &responseMessage,
-                                                ITable &table,
+    static void read_validation_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                                 Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_REQUEST));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -400,8 +354,7 @@ class SiloGCMessageHandler {
          */
 
         DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size + sizeof(uint32_t) +
-                   sizeof(uint64_t) + sizeof(bool));
+               MessagePiece::get_header_size() + key_size + sizeof(uint32_t) + sizeof(uint64_t) + sizeof(bool));
 
         auto stringPiece = inputPiece.toStringPiece();
         const void *key = stringPiece.data();
@@ -425,12 +378,9 @@ class SiloGCMessageHandler {
         }
 
         // prepare response message header
-        auto message_size =
-            MessagePiece::get_header_size() + sizeof(bool) + sizeof(uint32_t);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_RESPONSE),
-                message_size, table_id, partition_id);
+        auto message_size = MessagePiece::get_header_size() + sizeof(bool) + sizeof(uint32_t);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_RESPONSE), message_size, table_id, partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -444,8 +394,7 @@ class SiloGCMessageHandler {
             std::ostringstream ss;
             ss << success;
             auto output = ss.str();
-            txn->get_logger()->write(output.c_str(), output.size(),
-                                     last_validation, txn->startTime,
+            txn->get_logger()->write(output.c_str(), output.size(), last_validation, txn->startTime,
                                      [&]() { txn->remote_request_handler(0); });
         }
 
@@ -458,12 +407,9 @@ class SiloGCMessageHandler {
         }
     }
 
-    static void read_validation_response_handler(MessagePiece inputPiece,
-                                                 Message &responseMessage,
-                                                 ITable &table,
+    static void read_validation_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                                  Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_RESPONSE));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::READ_VALIDATION_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -492,11 +438,9 @@ class SiloGCMessageHandler {
         }
     }
 
-    static void abort_request_handler(MessagePiece inputPiece,
-                                      Message &responseMessage, ITable &table,
+    static void abort_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                       Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::ABORT_REQUEST));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::ABORT_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -508,8 +452,7 @@ class SiloGCMessageHandler {
          * The structure of an abort response: null
          */
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size);
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size);
 
         auto stringPiece = inputPiece.toStringPiece();
         const void *key = stringPiece.data();
@@ -519,11 +462,9 @@ class SiloGCMessageHandler {
         SiloHelper::unlock(tid);
     }
 
-    static void write_request_handler(MessagePiece inputPiece,
-                                      Message &responseMessage, ITable &table,
+    static void write_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
                                       Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::WRITE_REQUEST));
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::WRITE_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -537,8 +478,7 @@ class SiloGCMessageHandler {
          */
 
         DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size + field_size +
-                   sizeof(uint64_t));
+               MessagePiece::get_header_size() + key_size + field_size + sizeof(uint64_t));
 
         auto stringPiece = inputPiece.toStringPiece();
 
@@ -559,11 +499,9 @@ class SiloGCMessageHandler {
         SiloHelper::unlock(tid, commit_tid);
     }
 
-    static void replication_request_handler(MessagePiece inputPiece,
-                                            Message &responseMessage,
-                                            ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(SiloGCMessage::REPLICATION_REQUEST));
+    static void replication_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
+                                            Transaction *txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(SiloGCMessage::REPLICATION_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -577,8 +515,7 @@ class SiloGCMessageHandler {
          */
 
         DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size + field_size +
-                   sizeof(uint64_t));
+               MessagePiece::get_header_size() + key_size + field_size + sizeof(uint64_t));
 
         auto stringPiece = inputPiece.toStringPiece();
 
@@ -605,12 +542,8 @@ class SiloGCMessageHandler {
         }
     }
 
-    static std::vector<
-        std::function<void(MessagePiece, Message &, ITable &, Transaction *)>>
-    get_message_handlers() {
-        std::vector<std::function<void(MessagePiece, Message &, ITable &,
-                                       Transaction *)>>
-            v;
+    static std::vector<std::function<void(MessagePiece, Message &, ITable &, Transaction *)>> get_message_handlers() {
+        std::vector<std::function<void(MessagePiece, Message &, ITable &, Transaction *)>> v;
         v.resize(static_cast<int>(ControlMessage::NFIELDS));
         v.push_back(SiloGCMessageHandler::search_request_handler);
         v.push_back(SiloGCMessageHandler::search_response_handler);

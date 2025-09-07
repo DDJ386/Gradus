@@ -19,9 +19,8 @@ namespace star {
 class PolicyLRU : public MigrationManager {
   public:
     struct LRUMeta {
-        MigrationManager::migrated_row_entity *row_entity_ptr{
-            nullptr}; // this will be in local DRAM and is only
-                      // accessed by the owner host
+        MigrationManager::migrated_row_entity *row_entity_ptr{nullptr}; // this will be in local DRAM and is only
+                                                                        // accessed by the owner host
 
         boost::interprocess::offset_ptr<LRUMeta> prev{nullptr};
         boost::interprocess::offset_ptr<LRUMeta> next{nullptr};
@@ -120,8 +119,7 @@ class PolicyLRU : public MigrationManager {
                 } else {
                     ITable *table = cur_node->row_entity_ptr->table;
                     const void *key = cur_node->row_entity_ptr->key;
-                    LOG(INFO) << "ID = " << i
-                              << " key = " << table->get_plain_key(key);
+                    LOG(INFO) << "ID = " << i << " key = " << table->get_plain_key(key);
                 }
                 i++;
                 cur_node = cur_node->next.get();
@@ -137,56 +135,43 @@ class PolicyLRU : public MigrationManager {
         pthread_spinlock_t lru_tracker_lock;
     };
 
-    PolicyLRU(
-        std::function<migration_result(
-            ITable *, const void *,
-            const std::tuple<std::atomic<uint64_t> *, void *> &, bool, void *&)>
-            move_from_partition_to_shared_region,
-        std::function<bool(ITable *, const void *,
-                           const std::tuple<std::atomic<uint64_t> *, void *> &)>
-            move_from_shared_region_to_partition,
-        std::function<bool(ITable *, const void *, bool, bool &, void *&)>
-            delete_and_update_next_key_info,
-        uint64_t coordinator_id, uint64_t partition_num,
-        const std::string when_to_move_out_str, uint64_t hw_cc_budget)
-        : MigrationManager(move_from_partition_to_shared_region,
-                           move_from_shared_region_to_partition,
-                           delete_and_update_next_key_info,
-                           when_to_move_out_str),
+    PolicyLRU(std::function<migration_result(ITable *, const void *,
+                                             const std::tuple<std::atomic<uint64_t> *, void *> &, bool, void *&)>
+                  move_from_partition_to_shared_region,
+              std::function<bool(ITable *, const void *, const std::tuple<std::atomic<uint64_t> *, void *> &)>
+                  move_from_shared_region_to_partition,
+              std::function<bool(ITable *, const void *, bool, bool &, void *&)> delete_and_update_next_key_info,
+              uint64_t coordinator_id, uint64_t partition_num, const std::string when_to_move_out_str,
+              uint64_t hw_cc_budget)
+        : MigrationManager(move_from_partition_to_shared_region, move_from_shared_region_to_partition,
+                           delete_and_update_next_key_info, when_to_move_out_str),
           hw_cc_budget(hw_cc_budget) {
         CHECK(MigrationManager::migration_policy_meta_size >= sizeof(LRUMeta));
 
         if (coordinator_id == 0) {
             lru_trackers = reinterpret_cast<LRUTracker *>(
-                cxl_memory.cxlalloc_malloc_wrapper(sizeof(LRUTracker) *
-                                                       partition_num,
-                                                   CXLMemory::MISC_ALLOCATION));
+                cxl_memory.cxlalloc_malloc_wrapper(sizeof(LRUTracker) * partition_num, CXLMemory::MISC_ALLOCATION));
             for (int i = 0; i < partition_num; i++) {
                 new (&lru_trackers[i]) LRUTracker();
             }
-            CXLMemory::commit_shared_data_initialization(
-                CXLMemory::cxl_lru_trackers_root_index, lru_trackers);
+            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_lru_trackers_root_index, lru_trackers);
         } else {
             void *tmp = NULL;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(
-                CXLMemory::cxl_lru_trackers_root_index, &tmp);
+            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_lru_trackers_root_index, &tmp);
             lru_trackers = reinterpret_cast<LRUTracker *>(tmp);
         }
     }
 
-    void init_migration_policy_metadata(
-        void *migration_policy_meta, ITable *table, const void *key,
-        const std::tuple<MetaDataType *, void *> &row,
-        uint64_t metadata_size) override {
+    void init_migration_policy_metadata(void *migration_policy_meta, ITable *table, const void *key,
+                                        const std::tuple<MetaDataType *, void *> &row,
+                                        uint64_t metadata_size) override {
         LRUMeta *lru_meta = reinterpret_cast<LRUMeta *>(migration_policy_meta);
         new (lru_meta) LRUMeta();
         CHECK(lru_meta->row_entity_ptr == nullptr);
-        lru_meta->row_entity_ptr = new MigrationManager::migrated_row_entity(
-            table, key, row, metadata_size);
+        lru_meta->row_entity_ptr = new MigrationManager::migrated_row_entity(table, key, row, metadata_size);
     }
 
-    void access_row(void *migration_policy_meta,
-                    uint64_t partition_id) override {
+    void access_row(void *migration_policy_meta, uint64_t partition_id) override {
         LRUTracker &lru_tracker = lru_trackers[partition_id];
         LRUMeta *lru_meta = reinterpret_cast<LRUMeta *>(migration_policy_meta);
 
@@ -195,8 +180,7 @@ class PolicyLRU : public MigrationManager {
         lru_tracker.unlock();
     }
 
-    migration_result move_row_in(ITable *table, const void *key,
-                                 const std::tuple<MetaDataType *, void *> &row,
+    migration_result move_row_in(ITable *table, const void *key, const std::tuple<MetaDataType *, void *> &row,
                                  bool inc_ref_cnt) override {
         LRUTracker &lru_tracker = lru_trackers[table->partitionID()];
         void *migration_policy_meta = nullptr;
@@ -205,8 +189,7 @@ class PolicyLRU : public MigrationManager {
 
         lru_tracker.lock();
 
-        ret = move_from_partition_to_shared_region(table, key, row, inc_ref_cnt,
-                                                   migration_policy_meta);
+        ret = move_from_partition_to_shared_region(table, key, row, inc_ref_cnt, migration_policy_meta);
         if (ret == migration_result::SUCCESS) {
             CHECK(migration_policy_meta != nullptr);
             lru_meta = reinterpret_cast<LRUMeta *>(migration_policy_meta);
@@ -237,18 +220,15 @@ class PolicyLRU : public MigrationManager {
             if (victim == nullptr) {
                 break;
             } else {
-                MigrationManager::migrated_row_entity victim_row_entity =
-                    *victim->row_entity_ptr;
+                MigrationManager::migrated_row_entity victim_row_entity = *victim->row_entity_ptr;
                 bool move_out_success = false;
-                move_out_success = move_from_shared_region_to_partition(
-                    victim_row_entity.table, victim_row_entity.key,
-                    victim_row_entity.local_row);
+                move_out_success = move_from_shared_region_to_partition(victim_row_entity.table, victim_row_entity.key,
+                                                                        victim_row_entity.local_row);
                 if (move_out_success == true) {
                     lru_tracker.untrack(victim);
                     lru_tracker.reset_cur_victim();
                     delete victim->row_entity_ptr;
-                    if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) <
-                        hw_cc_budget) {
+                    if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) < hw_cc_budget) {
                         ret = true;
                         break;
                     }
@@ -261,8 +241,7 @@ class PolicyLRU : public MigrationManager {
         return ret;
     }
 
-    bool delete_specific_row_and_move_out(ITable *table, const void *key,
-                                          bool is_delete_local) override {
+    bool delete_specific_row_and_move_out(ITable *table, const void *key, bool is_delete_local) override {
         // key is unused
         LRUTracker &lru_tracker = lru_trackers[table->partitionID()];
         void *migration_policy_meta = nullptr;
@@ -272,8 +251,7 @@ class PolicyLRU : public MigrationManager {
         lru_tracker.lock();
 
         // delete and update next key information
-        ret = delete_and_update_next_key_info(
-            table, key, is_delete_local, need_move_out, migration_policy_meta);
+        ret = delete_and_update_next_key_info(table, key, is_delete_local, need_move_out, migration_policy_meta);
         CHECK(ret == true);
 
         if (need_move_out == true) {

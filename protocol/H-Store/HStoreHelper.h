@@ -15,8 +15,7 @@ class HStoreHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    static void read(const std::tuple<MetaDataType *, void *> &row, void *dest,
-                     std::size_t size) {
+    static void read(const std::tuple<MetaDataType *, void *> &row, void *dest, std::size_t size) {
         void *src = std::get<1>(row);
         std::memcpy(dest, src, size);
         return;
@@ -27,17 +26,11 @@ class HStoreHelper {
      *
      */
 
-    static bool is_read_locked(uint64_t value) {
-        return value & (READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);
-    }
+    static bool is_read_locked(uint64_t value) { return value & (READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
 
-    static bool is_write_locked(uint64_t value) {
-        return value & (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
-    }
+    static bool is_write_locked(uint64_t value) { return value & (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    static uint64_t read_lock_num(uint64_t value) {
-        return (value >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK;
-    }
+    static uint64_t read_lock_num(uint64_t value) { return (value >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
 
     static uint64_t read_lock_max() { return READ_LOCK_BIT_MASK; }
 
@@ -45,8 +38,7 @@ class HStoreHelper {
         uint64_t old_value, new_value;
         do {
             old_value = a.load();
-            if (is_write_locked(old_value) ||
-                read_lock_num(old_value) == read_lock_max()) {
+            if (is_write_locked(old_value) || read_lock_num(old_value) == read_lock_max()) {
                 success = false;
                 return remove_lock_bit(old_value);
             }
@@ -62,8 +54,7 @@ class HStoreHelper {
             success = false;
             return remove_lock_bit(old_value);
         }
-        uint64_t new_value =
-            old_value + (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
+        uint64_t new_value = old_value + (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
         success = a.compare_exchange_strong(old_value, new_value);
         return remove_lock_bit(old_value);
     }
@@ -76,8 +67,7 @@ class HStoreHelper {
                 old_value = a.load();
             } while (is_read_locked(old_value) || is_write_locked(old_value));
 
-            new_value =
-                old_value + (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
+            new_value = old_value + (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
 
         } while (!a.compare_exchange_weak(old_value, new_value));
         return remove_lock_bit(old_value);
@@ -103,8 +93,7 @@ class HStoreHelper {
         DCHECK(ok);
     }
 
-    static void write_lock_release(std::atomic<uint64_t> &a,
-                                   uint64_t new_value) {
+    static void write_lock_release(std::atomic<uint64_t> &a, uint64_t new_value) {
         uint64_t old_value;
         old_value = a.load();
         DCHECK(!is_read_locked(old_value));
@@ -115,9 +104,7 @@ class HStoreHelper {
         DCHECK(ok);
     }
 
-    static uint64_t remove_lock_bit(uint64_t value) {
-        return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET);
-    }
+    static uint64_t remove_lock_bit(uint64_t value) { return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET); }
 
     static uint64_t remove_read_lock_bit(uint64_t value) {
         return value & ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);

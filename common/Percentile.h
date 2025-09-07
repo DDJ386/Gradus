@@ -20,8 +20,7 @@ template <class T> class Percentile {
     Percentile() : rand((uint64_t)this) {}
     using element_type = T;
     void add(const element_type &value) {
-        if (warmed_up == false ||
-            rand.uniform_dist(0, 100) > 10) // record 2% of the data
+        if (warmed_up == false || rand.uniform_dist(0, 100) > 10) // record 2% of the data
             return;
         isSorted_ = false;
         data_.push_back(value);
@@ -79,8 +78,7 @@ template <class T> class Percentile {
         }
 
         for (auto i = 0u; i < cdf_result.size(); i++) {
-            cdf << cdf_result[i] << "\t" << 1.0 * (i + 1) / cdf_result.size()
-                << std::endl;
+            cdf << cdf_result[i] << "\t" << 1.0 * (i + 1) / cdf_result.size() << std::endl;
         }
 
         cdf.close();

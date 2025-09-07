@@ -29,24 +29,16 @@ class SCCManager {
 
     // assuming every function call is protected by a lock so that
     // we do not need to worry about memory ordering
-    virtual void do_read(void *scc_meta, std::size_t cur_host_id, void *dst,
-                         const void *src, uint64_t size) = 0;
-    virtual void do_write(void *scc_meta, std::size_t cur_host_id, void *dst,
-                          const void *src, uint64_t size) = 0;
-    virtual void prepare_read(void *scc_meta, std::size_t cur_host_id,
-                              void *scc_data, uint64_t size) {}
-    virtual void finish_write(void *scc_meta, std::size_t cur_host_id,
-                              void *scc_data, uint64_t size) {}
+    virtual void do_read(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) = 0;
+    virtual void do_write(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) = 0;
+    virtual void prepare_read(void *scc_meta, std::size_t cur_host_id, void *scc_data, uint64_t size) {}
+    virtual void finish_write(void *scc_meta, std::size_t cur_host_id, void *scc_data, uint64_t size) {}
 
     void print_stats() {
         LOG(INFO) << "software cache-coherence statistics:"
-                  << " num_clflush: " << num_clflush
-                  << " num_clwb: " << num_clwb
-                  << " num_cache_hit: " << num_cache_hit
+                  << " num_clflush: " << num_clflush << " num_clwb: " << num_clwb << " num_cache_hit: " << num_cache_hit
                   << " num_cache_miss: " << num_cache_miss
-                  << " cache hit rate: "
-                  << 100.0 * num_cache_hit / (num_cache_hit + num_cache_miss)
-                  << "%";
+                  << " cache hit rate: " << 100.0 * num_cache_hit / (num_cache_hit + num_cache_miss) << "%";
     }
 
   protected:
@@ -60,8 +52,7 @@ class SCCManager {
          * Loop through cache-line-size (typically 64B) aligned chunks
          * covering the given range.
          */
-        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1);
-             ptr < (uint64_t)addr + len; ptr += cacheline_size) {
+        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1); ptr < (uint64_t)addr + len; ptr += cacheline_size) {
             _mm_clflushopt((void *)ptr);
         }
 
@@ -77,8 +68,7 @@ class SCCManager {
          * Loop through cache-line-size (typically 64B) aligned chunks
          * covering the given range.
          */
-        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1);
-             ptr < (uint64_t)addr + len; ptr += cacheline_size) {
+        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1); ptr < (uint64_t)addr + len; ptr += cacheline_size) {
             _mm_clwb((void *)ptr);
         }
 

@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "core/Checkpoint.h"
 #include "core/Manager.h"
 #include "core/Partitioner.h"
-#include "core/Checkpoint.h"
 #include "protocol/Aria/Aria.h"
 #include "protocol/Aria/AriaExecutor.h"
 #include "protocol/Aria/AriaHelper.h"
@@ -30,32 +30,29 @@ template <class Workload> class AriaManager : public star::Manager {
     WorkloadType workload;
     WALLogger *logger = nullptr;
     using TransactionType = AriaTransaction;
-    static_assert(std::is_same<typename WorkloadType::TransactionType,
-                               TransactionType>::value,
+    static_assert(std::is_same<typename WorkloadType::TransactionType, TransactionType>::value,
                   "Transaction types do not match.");
     using ContextType = typename DatabaseType::ContextType;
     using RandomType = typename DatabaseType::RandomType;
     ContextType ctx;
-    AriaManager(std::size_t coordinator_id, std::size_t id, DatabaseType &db,
-                const ContextType &context, std::atomic<bool> &stopFlag)
+    AriaManager(std::size_t coordinator_id, std::size_t id, DatabaseType &db, const ContextType &context,
+                std::atomic<bool> &stopFlag)
         : base_type(coordinator_id, id, context, stopFlag),
-          partitioner(PartitionerFactory::create_partitioner(
-              context.partitioner, coordinator_id, context.coordinator_num)),
-          workload(coordinator_id, db, random, *this->partitioner),
-          ctx(context), db(db), epoch(0) {
+          partitioner(
+              PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num)),
+          workload(coordinator_id, db, random, *this->partitioner), ctx(context), db(db), epoch(0) {
         storages.resize(context.batch_size);
         transactions.resize(context.batch_size);
 
         if (context.log_path != "" && context.wal_group_commit_time != 0) {
-            if (context.lotus_checkpoint ==
-               static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
+            if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
                 logger = context.master_logger;
             } else {
                 logger = context.slave_loggers[id];
             }
         } else {
             if (context.lotus_checkpoint ==
-               static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
+                static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
                 logger = context.master_logger;
             } else {
                 logger = context.master_logger;
@@ -68,11 +65,8 @@ template <class Workload> class AriaManager : public star::Manager {
 
         CHECK(context.partition_num % context.coordinator_num == 0);
 
-        auto partition_num_per_node =
-            context.partition_num / context.coordinator_num;
-        partition_id = random.uniform_dist(0, partition_num_per_node - 1) *
-                           context.coordinator_num +
-                       coordinator_id;
+        auto partition_num_per_node = context.partition_num / context.coordinator_num;
+        partition_id = random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num + coordinator_id;
         CHECK(partitioner->has_master_partition(partition_id));
         return partition_id;
     }
@@ -80,8 +74,7 @@ template <class Workload> class AriaManager : public star::Manager {
     void log_transactions() {
         uint64_t commit_persistence_time = 0;
         {
-            ScopedTimer t2(
-                [&, this](uint64_t us) { commit_persistence_time = us; });
+            ScopedTimer t2([&, this](uint64_t us) { commit_persistence_time = us; });
             auto n_abort = total_abort.load();
             std::string txn_command_data = "";
             for (std::size_t i = 0; i < transactions.size(); i++) {
@@ -90,13 +83,11 @@ template <class Workload> class AriaManager : public star::Manager {
                 }
             }
 
-            this->logger->write(txn_command_data.data(),
-                                txn_command_data.size(), true,
+            this->logger->write(txn_command_data.data(), txn_command_data.size(), true,
                                 std::chrono::steady_clock::now());
         }
         for (auto i = id; i < transactions.size(); i += context.worker_num) {
-            transactions[i]->record_commit_persistence_time(
-                commit_persistence_time);
+            transactions[i]->record_commit_persistence_time(commit_persistence_time);
         }
     }
 

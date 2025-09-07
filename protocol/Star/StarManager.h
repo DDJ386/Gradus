@@ -15,19 +15,16 @@ class StarManager : public star::Manager {
   public:
     using base_type = star::Manager;
 
-    StarManager(std::size_t coordinator_id, std::size_t id,
-                const Context &context, std::atomic<bool> &stopFlag)
+    StarManager(std::size_t coordinator_id, std::size_t id, const Context &context, std::atomic<bool> &stopFlag)
         : base_type(coordinator_id, id, context, stopFlag) {
         LOG(INFO) << "batch_size " << context.batch_size;
         batch_size = context.batch_size;
     }
 
-    ExecutorStatus merge_value_to_signal(uint32_t value,
-                                         ExecutorStatus signal) {
+    ExecutorStatus merge_value_to_signal(uint32_t value, ExecutorStatus signal) {
         // the value is put into the most significant 24 bits
         uint32_t offset = 8;
-        return static_cast<ExecutorStatus>((value << offset) |
-                                           static_cast<uint32_t>(signal));
+        return static_cast<ExecutorStatus>((value << offset) | static_cast<uint32_t>(signal));
     }
 
     std::tuple<uint32_t, ExecutorStatus> split_signal(ExecutorStatus signal) {
@@ -35,8 +32,7 @@ class StarManager : public star::Manager {
         uint32_t offset = 8, mask = 0xff;
         uint32_t value = static_cast<uint32_t>(signal);
         // return value and ``real" signal
-        return std::make_tuple(value >> offset,
-                               static_cast<ExecutorStatus>(value & mask));
+        return std::make_tuple(value >> offset, static_cast<ExecutorStatus>(value & mask));
     }
 
     void update_batch_size(uint64_t running_time) {
@@ -60,8 +56,7 @@ class StarManager : public star::Manager {
             if (i == coordinator_id) {
                 continue;
             }
-            ControlMessageFactory::new_signal_message(
-                *messages[i], static_cast<uint32_t>(status));
+            ControlMessageFactory::new_signal_message(*messages[i], static_cast<uint32_t>(status));
         }
         flush_messages();
     }
@@ -70,8 +65,7 @@ class StarManager : public star::Manager {
         std::size_t n_workers = context.worker_num;
         std::size_t n_coordinators = context.coordinator_num;
 
-        Percentile<int64_t> all_percentile, c_percentile, s_percentile,
-            batch_size_percentile;
+        Percentile<int64_t> all_percentile, c_percentile, s_percentile, batch_size_percentile;
 
         while (!stopFlag.load()) {
             int64_t ack_wait_time_c = 0, ack_wait_time_s = 0;
@@ -82,8 +76,7 @@ class StarManager : public star::Manager {
             n_completed_workers.store(0);
             n_started_workers.store(0);
             batch_size_percentile.add(batch_size);
-            signal_worker(
-                merge_value_to_signal(batch_size, ExecutorStatus::C_PHASE));
+            signal_worker(merge_value_to_signal(batch_size, ExecutorStatus::C_PHASE));
             wait_all_workers_start();
             wait_all_workers_finish();
             set_worker_status(ExecutorStatus::STOP);
@@ -92,10 +85,7 @@ class StarManager : public star::Manager {
 
             {
                 auto now = std::chrono::steady_clock::now();
-                c_percentile.add(
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        now - c_start)
-                        .count());
+                c_percentile.add(std::chrono::duration_cast<std::chrono::microseconds>(now - c_start).count());
             }
 
             auto s_start = std::chrono::steady_clock::now();
@@ -117,15 +107,9 @@ class StarManager : public star::Manager {
             {
                 auto now = std::chrono::steady_clock::now();
 
-                s_percentile.add(
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        now - s_start)
-                        .count());
+                s_percentile.add(std::chrono::duration_cast<std::chrono::microseconds>(now - s_start).count());
 
-                auto all_time =
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        now - c_start)
-                        .count();
+                auto all_time = std::chrono::duration_cast<std::chrono::microseconds>(now - c_start).count();
 
                 all_percentile.add(all_time);
                 if (context.star_dynamic_batch_size) {
@@ -136,11 +120,9 @@ class StarManager : public star::Manager {
 
         signal_worker(ExecutorStatus::EXIT);
 
-        LOG(INFO) << "Average phase switch length " << all_percentile.nth(50)
-                  << " us, average c phase length " << c_percentile.nth(50)
-                  << " us, average s phase length " << s_percentile.nth(50)
-                  << " us, average batch size " << batch_size_percentile.nth(50)
-                  << " .";
+        LOG(INFO) << "Average phase switch length " << all_percentile.nth(50) << " us, average c phase length "
+                  << c_percentile.nth(50) << " us, average s phase length " << s_percentile.nth(50)
+                  << " us, average batch size " << batch_size_percentile.nth(50) << " .";
     }
 
     void non_coordinator_start() override {

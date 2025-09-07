@@ -42,8 +42,7 @@ template <std::size_t N> struct RMWQuery {
 
 template <std::size_t N> class makeRMWQuery {
   public:
-    RMWQuery<N> operator()(const Context &context, uint32_t partitionID,
-                           uint32_t granuleID, Random &random,
+    RMWQuery<N> operator()(const Context &context, uint32_t partitionID, uint32_t granuleID, Random &random,
                            const Partitioner &partitioner) const {
         RMWQuery<N> query;
         query.cross_partition = false;
@@ -53,8 +52,7 @@ template <std::size_t N> class makeRMWQuery {
         int readOnly = random.uniform_dist(1, 100);
         int crossPartition = random.uniform_dist(1, 100);
         // int crossPartitionPartNum = context.crossPartitionPartNum;
-        int crossPartitionPartNum =
-            random.uniform_dist(2, context.crossPartitionPartNum);
+        int crossPartitionPartNum = random.uniform_dist(2, context.crossPartitionPartNum);
         for (auto i = 0u; i < N; i++) {
             // read or write
 
@@ -80,34 +78,21 @@ template <std::size_t N> class makeRMWQuery {
                     // For the first key, we ensure that it will land in the
                     // granule specified by granuleID. This granule will be
                     // served as the coordinating granule
-                    key = i == 0 ? random.uniform_dist(
-                                       0, static_cast<uint32_t>(
-                                              context.keysPerGranule) -
-                                              1)
-                                 : random.uniform_dist(
-                                       0, static_cast<uint32_t>(
-                                              context.keysPerPartition) -
-                                              1);
+                    key = i == 0 ? random.uniform_dist(0, static_cast<uint32_t>(context.keysPerGranule) - 1)
+                                 : random.uniform_dist(0, static_cast<uint32_t>(context.keysPerPartition) - 1);
                 } else {
-                    key = i == 0
-                              ? random.uniform_dist(
-                                    0, static_cast<uint32_t>(
-                                           context.keysPerGranule) -
-                                           1)
-                              : Zipf::globalZipf().value(random.next_double());
+                    key = i == 0 ? random.uniform_dist(0, static_cast<uint32_t>(context.keysPerGranule) - 1)
+                                 : Zipf::globalZipf().value(random.next_double());
                 }
                 int this_partition_idx = 0;
 
-                if (crossPartition <= context.crossPartitionProbability &&
-                    context.partition_num > 1) {
+                if (crossPartition <= context.crossPartitionProbability && context.partition_num > 1) {
                     if (query.num_parts == 1) {
                         query.num_parts = 1;
-                        for (int j = query.num_parts; j < crossPartitionPartNum;
-                             ++j) {
+                        for (int j = query.num_parts; j < crossPartitionPartNum; ++j) {
                             if (query.num_parts >= (int)context.partition_num)
                                 break;
-                            int32_t pid = random.uniform_dist(
-                                0, context.partition_num - 1);
+                            int32_t pid = random.uniform_dist(0, context.partition_num - 1);
                             do {
                                 bool good = true;
                                 for (int k = 0; k < j; ++k) {
@@ -117,8 +102,7 @@ template <std::size_t N> class makeRMWQuery {
                                 }
                                 if (good == true)
                                     break;
-                                pid = random.uniform_dist(
-                                    0, context.partition_num - 1);
+                                pid = random.uniform_dist(0, context.partition_num - 1);
                             } while (true);
                             query.parts[query.num_parts] = pid;
                             query.part_granule_count[query.num_parts] = 0;
@@ -126,17 +110,13 @@ template <std::size_t N> class makeRMWQuery {
                         }
                     }
                     auto newPartitionID = query.parts[i % query.num_parts];
-                    query.Y_KEY[i] =
-                        i == 0 ? context.getGlobalKeyID(key, newPartitionID,
-                                                        granuleID)
-                               : context.getGlobalKeyID(key, newPartitionID);
+                    query.Y_KEY[i] = i == 0 ? context.getGlobalKeyID(key, newPartitionID, granuleID)
+                                            : context.getGlobalKeyID(key, newPartitionID);
                     query.cross_partition = true;
                     this_partition_idx = i % query.num_parts;
                 } else {
-                    query.Y_KEY[i] =
-                        i == 0 ? context.getGlobalKeyID(key, partitionID,
-                                                        granuleID)
-                               : context.getGlobalKeyID(key, partitionID);
+                    query.Y_KEY[i] = i == 0 ? context.getGlobalKeyID(key, partitionID, granuleID)
+                                            : context.getGlobalKeyID(key, partitionID);
                 }
 
                 for (auto k = 0u; k < i; k++) {
@@ -148,20 +128,14 @@ template <std::size_t N> class makeRMWQuery {
                 if (retry == false) {
                     auto granuleId = (int)context.getGranule(query.Y_KEY[i]);
                     bool good = true;
-                    for (int32_t k = 0;
-                         k < query.part_granule_count[this_partition_idx];
-                         ++k) {
-                        if (query.granules[this_partition_idx][k] ==
-                            granuleId) {
+                    for (int32_t k = 0; k < query.part_granule_count[this_partition_idx]; ++k) {
+                        if (query.granules[this_partition_idx][k] == granuleId) {
                             good = false;
                             break;
                         }
                     }
                     if (good == true) {
-                        query.granules
-                            [this_partition_idx]
-                            [query.part_granule_count[this_partition_idx]++] =
-                            granuleId;
+                        query.granules[this_partition_idx][query.part_granule_count[this_partition_idx]++] = granuleId;
                     }
                 }
             } while (retry);
@@ -197,8 +171,7 @@ template <std::size_t N> struct ScanQuery {
 
 template <std::size_t N> class makeScanQuery {
   public:
-    ScanQuery<N> operator()(const Context &context, uint32_t partitionID,
-                            uint32_t granuleID, Random &random,
+    ScanQuery<N> operator()(const Context &context, uint32_t partitionID, uint32_t granuleID, Random &random,
                             const Partitioner &partitioner) const {
         ScanQuery<N> query;
         query.scan_len = 10; // scan len is 10
@@ -209,8 +182,7 @@ template <std::size_t N> class makeScanQuery {
         int readOnly = random.uniform_dist(1, 100);
         int crossPartition = random.uniform_dist(1, 100);
         // int crossPartitionPartNum = context.crossPartitionPartNum;
-        int crossPartitionPartNum =
-            random.uniform_dist(2, context.crossPartitionPartNum);
+        int crossPartitionPartNum = random.uniform_dist(2, context.crossPartitionPartNum);
         for (auto i = 0u; i < N; i++) {
             uint32_t key;
 
@@ -223,34 +195,21 @@ template <std::size_t N> class makeScanQuery {
                     // For the first key, we ensure that it will land in the
                     // granule specified by granuleID. This granule will be
                     // served as the coordinating granule
-                    key = i == 0 ? random.uniform_dist(
-                                       0, static_cast<uint32_t>(
-                                              context.keysPerGranule) -
-                                              1)
-                                 : random.uniform_dist(
-                                       0, static_cast<uint32_t>(
-                                              context.keysPerPartition) -
-                                              1);
+                    key = i == 0 ? random.uniform_dist(0, static_cast<uint32_t>(context.keysPerGranule) - 1)
+                                 : random.uniform_dist(0, static_cast<uint32_t>(context.keysPerPartition) - 1);
                 } else {
-                    key = i == 0
-                              ? random.uniform_dist(
-                                    0, static_cast<uint32_t>(
-                                           context.keysPerGranule) -
-                                           1)
-                              : Zipf::globalZipf().value(random.next_double());
+                    key = i == 0 ? random.uniform_dist(0, static_cast<uint32_t>(context.keysPerGranule) - 1)
+                                 : Zipf::globalZipf().value(random.next_double());
                 }
 
                 int this_partition_idx = 0;
-                if (crossPartition <= context.crossPartitionProbability &&
-                    context.partition_num > 1) {
+                if (crossPartition <= context.crossPartitionProbability && context.partition_num > 1) {
                     if (query.num_parts == 1) {
                         query.num_parts = 1;
-                        for (int j = query.num_parts; j < crossPartitionPartNum;
-                             ++j) {
+                        for (int j = query.num_parts; j < crossPartitionPartNum; ++j) {
                             if (query.num_parts >= (int)context.partition_num)
                                 break;
-                            int32_t pid = random.uniform_dist(
-                                0, context.partition_num - 1);
+                            int32_t pid = random.uniform_dist(0, context.partition_num - 1);
                             do {
                                 bool good = true;
                                 for (int k = 0; k < j; ++k) {
@@ -260,8 +219,7 @@ template <std::size_t N> class makeScanQuery {
                                 }
                                 if (good == true)
                                     break;
-                                pid = random.uniform_dist(
-                                    0, context.partition_num - 1);
+                                pid = random.uniform_dist(0, context.partition_num - 1);
                             } while (true);
                             query.parts[query.num_parts] = pid;
                             query.part_granule_count[query.num_parts] = 0;
@@ -269,17 +227,13 @@ template <std::size_t N> class makeScanQuery {
                         }
                     }
                     auto newPartitionID = query.parts[i % query.num_parts];
-                    query.Y_KEY[i] =
-                        i == 0 ? context.getGlobalKeyID(key, newPartitionID,
-                                                        granuleID)
-                               : context.getGlobalKeyID(key, newPartitionID);
+                    query.Y_KEY[i] = i == 0 ? context.getGlobalKeyID(key, newPartitionID, granuleID)
+                                            : context.getGlobalKeyID(key, newPartitionID);
                     query.cross_partition = true;
                     this_partition_idx = i % query.num_parts;
                 } else {
-                    query.Y_KEY[i] =
-                        i == 0 ? context.getGlobalKeyID(key, partitionID,
-                                                        granuleID)
-                               : context.getGlobalKeyID(key, partitionID);
+                    query.Y_KEY[i] = i == 0 ? context.getGlobalKeyID(key, partitionID, granuleID)
+                                            : context.getGlobalKeyID(key, partitionID);
                 }
 
                 for (auto k = 0u; k < i; k++) {
@@ -321,8 +275,7 @@ template <std::size_t N> struct InsertQuery {
 
 template <std::size_t N> class makeInsertQuery {
   public:
-    InsertQuery<N> operator()(const Context &context, uint32_t partitionID,
-                              uint32_t granuleID, Random &random,
+    InsertQuery<N> operator()(const Context &context, uint32_t partitionID, uint32_t granuleID, Random &random,
                               const Partitioner &partitioner) const {
         InsertQuery<N> query;
         query.scan_len = 10; // scan len is 10
@@ -331,8 +284,7 @@ template <std::size_t N> class makeInsertQuery {
         int crossPartition = random.uniform_dist(1, 100);
 
         // pick a partition first
-        if (crossPartition <= context.crossPartitionProbability &&
-            context.partition_num > 1) {
+        if (crossPartition <= context.crossPartitionProbability && context.partition_num > 1) {
             int32_t pid = -1;
             while (true) {
                 pid = random.uniform_dist(0, context.partition_num - 1);
@@ -356,8 +308,7 @@ template <std::size_t N> class makeInsertQuery {
                     // For the first key, we ensure that it will land in the
                     // granule specified by granuleID. This granule will be
                     // served as the coordinating granule
-                    key = random.uniform_dist(
-                        0, static_cast<uint32_t>(context.keysPerPartition) - 1);
+                    key = random.uniform_dist(0, static_cast<uint32_t>(context.keysPerPartition) - 1);
                 } else {
                     key = Zipf::globalZipf().value(random.next_double());
                 }
@@ -407,19 +358,16 @@ template <std::size_t N> struct DeleteQuery {
 
 template <std::size_t N> class makeDeleteQuery {
   public:
-    DeleteQuery<N> operator()(const Context &context, uint32_t partitionID,
-                              uint32_t granuleID, Random &random,
+    DeleteQuery<N> operator()(const Context &context, uint32_t partitionID, uint32_t granuleID, Random &random,
                               const Partitioner &partitioner) const {
         DeleteQuery<N> query;
-        query.scan_len =
-            1; // scan len is 1, since we delete the first tuple only
+        query.scan_len = 1; // scan len is 1, since we delete the first tuple only
         query.num_parts = 1;
         query.part_granule_count[0] = 0;
         int crossPartition = random.uniform_dist(1, 100);
 
         // pick a partition first
-        if (crossPartition <= context.crossPartitionProbability &&
-            context.partition_num > 1) {
+        if (crossPartition <= context.crossPartitionProbability && context.partition_num > 1) {
             int32_t pid = -1;
             while (true) {
                 pid = random.uniform_dist(0, context.partition_num - 1);
@@ -442,8 +390,7 @@ template <std::size_t N> class makeDeleteQuery {
                 // For the first key, we ensure that it will land in the granule
                 // specified by granuleID. This granule will be served as the
                 // coordinating granule
-                key = random.uniform_dist(
-                    0, static_cast<uint32_t>(context.keysPerPartition) - 1);
+                key = random.uniform_dist(0, static_cast<uint32_t>(context.keysPerPartition) - 1);
             } else {
                 key = Zipf::globalZipf().value(random.next_double());
             }

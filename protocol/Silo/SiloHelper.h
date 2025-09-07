@@ -14,8 +14,7 @@ class SiloHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    static uint64_t read(const std::tuple<MetaDataType *, void *> &row,
-                         void *dest, std::size_t size) {
+    static uint64_t read(const std::tuple<MetaDataType *, void *> &row, void *dest, std::size_t size) {
         MetaDataType &tid = *std::get<0>(row);
         void *src = std::get<1>(row);
 
@@ -30,9 +29,7 @@ class SiloHelper {
         return remove_lock_bit(tid_);
     }
 
-    static bool is_locked(uint64_t value) {
-        return (value >> LOCK_BIT_OFFSET) & LOCK_BIT_MASK;
-    }
+    static bool is_locked(uint64_t value) { return (value >> LOCK_BIT_OFFSET) & LOCK_BIT_MASK; }
 
     static uint64_t lock(std::atomic<uint64_t> &a) {
         uint64_t oldValue, newValue;
@@ -74,9 +71,7 @@ class SiloHelper {
         DCHECK(ok);
     }
 
-    static uint64_t remove_lock_bit(uint64_t value) {
-        return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET);
-    }
+    static uint64_t remove_lock_bit(uint64_t value) { return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET); }
 
   public:
     static constexpr int LOCK_BIT_OFFSET = 63;

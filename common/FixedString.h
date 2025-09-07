@@ -42,27 +42,17 @@ template <std::size_t N> class FixedString {
 
     bool operator<(const FixedString &that) const { return compare(that) < 0; }
 
-    bool operator<=(const FixedString &that) const {
-        return compare(that) <= 0;
-    }
+    bool operator<=(const FixedString &that) const { return compare(that) <= 0; }
 
     bool operator>(const FixedString &that) const { return compare(that) > 0; }
 
-    bool operator>=(const FixedString &that) const {
-        return compare(that) >= 0;
-    }
+    bool operator>=(const FixedString &that) const { return compare(that) >= 0; }
 
-    bool operator==(const FixedString &that) const {
-        return compare(that) == 0;
-    }
+    bool operator==(const FixedString &that) const { return compare(that) == 0; }
 
-    bool operator!=(const FixedString &that) const {
-        return compare(that) != 0;
-    }
+    bool operator!=(const FixedString &that) const { return compare(that) != 0; }
 
-    FixedString &assign(const std::string &str) {
-        return assign(str, str.length());
-    }
+    FixedString &assign(const std::string &str) { return assign(str, str.length()); }
 
     FixedString &assign(const std::string &str, size_type length) {
         DCHECK(length <= str.length());
@@ -102,8 +92,7 @@ template <std::size_t N> class FixedString {
 };
 
 template <class C, std::size_t N>
-inline std::basic_ostream<C> &operator<<(std::basic_ostream<C> &os,
-                                         const FixedString<N> &str) {
+inline std::basic_ostream<C> &operator<<(std::basic_ostream<C> &os, const FixedString<N> &str) {
     os << str.toString();
     return os;
 }
@@ -130,8 +119,6 @@ template <std::size_t N> class ClassOf<FixedString<N>> {
 
 namespace std {
 template <std::size_t N> struct hash<star::FixedString<N>> {
-    std::size_t operator()(const star::FixedString<N> &k) const {
-        return k.hash_code();
-    }
+    std::size_t operator()(const star::FixedString<N> &k) const { return k.hash_code(); }
 };
 } // namespace std

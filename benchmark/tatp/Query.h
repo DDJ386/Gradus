@@ -38,8 +38,7 @@ struct GetSubsciberDataQuery {
 
 class makeGetSubsciberDataQuery {
   public:
-    GetSubsciberDataQuery operator()(const Context &context,
-                                     uint32_t partitionID, uint32_t granuleID,
+    GetSubsciberDataQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID,
                                      Random &random) const {
         GetSubsciberDataQuery query;
         query.num_parts = 1;
@@ -54,16 +53,13 @@ class makeGetSubsciberDataQuery {
 
         // generate an subscriber ID in a partition
         if (context.isUniform) {
-            subscriber_id = random.uniform_dist(
-                0,
-                static_cast<uint32_t>(context.numSubScriberPerPartition) - 1);
+            subscriber_id = random.uniform_dist(0, static_cast<uint32_t>(context.numSubScriberPerPartition) - 1);
         } else {
             subscriber_id = Zipf::globalZipf().value(random.next_double());
         }
 
         // get the global key based on the generated partition ID
-        subscriber_id =
-            context.getGlobalAccountID(subscriber_id, query.parts[0]);
+        subscriber_id = context.getGlobalAccountID(subscriber_id, query.parts[0]);
 
         query.S_ID = subscriber_id;
 
@@ -99,8 +95,8 @@ struct GetAccessDataQuery {
 
 class makeGetAccessDataQuery {
   public:
-    GetAccessDataQuery operator()(const Context &context, uint32_t partitionID,
-                                  uint32_t granuleID, Random &random) const {
+    GetAccessDataQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID,
+                                  Random &random) const {
         GetAccessDataQuery query;
         query.num_parts = 1;
         query.part_granule_count[0] = 0;
@@ -114,16 +110,13 @@ class makeGetAccessDataQuery {
 
         // generate an subscriber ID in a partition
         if (context.isUniform) {
-            subscriber_id = random.uniform_dist(
-                0,
-                static_cast<uint32_t>(context.numSubScriberPerPartition) - 1);
+            subscriber_id = random.uniform_dist(0, static_cast<uint32_t>(context.numSubScriberPerPartition) - 1);
         } else {
             subscriber_id = Zipf::globalZipf().value(random.next_double());
         }
 
         // get the global key based on the generated partition ID
-        subscriber_id =
-            context.getGlobalAccountID(subscriber_id, query.parts[0]);
+        subscriber_id = context.getGlobalAccountID(subscriber_id, query.parts[0]);
 
         query.S_ID = subscriber_id;
 

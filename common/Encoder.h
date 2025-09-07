@@ -17,18 +17,13 @@ class Encoder {
 
     template <class T> friend Encoder &operator<<(Encoder &enc, const T &rhs);
 
-    StringPiece toStringPiece() {
-        return StringPiece(bytes.data(), bytes.size());
-    }
+    StringPiece toStringPiece() { return StringPiece(bytes.data(), bytes.size()); }
 
-    void write_n_bytes(const void *ptr, std::size_t size) {
-        bytes.append(static_cast<const char *>(ptr), size);
-    }
+    void write_n_bytes(const void *ptr, std::size_t size) { bytes.append(static_cast<const char *>(ptr), size); }
 
     std::size_t size() { return bytes.size(); }
 
-    void replace_bytes_range(std::size_t offset, const void *ptr,
-                             std::size_t size) {
+    void replace_bytes_range(std::size_t offset, const void *ptr, std::size_t size) {
         memcpy(&bytes[0] + offset, ptr, size);
     }
 

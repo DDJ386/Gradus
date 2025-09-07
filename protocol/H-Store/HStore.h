@@ -30,12 +30,10 @@ template <class Database> class HStore {
     using MessageFactoryType = HStoreMessageFactory;
     using MessageHandlerType = HStoreMessageHandler;
 
-    HStore(DatabaseType &db, const ContextType &context,
-           Partitioner &partitioner)
+    HStore(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    uint64_t search(std::size_t table_id, std::size_t partition_id,
-                    const void *key, void *value) const {
+    uint64_t search(std::size_t table_id, std::size_t partition_id, const void *key, void *value) const {
         ITable *table = db.find_table(table_id, partition_id);
         auto value_bytes = table->value_size();
         auto row = table->search(key);
@@ -48,8 +46,7 @@ template <class Database> class HStore {
         return tid_counter.fetch_add(1);
     }
 
-    void abort(TransactionType &txn,
-               std::vector<std::unique_ptr<Message>> &messages) {
+    void abort(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
         // assume all writes are updates
         if (!txn.is_single_partition()) {
             auto &readSet = txn.readSet;
@@ -64,16 +61,12 @@ template <class Database> class HStore {
                     if (partitioner.has_master_partition(partitionId)) {
                         auto key = readKey.get_key();
                         auto value = readKey.get_value();
-                        std::atomic<uint64_t> &tid =
-                            *table->search_metadata(key);
+                        std::atomic<uint64_t> &tid = *table->search_metadata(key);
                         TwoPLHelper::read_lock_release(tid);
                     } else {
-                        auto coordinatorID =
-                            partitioner.master_coordinator(partitionId);
-                        txn.network_size +=
-                            MessageFactoryType::new_abort_message(
-                                *messages[coordinatorID], *table,
-                                readKey.get_key(), false);
+                        auto coordinatorID = partitioner.master_coordinator(partitionId);
+                        txn.network_size += MessageFactoryType::new_abort_message(*messages[coordinatorID], *table,
+                                                                                  readKey.get_key(), false);
                     }
                 }
 
@@ -81,16 +74,12 @@ template <class Database> class HStore {
                     if (partitioner.has_master_partition(partitionId)) {
                         auto key = readKey.get_key();
                         auto value = readKey.get_value();
-                        std::atomic<uint64_t> &tid =
-                            *table->search_metadata(key);
+                        std::atomic<uint64_t> &tid = *table->search_metadata(key);
                         TwoPLHelper::write_lock_release(tid);
                     } else {
-                        auto coordinatorID =
-                            partitioner.master_coordinator(partitionId);
-                        txn.network_size +=
-                            MessageFactoryType::new_abort_message(
-                                *messages[coordinatorID], *table,
-                                readKey.get_key(), true);
+                        auto coordinatorID = partitioner.master_coordinator(partitionId);
+                        txn.network_size += MessageFactoryType::new_abort_message(*messages[coordinatorID], *table,
+                                                                                  readKey.get_key(), true);
                     }
                 }
             }
@@ -99,8 +88,7 @@ template <class Database> class HStore {
         sync_messages(txn, false);
     }
 
-    bool commit(TransactionType &txn,
-                std::vector<std::unique_ptr<Message>> &messages) {
+    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
         if (txn.abort_lock) {
             abort(txn, messages);
             return false;
@@ -138,11 +126,9 @@ template <class Database> class HStore {
                 table->update(key, value);
             } else {
                 txn.pendingResponses++;
-                auto coordinatorID =
-                    partitioner.master_coordinator(partitionId);
-                txn.network_size += MessageFactoryType::new_write_message(
-                    *messages[coordinatorID], *table, writeKey.get_key(),
-                    writeKey.get_value());
+                auto coordinatorID = partitioner.master_coordinator(partitionId);
+                txn.network_size += MessageFactoryType::new_write_message(*messages[coordinatorID], *table,
+                                                                          writeKey.get_key(), writeKey.get_value());
             }
 
             // value replicate
@@ -170,11 +156,8 @@ template <class Database> class HStore {
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = k;
-                    txn.network_size +=
-                        MessageFactoryType::new_replication_message(
-                            *messages[coordinatorID], *table,
-                            writeKey.get_key(), writeKey.get_value(),
-                            commit_tid);
+                    txn.network_size += MessageFactoryType::new_replication_message(
+                        *messages[coordinatorID], *table, writeKey.get_key(), writeKey.get_value(), commit_tid);
                 }
             }
 
@@ -183,8 +166,7 @@ template <class Database> class HStore {
         sync_messages(txn);
     }
 
-    void release_lock(TransactionType &txn, uint64_t commit_tid,
-                      std::vector<std::unique_ptr<Message>> &messages) {
+    void release_lock(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
         if (txn.is_single_partition()) {
             // For single-partition transactions, do nothing.
             // release single partition lock
@@ -202,17 +184,13 @@ template <class Database> class HStore {
                     if (partitioner.has_master_partition(partitionId)) {
                         auto key = readKey.get_key();
                         auto value = readKey.get_value();
-                        std::atomic<uint64_t> &tid =
-                            *table->search_metadata(key);
+                        std::atomic<uint64_t> &tid = *table->search_metadata(key);
                         TwoPLHelper::read_lock_release(tid);
                     } else {
                         txn.pendingResponses++;
-                        auto coordinatorID =
-                            partitioner.master_coordinator(partitionId);
-                        txn.network_size +=
-                            MessageFactoryType::new_release_read_lock_message(
-                                *messages[coordinatorID], *table,
-                                readKey.get_key());
+                        auto coordinatorID = partitioner.master_coordinator(partitionId);
+                        txn.network_size += MessageFactoryType::new_release_read_lock_message(
+                            *messages[coordinatorID], *table, readKey.get_key());
                     }
                 }
             }
@@ -233,12 +211,9 @@ template <class Database> class HStore {
                     TwoPLHelper::write_lock_release(tid, commit_tid);
                 } else {
                     txn.pendingResponses++;
-                    auto coordinatorID =
-                        partitioner.master_coordinator(partitionId);
-                    txn.network_size +=
-                        MessageFactoryType::new_release_write_lock_message(
-                            *messages[coordinatorID], *table,
-                            writeKey.get_key(), commit_tid);
+                    auto coordinatorID = partitioner.master_coordinator(partitionId);
+                    txn.network_size += MessageFactoryType::new_release_write_lock_message(
+                        *messages[coordinatorID], *table, writeKey.get_key(), commit_tid);
                 }
             }
         }

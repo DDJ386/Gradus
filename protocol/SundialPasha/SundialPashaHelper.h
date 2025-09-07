@@ -23,9 +23,7 @@
 namespace star {
 
 struct SundialPashaMetadataLocal {
-    SundialPashaMetadataLocal()
-        : wts(0), rts(0), owner(0), is_migrated(false), migrated_row(nullptr),
-          is_valid(false) {
+    SundialPashaMetadataLocal() : wts(0), rts(0), owner(0), is_migrated(false), migrated_row(nullptr), is_valid(false) {
         // this spinlock will only be shared within a single process
         pthread_spin_init(&latch, PTHREAD_PROCESS_PRIVATE);
     }
@@ -48,8 +46,7 @@ struct SundialPashaMetadataLocal {
 
 struct SundialPashaMetadataShared {
     SundialPashaMetadataShared()
-        : wts(0), rts(0), owner(0), ref_cnt(0), is_valid(false), scc_meta(0),
-          is_next_key_real(false) {
+        : wts(0), rts(0), owner(0), ref_cnt(0), is_valid(false), scc_meta(0), is_next_key_real(false) {
         // this spinlock will be shared between multiple processes
         pthread_spin_init(&latch, PTHREAD_PROCESS_SHARED);
     }
@@ -72,14 +69,12 @@ struct SundialPashaMetadataShared {
     bool is_valid{false};
 
     // migration policy metadata
-    char migration_policy_meta
-        [MigrationManager::migration_policy_meta_size]; // directly embed it
-                                                        // here to avoid extra
-                                                        // cxlalloc_malloc
+    char migration_policy_meta[MigrationManager::migration_policy_meta_size]; // directly embed it
+                                                                              // here to avoid extra
+                                                                              // cxlalloc_malloc
 
     // software cache-coherence metadata
-    uint64_t scc_meta{
-        0}; // directly embed it here to avoid extra cxlalloc_malloc
+    uint64_t scc_meta{0}; // directly embed it here to avoid extra cxlalloc_malloc
 
     // next-key information
     bool is_next_key_real{false};
@@ -95,17 +90,14 @@ class SundialPashaHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    SundialPashaHelper(std::size_t coordinator_id,
-                       std::vector<std::vector<CXLTableBase *>> &cxl_tbl_vecs)
+    SundialPashaHelper(std::size_t coordinator_id, std::vector<std::vector<CXLTableBase *>> &cxl_tbl_vecs)
         : coordinator_id(coordinator_id), cxl_tbl_vecs(cxl_tbl_vecs) {}
 
     // Returns <rts, wts> of the tuple.
-    std::pair<uint64_t, uint64_t>
-    read(const std::tuple<MetaDataType *, void *> &row, void *dest,
-         std::size_t size, std::atomic<uint64_t> &local_cxl_access) {
+    std::pair<uint64_t, uint64_t> read(const std::tuple<MetaDataType *, void *> &row, void *dest, std::size_t size,
+                                       std::atomic<uint64_t> &local_cxl_access) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
         uint64_t rts = 0, wts = 0;
 
         lmeta->lock();
@@ -118,17 +110,13 @@ class SundialPashaHelper {
             // statistics
             local_cxl_access.fetch_add(1);
 
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(
-                    lmeta->migrated_row);
-            void *src =
-                lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
+            void *src = lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
             smeta->lock();
             CHECK(smeta->is_valid == true);
             rts = smeta->rts;
             wts = smeta->wts;
-            scc_manager->do_read(&smeta->scc_meta, coordinator_id, dest, src,
-                                 size);
+            scc_manager->do_read(&smeta->scc_meta, coordinator_id, dest, src, size);
             smeta->unlock();
         }
         lmeta->unlock();
@@ -137,10 +125,8 @@ class SundialPashaHelper {
     }
 
     // Returns <rts, wts> of the tuple.
-    std::pair<uint64_t, uint64_t> remote_read(char *row, void *dest,
-                                              std::size_t size) {
-        SundialPashaMetadataShared *smeta =
-            reinterpret_cast<SundialPashaMetadataShared *>(row);
+    std::pair<uint64_t, uint64_t> remote_read(char *row, void *dest, std::size_t size) {
+        SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(row);
         void *src = row + sizeof(SundialPashaMetadataShared);
         uint64_t rts = 0, wts = 0;
 
@@ -156,12 +142,10 @@ class SundialPashaHelper {
     }
 
     // Returns <rts, wts> of the tuple.
-    static bool write_lock(const std::tuple<MetaDataType *, void *> &row,
-                           std::pair<uint64_t, uint64_t> &rwts,
+    static bool write_lock(const std::tuple<MetaDataType *, void *> &row, std::pair<uint64_t, uint64_t> &rwts,
                            uint64_t transaction_id) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
         bool success = false;
 
         lmeta->lock();
@@ -176,9 +160,7 @@ class SundialPashaHelper {
                 lmeta->owner = transaction_id;
             }
         } else {
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(
-                    lmeta->migrated_row);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
             smeta->lock();
             CHECK(smeta->is_valid == true);
             rwts.first = smeta->wts;
@@ -196,11 +178,8 @@ class SundialPashaHelper {
     }
 
     // Returns <rts, wts> of the tuple.
-    static bool remote_write_lock(char *row,
-                                  std::pair<uint64_t, uint64_t> &rwts,
-                                  uint64_t transaction_id) {
-        SundialPashaMetadataShared *smeta =
-            reinterpret_cast<SundialPashaMetadataShared *>(row);
+    static bool remote_write_lock(char *row, std::pair<uint64_t, uint64_t> &rwts, uint64_t transaction_id) {
+        SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(row);
         bool success = false;
 
         smeta->lock();
@@ -217,11 +196,9 @@ class SundialPashaHelper {
         return success;
     }
 
-    static bool renew_lease(const std::tuple<MetaDataType *, void *> &row,
-                            uint64_t wts, uint64_t commit_ts) {
+    static bool renew_lease(const std::tuple<MetaDataType *, void *> &row, uint64_t wts, uint64_t commit_ts) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
         bool success = false;
 
         lmeta->lock();
@@ -229,21 +206,17 @@ class SundialPashaHelper {
             goto out_lmeta_unlock;
         }
         if (lmeta->is_migrated == false) {
-            if (wts != lmeta->wts ||
-                (commit_ts > lmeta->rts && lmeta->owner != 0)) {
+            if (wts != lmeta->wts || (commit_ts > lmeta->rts && lmeta->owner != 0)) {
                 success = false;
             } else {
                 success = true;
                 lmeta->rts = std::max(lmeta->rts, commit_ts);
             }
         } else {
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(
-                    lmeta->migrated_row);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
             smeta->lock();
             CHECK(smeta->is_valid == true);
-            if (wts != smeta->wts ||
-                (commit_ts > smeta->rts && smeta->owner != 0)) {
+            if (wts != smeta->wts || (commit_ts > smeta->rts && smeta->owner != 0)) {
                 success = false;
             } else {
                 success = true;
@@ -257,17 +230,14 @@ class SundialPashaHelper {
         return success;
     }
 
-    static bool remote_renew_lease(char *row, uint64_t wts,
-                                   uint64_t commit_ts) {
-        SundialPashaMetadataShared *smeta =
-            reinterpret_cast<SundialPashaMetadataShared *>(row);
+    static bool remote_renew_lease(char *row, uint64_t wts, uint64_t commit_ts) {
+        SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(row);
         bool success = false;
 
         smeta->lock();
         CHECK(smeta->is_valid == true);
         CHECK(smeta->ref_cnt > 0);
-        if (wts != smeta->wts ||
-            (commit_ts > smeta->rts && smeta->owner != 0)) {
+        if (wts != smeta->wts || (commit_ts > smeta->rts && smeta->owner != 0)) {
             success = false;
         } else {
             success = true;
@@ -278,24 +248,19 @@ class SundialPashaHelper {
         return success;
     }
 
-    static void replica_update(const std::tuple<MetaDataType *, void *> &row,
-                               const void *value, std::size_t value_size,
+    static void replica_update(const std::tuple<MetaDataType *, void *> &row, const void *value, std::size_t value_size,
                                uint64_t commit_ts) {
         CHECK(0);
     }
 
-    static void remote_replica_update(char *row, const void *value,
-                                      std::size_t value_size,
-                                      uint64_t commit_ts) {
+    static void remote_replica_update(char *row, const void *value, std::size_t value_size, uint64_t commit_ts) {
         CHECK(0);
     }
 
-    void update(const std::tuple<MetaDataType *, void *> &row,
-                const void *value, std::size_t value_size, uint64_t commit_ts,
-                uint64_t transaction_id) {
+    void update(const std::tuple<MetaDataType *, void *> &row, const void *value, std::size_t value_size,
+                uint64_t commit_ts, uint64_t transaction_id) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
 
         lmeta->lock();
         CHECK(lmeta->is_valid == true);
@@ -305,43 +270,35 @@ class SundialPashaHelper {
             std::memcpy(data_ptr, value, value_size);
             lmeta->wts = lmeta->rts = commit_ts;
         } else {
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(
-                    lmeta->migrated_row);
-            void *data_ptr =
-                lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
+            void *data_ptr = lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
             smeta->lock();
             CHECK(smeta->is_valid == true);
             CHECK(smeta->owner == transaction_id);
-            scc_manager->do_write(&smeta->scc_meta, coordinator_id, data_ptr,
-                                  value, value_size);
+            scc_manager->do_write(&smeta->scc_meta, coordinator_id, data_ptr, value, value_size);
             smeta->wts = smeta->rts = commit_ts;
             smeta->unlock();
         }
         lmeta->unlock();
     }
 
-    void remote_update(char *row, const void *value, std::size_t value_size,
-                       uint64_t commit_ts, uint64_t transaction_id) {
-        SundialPashaMetadataShared *smeta =
-            reinterpret_cast<SundialPashaMetadataShared *>(row);
+    void remote_update(char *row, const void *value, std::size_t value_size, uint64_t commit_ts,
+                       uint64_t transaction_id) {
+        SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(row);
         void *data_ptr = row + sizeof(SundialPashaMetadataShared);
 
         smeta->lock();
         CHECK(smeta->is_valid == true);
         CHECK(smeta->ref_cnt > 0);
         CHECK(smeta->owner == transaction_id);
-        scc_manager->do_write(&smeta->scc_meta, coordinator_id, data_ptr, value,
-                              value_size);
+        scc_manager->do_write(&smeta->scc_meta, coordinator_id, data_ptr, value, value_size);
         smeta->wts = smeta->rts = commit_ts;
         smeta->unlock();
     }
 
-    static void unlock(const std::tuple<MetaDataType *, void *> &row,
-                       uint64_t transaction_id) {
+    static void unlock(const std::tuple<MetaDataType *, void *> &row, uint64_t transaction_id) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
 
         lmeta->lock();
         CHECK(lmeta->is_valid == true);
@@ -349,9 +306,7 @@ class SundialPashaHelper {
             CHECK(lmeta->owner == transaction_id);
             lmeta->owner = 0;
         } else {
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(
-                    lmeta->migrated_row);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
             smeta->lock();
             CHECK(smeta->is_valid == true);
             CHECK(smeta->owner == transaction_id);
@@ -362,8 +317,7 @@ class SundialPashaHelper {
     }
 
     static void remote_unlock(char *row, uint64_t transaction_id) {
-        SundialPashaMetadataShared *smeta =
-            reinterpret_cast<SundialPashaMetadataShared *>(row);
+        SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(row);
 
         smeta->lock();
         CHECK(smeta->is_valid == true);
@@ -373,11 +327,9 @@ class SundialPashaHelper {
         smeta->unlock();
     }
 
-    static void
-    mark_tuple_as_valid(const std::tuple<MetaDataType *, void *> &row) {
+    static void mark_tuple_as_valid(const std::tuple<MetaDataType *, void *> &row) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
 
         lmeta->lock();
         CHECK(lmeta->is_valid == false);
@@ -389,25 +341,20 @@ class SundialPashaHelper {
         lmeta->unlock();
     }
 
-    void commit_pasha_metadata_init() {
-        init_finished.store(1, std::memory_order_release);
-    }
+    void commit_pasha_metadata_init() { init_finished.store(1, std::memory_order_release); }
 
     void wait_for_pasha_metadata_init() {
         while (init_finished.load(std::memory_order_acquire) == 0)
             ;
     }
 
-    char *get_migrated_row(std::size_t table_id, std::size_t partition_id,
-                           const void *key, bool inc_ref_cnt) {
+    char *get_migrated_row(std::size_t table_id, std::size_t partition_id, const void *key, bool inc_ref_cnt) {
         CXLTableBase *target_cxl_table = cxl_tbl_vecs[table_id][partition_id];
-        char *migrated_row =
-            reinterpret_cast<char *>(target_cxl_table->search(key));
+        char *migrated_row = reinterpret_cast<char *>(target_cxl_table->search(key));
         void *migration_policy_meta = nullptr;
 
         if (migrated_row != nullptr) {
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(migrated_row);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(migrated_row);
             smeta->lock();
             if (smeta->is_valid == true) {
                 if (inc_ref_cnt == true) {
@@ -427,15 +374,12 @@ class SundialPashaHelper {
         return migrated_row;
     }
 
-    void release_migrated_row(std::size_t table_id, std::size_t partition_id,
-                              const void *key) {
+    void release_migrated_row(std::size_t table_id, std::size_t partition_id, const void *key) {
         CXLTableBase *target_cxl_table = cxl_tbl_vecs[table_id][partition_id];
-        char *migrated_row =
-            reinterpret_cast<char *>(target_cxl_table->search(key));
+        char *migrated_row = reinterpret_cast<char *>(target_cxl_table->search(key));
         CHECK(migrated_row != nullptr);
 
-        SundialPashaMetadataShared *smeta =
-            reinterpret_cast<SundialPashaMetadataShared *>(migrated_row);
+        SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(migrated_row);
         smeta->lock();
         CHECK(smeta->is_valid == true);
         CHECK(smeta->ref_cnt > 0);
@@ -443,13 +387,11 @@ class SundialPashaHelper {
         smeta->unlock();
     }
 
-    migration_result move_from_hashmap_to_shared_region(
-        ITable *table, const void *key,
-        const std::tuple<MetaDataType *, void *> &row, bool inc_ref_cnt,
-        void *&migration_policy_meta) {
+    migration_result move_from_hashmap_to_shared_region(ITable *table, const void *key,
+                                                        const std::tuple<MetaDataType *, void *> &row, bool inc_ref_cnt,
+                                                        void *&migration_policy_meta) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
         void *local_data = std::get<1>(row);
         bool insert_ret = false;
         migration_result res = migration_result::FAIL_OOM;
@@ -458,23 +400,16 @@ class SundialPashaHelper {
         CHECK(lmeta->is_valid == true);
         if (lmeta->is_migrated == false) {
             // allocate the CXL row
-            std::size_t row_total_size =
-                sizeof(SundialPashaMetadataShared) + table->value_size();
-            char *migrated_row_ptr =
-                reinterpret_cast<char *>(cxl_memory.cxlalloc_malloc_wrapper(
-                    row_total_size, CXLMemory::DATA_ALLOCATION,
-                    sizeof(SundialPashaMetadataShared), table->value_size()));
-            char *migrated_row_value_ptr =
-                migrated_row_ptr + sizeof(SundialPashaMetadataShared);
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(
-                    migrated_row_ptr);
+            std::size_t row_total_size = sizeof(SundialPashaMetadataShared) + table->value_size();
+            char *migrated_row_ptr = reinterpret_cast<char *>(cxl_memory.cxlalloc_malloc_wrapper(
+                row_total_size, CXLMemory::DATA_ALLOCATION, sizeof(SundialPashaMetadataShared), table->value_size()));
+            char *migrated_row_value_ptr = migrated_row_ptr + sizeof(SundialPashaMetadataShared);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(migrated_row_ptr);
             new (smeta) SundialPashaMetadataShared();
 
             // init migration policy metadata
-            migration_manager->init_migration_policy_metadata(
-                &smeta->migration_policy_meta, table, key, row,
-                sizeof(SundialPashaMetadataShared));
+            migration_manager->init_migration_policy_metadata(&smeta->migration_policy_meta, table, key, row,
+                                                              sizeof(SundialPashaMetadataShared));
             migration_policy_meta = smeta->migration_policy_meta;
 
             // init software cache-coherence metadata
@@ -489,8 +424,7 @@ class SundialPashaHelper {
             smeta->owner = lmeta->owner;
 
             // copy data
-            scc_manager->do_write(&smeta->scc_meta, coordinator_id,
-                                  migrated_row_value_ptr, local_data,
+            scc_manager->do_write(&smeta->scc_meta, coordinator_id, migrated_row_value_ptr, local_data,
                                   table->value_size());
 
             // set the migrated row as valid
@@ -502,8 +436,7 @@ class SundialPashaHelper {
             }
 
             // insert into the corresponding CXL table
-            CXLTableBase *target_cxl_table =
-                cxl_tbl_vecs[table->tableID()][table->partitionID()];
+            CXLTableBase *target_cxl_table = cxl_tbl_vecs[table->tableID()][table->partitionID()];
             insert_ret = target_cxl_table->insert(key, migrated_row_ptr);
             CHECK(insert_ret == true);
 
@@ -522,9 +455,7 @@ class SundialPashaHelper {
             if (inc_ref_cnt == true) {
                 // increase the reference count for the requesting host, even if
                 // it is already migrated
-                SundialPashaMetadataShared *smeta =
-                    reinterpret_cast<SundialPashaMetadataShared *>(
-                        lmeta->migrated_row);
+                SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
                 smeta->lock();
                 CHECK(smeta->is_valid == true);
                 smeta->ref_cnt++;
@@ -537,29 +468,22 @@ class SundialPashaHelper {
         return res;
     }
 
-    migration_result move_from_btree_to_shared_region(
-        ITable *table, const void *key,
-        const std::tuple<MetaDataType *, void *> &row, bool inc_ref_cnt,
-        void *&migration_policy_meta) {
+    migration_result move_from_btree_to_shared_region(ITable *table, const void *key,
+                                                      const std::tuple<MetaDataType *, void *> &row, bool inc_ref_cnt,
+                                                      void *&migration_policy_meta) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
         void *local_data = std::get<1>(row);
         bool insert_ret = false;
         bool update_next_key_ret = false;
         migration_result res = migration_result::FAIL_OOM;
 
-        auto move_in_processor = [&](const void *prev_key, void *prev_meta,
-                                     void *prev_data, const void *cur_key,
-                                     void *cur_meta, void *cur_data,
-                                     const void *next_key, void *next_meta,
+        auto move_in_processor = [&](const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key,
+                                     void *cur_meta, void *cur_data, const void *next_key, void *next_meta,
                                      void *next_data) {
-            auto prev_lmeta =
-                reinterpret_cast<SundialPashaMetadataLocal *>(prev_meta);
-            auto cur_lmeta =
-                reinterpret_cast<SundialPashaMetadataLocal *>(cur_meta);
-            auto next_lmeta =
-                reinterpret_cast<SundialPashaMetadataLocal *>(next_meta);
+            auto prev_lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(prev_meta);
+            auto cur_lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(cur_meta);
+            auto next_lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(next_meta);
 
             CHECK(lmeta != nullptr && cur_lmeta == lmeta);
 
@@ -582,29 +506,21 @@ class SundialPashaHelper {
             CHECK(lmeta->is_valid == true);
             if (lmeta->is_migrated == false) {
                 // allocate the CXL row
-                std::size_t row_total_size =
-                    sizeof(SundialPashaMetadataShared) + table->value_size();
-                char *migrated_row_ptr =
-                    reinterpret_cast<char *>(cxl_memory.cxlalloc_malloc_wrapper(
-                        row_total_size, CXLMemory::DATA_ALLOCATION,
-                        sizeof(SundialPashaMetadataShared),
-                        table->value_size()));
-                char *migrated_row_value_ptr =
-                    migrated_row_ptr + sizeof(SundialPashaMetadataShared);
-                SundialPashaMetadataShared *smeta =
-                    reinterpret_cast<SundialPashaMetadataShared *>(
-                        migrated_row_ptr);
+                std::size_t row_total_size = sizeof(SundialPashaMetadataShared) + table->value_size();
+                char *migrated_row_ptr = reinterpret_cast<char *>(
+                    cxl_memory.cxlalloc_malloc_wrapper(row_total_size, CXLMemory::DATA_ALLOCATION,
+                                                       sizeof(SundialPashaMetadataShared), table->value_size()));
+                char *migrated_row_value_ptr = migrated_row_ptr + sizeof(SundialPashaMetadataShared);
+                SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(migrated_row_ptr);
                 new (smeta) SundialPashaMetadataShared();
 
                 // init migration policy metadata
-                migration_manager->init_migration_policy_metadata(
-                    &smeta->migration_policy_meta, table, key, row,
-                    sizeof(SundialPashaMetadataShared));
+                migration_manager->init_migration_policy_metadata(&smeta->migration_policy_meta, table, key, row,
+                                                                  sizeof(SundialPashaMetadataShared));
                 migration_policy_meta = smeta->migration_policy_meta;
 
                 // init software cache-coherence metadata
-                scc_manager->init_scc_metadata(&smeta->scc_meta,
-                                               coordinator_id);
+                scc_manager->init_scc_metadata(&smeta->scc_meta, coordinator_id);
 
                 // take the CXL latch
                 smeta->lock();
@@ -615,8 +531,7 @@ class SundialPashaHelper {
                 smeta->owner = lmeta->owner;
 
                 // copy data
-                scc_manager->do_write(&smeta->scc_meta, coordinator_id,
-                                      migrated_row_value_ptr, local_data,
+                scc_manager->do_write(&smeta->scc_meta, coordinator_id, migrated_row_value_ptr, local_data,
                                       table->value_size());
 
                 // set the migrated row as valid
@@ -635,8 +550,7 @@ class SundialPashaHelper {
                 }
 
                 // insert into the corresponding CXL table
-                CXLTableBase *target_cxl_table =
-                    cxl_tbl_vecs[table->tableID()][table->partitionID()];
+                CXLTableBase *target_cxl_table = cxl_tbl_vecs[table->tableID()][table->partitionID()];
                 insert_ret = target_cxl_table->insert(key, migrated_row_ptr);
                 CHECK(insert_ret == true);
 
@@ -653,8 +567,7 @@ class SundialPashaHelper {
                     // increase the reference count for the requesting host,
                     // even if it is already migrated
                     SundialPashaMetadataShared *smeta =
-                        reinterpret_cast<SundialPashaMetadataShared *>(
-                            lmeta->migrated_row);
+                        reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
                     smeta->lock();
                     CHECK(smeta->is_valid == true);
                     smeta->ref_cnt++;
@@ -669,9 +582,7 @@ class SundialPashaHelper {
                 if (prev_lmeta != nullptr) {
                     prev_lmeta->lock();
                     if (prev_lmeta->is_migrated == true) {
-                        auto prev_smeta =
-                            reinterpret_cast<SundialPashaMetadataShared *>(
-                                prev_lmeta->migrated_row);
+                        auto prev_smeta = reinterpret_cast<SundialPashaMetadataShared *>(prev_lmeta->migrated_row);
                         prev_smeta->lock();
                         prev_smeta->is_next_key_real = true;
                         prev_smeta->unlock();
@@ -682,25 +593,21 @@ class SundialPashaHelper {
         };
 
         // update next-key information
-        update_next_key_ret =
-            table->search_and_update_next_key_info(key, move_in_processor);
+        update_next_key_ret = table->search_and_update_next_key_info(key, move_in_processor);
         CHECK(update_next_key_ret == true);
 
         return res;
     }
 
-    migration_result move_from_partition_to_shared_region(
-        ITable *table, const void *key,
-        const std::tuple<MetaDataType *, void *> &row, bool inc_ref_cnt,
-        void *&migration_policy_meta) {
+    migration_result move_from_partition_to_shared_region(ITable *table, const void *key,
+                                                          const std::tuple<MetaDataType *, void *> &row,
+                                                          bool inc_ref_cnt, void *&migration_policy_meta) {
         migration_result res = migration_result::FAIL_OOM;
 
         if (table->tableType() == ITable::HASHMAP) {
-            res = move_from_hashmap_to_shared_region(
-                table, key, row, inc_ref_cnt, migration_policy_meta);
+            res = move_from_hashmap_to_shared_region(table, key, row, inc_ref_cnt, migration_policy_meta);
         } else if (table->tableType() == ITable::BTREE) {
-            res = move_from_btree_to_shared_region(table, key, row, inc_ref_cnt,
-                                                   migration_policy_meta);
+            res = move_from_btree_to_shared_region(table, key, row, inc_ref_cnt, migration_policy_meta);
         } else {
             CHECK(0);
         }
@@ -715,23 +622,17 @@ class SundialPashaHelper {
         return res;
     }
 
-    bool move_from_hashmap_to_partition(
-        ITable *table, const void *key,
-        const std::tuple<MetaDataType *, void *> &row) {
+    bool move_from_hashmap_to_partition(ITable *table, const void *key, const std::tuple<MetaDataType *, void *> &row) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
         void *local_data = std::get<1>(row);
         bool ret = false;
 
         lmeta->lock();
         CHECK(lmeta->is_valid == true);
         if (lmeta->is_migrated == true) {
-            SundialPashaMetadataShared *smeta =
-                reinterpret_cast<SundialPashaMetadataShared *>(
-                    lmeta->migrated_row);
-            char *migrated_row_value =
-                lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
+            SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
+            char *migrated_row_value = lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
 
             // take the CXL latch
             smeta->lock();
@@ -752,15 +653,13 @@ class SundialPashaHelper {
             lmeta->owner = smeta->owner;
 
             // copy data back
-            scc_manager->do_read(&smeta->scc_meta, coordinator_id, local_data,
-                                 migrated_row_value, table->value_size());
+            scc_manager->do_read(&smeta->scc_meta, coordinator_id, local_data, migrated_row_value, table->value_size());
 
             // set the migrated row as invalid
             smeta->is_valid = false;
 
             // remove from CXL index
-            CXLTableBase *target_cxl_table =
-                cxl_tbl_vecs[table->tableID()][table->partitionID()];
+            CXLTableBase *target_cxl_table = cxl_tbl_vecs[table->tableID()][table->partitionID()];
             ret = target_cxl_table->remove(key, lmeta->migrated_row);
             CHECK(ret == true);
 
@@ -770,11 +669,9 @@ class SundialPashaHelper {
 
             // free the CXL row
             // TODO: register EBR
-            std::size_t row_total_size =
-                sizeof(SundialPashaMetadataShared) + table->value_size();
-            cxl_memory.cxlalloc_free_wrapper(
-                smeta, row_total_size, CXLMemory::DATA_FREE,
-                sizeof(SundialPashaMetadataShared), table->value_size());
+            std::size_t row_total_size = sizeof(SundialPashaMetadataShared) + table->value_size();
+            cxl_memory.cxlalloc_free_wrapper(smeta, row_total_size, CXLMemory::DATA_FREE,
+                                             sizeof(SundialPashaMetadataShared), table->value_size());
 
             // release the CXL latch
             smeta->unlock();
@@ -786,27 +683,19 @@ class SundialPashaHelper {
         return true;
     }
 
-    bool move_from_btree_to_partition(
-        ITable *table, const void *key,
-        const std::tuple<MetaDataType *, void *> &row) {
+    bool move_from_btree_to_partition(ITable *table, const void *key, const std::tuple<MetaDataType *, void *> &row) {
         MetaDataType &meta = *std::get<0>(row);
-        SundialPashaMetadataLocal *lmeta =
-            reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
+        SundialPashaMetadataLocal *lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(meta.load());
         void *local_data = std::get<1>(row);
         bool move_out_success = false;
         bool ret = false;
 
-        auto move_out_processor = [&](const void *prev_key, void *prev_meta,
-                                      void *prev_data, const void *cur_key,
-                                      void *cur_meta, void *cur_data,
-                                      const void *next_key, void *next_meta,
+        auto move_out_processor = [&](const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key,
+                                      void *cur_meta, void *cur_data, const void *next_key, void *next_meta,
                                       void *next_data) {
-            auto prev_lmeta =
-                reinterpret_cast<SundialPashaMetadataLocal *>(prev_meta);
-            auto cur_lmeta =
-                reinterpret_cast<SundialPashaMetadataLocal *>(cur_meta);
-            auto next_lmeta =
-                reinterpret_cast<SundialPashaMetadataLocal *>(next_meta);
+            auto prev_lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(prev_meta);
+            auto cur_lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(cur_meta);
+            auto next_lmeta = reinterpret_cast<SundialPashaMetadataLocal *>(next_meta);
 
             bool is_cur_tuple_moved_out = false;
 
@@ -818,11 +707,8 @@ class SundialPashaHelper {
             lmeta->lock();
             CHECK(lmeta->is_valid == true);
             if (lmeta->is_migrated == true) {
-                SundialPashaMetadataShared *smeta =
-                    reinterpret_cast<SundialPashaMetadataShared *>(
-                        lmeta->migrated_row);
-                char *migrated_row_value =
-                    lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
+                SundialPashaMetadataShared *smeta = reinterpret_cast<SundialPashaMetadataShared *>(lmeta->migrated_row);
+                char *migrated_row_value = lmeta->migrated_row + sizeof(SundialPashaMetadataShared);
 
                 // take the CXL latch
                 smeta->lock();
@@ -845,8 +731,7 @@ class SundialPashaHelper {
                 lmeta->owner = smeta->owner;
 
                 // copy data back
-                scc_manager->do_read(&smeta->scc_meta, coordinator_id,
-                                     local_data, migrated_row_value,
+                scc_manager->do_read(&smeta->scc_meta, coordinator_id, local_data, migrated_row_value,
                                      table->value_size());
 
                 // set the migrated row as invalid
@@ -855,8 +740,7 @@ class SundialPashaHelper {
                 // remove the current-key from the CXL index
                 // it is safe to do so because there is no concurrent data move
                 // in/out
-                CXLTableBase *target_cxl_table =
-                    cxl_tbl_vecs[table->tableID()][table->partitionID()];
+                CXLTableBase *target_cxl_table = cxl_tbl_vecs[table->tableID()][table->partitionID()];
                 ret = target_cxl_table->remove(key, nullptr);
                 CHECK(ret == true);
 
@@ -866,11 +750,9 @@ class SundialPashaHelper {
 
                 // free the CXL row
                 // TODO: register EBR
-                std::size_t row_total_size =
-                    sizeof(SundialPashaMetadataShared) + table->value_size();
-                cxl_memory.cxlalloc_free_wrapper(
-                    smeta, row_total_size, CXLMemory::DATA_FREE,
-                    sizeof(SundialPashaMetadataShared), table->value_size());
+                std::size_t row_total_size = sizeof(SundialPashaMetadataShared) + table->value_size();
+                cxl_memory.cxlalloc_free_wrapper(smeta, row_total_size, CXLMemory::DATA_FREE,
+                                                 sizeof(SundialPashaMetadataShared), table->value_size());
 
                 // release the CXL latch
                 smeta->unlock();
@@ -883,9 +765,7 @@ class SundialPashaHelper {
             if (prev_lmeta != nullptr) {
                 prev_lmeta->lock();
                 if (prev_lmeta->is_migrated == true) {
-                    auto prev_smeta =
-                        reinterpret_cast<SundialPashaMetadataShared *>(
-                            prev_lmeta->migrated_row);
+                    auto prev_smeta = reinterpret_cast<SundialPashaMetadataShared *>(prev_lmeta->migrated_row);
                     prev_smeta->lock();
                     prev_smeta->is_next_key_real = false;
                     prev_smeta->unlock();
@@ -903,9 +783,8 @@ class SundialPashaHelper {
         return move_out_success;
     }
 
-    bool move_from_shared_region_to_partition(
-        ITable *table, const void *key,
-        const std::tuple<MetaDataType *, void *> &row) {
+    bool move_from_shared_region_to_partition(ITable *table, const void *key,
+                                              const std::tuple<MetaDataType *, void *> &row) {
         bool move_out_success = false;
 
         if (table->tableType() == ITable::HASHMAP) {
@@ -927,11 +806,8 @@ class SundialPashaHelper {
         return move_out_success;
     }
 
-    bool
-    delete_and_update_next_key_info(ITable *table, const void *key,
-                                    bool is_local_delete,
-                                    bool &need_move_out_from_migration_tracker,
-                                    void *&migration_policy_meta) {
+    bool delete_and_update_next_key_info(ITable *table, const void *key, bool is_local_delete,
+                                         bool &need_move_out_from_migration_tracker, void *&migration_policy_meta) {
         CHECK(0);
     }
 

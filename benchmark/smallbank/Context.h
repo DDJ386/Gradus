@@ -16,15 +16,12 @@ class Context : public star::Context {
     SmallBankWorkloadType workloadType = SmallBankWorkloadType::MIXED;
 
     std::size_t getPartitionID(uint64_t account_id) const {
-        DCHECK(account_id >= 0 &&
-               account_id < partition_num * accountsPerPartition);
+        DCHECK(account_id >= 0 && account_id < partition_num * accountsPerPartition);
         return account_id / accountsPerPartition;
     }
 
-    uint64_t getGlobalAccountID(uint64_t account_id,
-                                std::size_t partitionID) const {
-        DCHECK(account_id >= 0 && account_id < accountsPerPartition &&
-               partitionID >= 0 && partitionID < partition_num);
+    uint64_t getGlobalAccountID(uint64_t account_id, std::size_t partitionID) const {
+        DCHECK(account_id >= 0 && account_id < accountsPerPartition && partitionID >= 0 && partitionID < partition_num);
         uint64_t ret_key = partitionID * accountsPerPartition + account_id;
         DCHECK(ret_key >= 0 && ret_key < partition_num * accountsPerPartition);
         return ret_key;

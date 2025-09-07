@@ -70,8 +70,7 @@ class Socket {
         if (quick_ack) {
             DCHECK(fd >= 0);
             int flag = 1;
-            int res =
-                setsockopt(fd, IPPROTO_TCP, TCP_QUICKACK, &flag, sizeof(int));
+            int res = setsockopt(fd, IPPROTO_TCP, TCP_QUICKACK, &flag, sizeof(int));
             CHECK(res >= 0);
         }
 #endif
@@ -206,16 +205,14 @@ class Listener {
     void bind(const char *addr, int port) {
         sockaddr_in serv = Socket::make_endpoint(addr, port);
         int enable = 1;
-        int ret =
-            setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enable, sizeof(int));
+        int ret = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enable, sizeof(int));
         if (ret < 0) {
             LOG(FATAL) << "setsockopt failed " << strerror(errno);
         }
         CHECK(ret >= 0);
         ret = ::bind(fd, (sockaddr *)(&serv), sizeof(serv));
         if (ret < 0) {
-            LOG(FATAL) << "bind " << addr << ":" << port << " failed "
-                       << strerror(errno);
+            LOG(FATAL) << "bind " << addr << ":" << port << " failed " << strerror(errno);
         }
         CHECK(ret >= 0);
     }

@@ -17,13 +17,10 @@ class AriaRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() {
-        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
-    }
+    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
 
     uint32_t get_local_index_read_bit() const {
-        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) &
-               LOCAL_INDEX_READ_BIT_MASK;
+        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
     }
 
     // read request bit
@@ -33,13 +30,9 @@ class AriaRWKey {
         bitvec |= READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET;
     }
 
-    void clear_read_request_bit() {
-        bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET);
-    }
+    void clear_read_request_bit() { bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET); }
 
-    uint32_t get_read_request_bit() const {
-        return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK;
-    }
+    uint32_t get_read_request_bit() const { return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK; }
 
     // table id
 
@@ -51,9 +44,7 @@ class AriaRWKey {
 
     void clear_table_id() { bitvec &= ~(TABLE_ID_MASK << TABLE_ID_OFFSET); }
 
-    uint32_t get_table_id() const {
-        return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK;
-    }
+    uint32_t get_table_id() const { return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK; }
     // partition id
 
     void set_partition_id(uint32_t partition_id) {
@@ -62,13 +53,9 @@ class AriaRWKey {
         bitvec |= partition_id << PARTITION_ID_OFFSET;
     }
 
-    void clear_partition_id() {
-        bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET);
-    }
+    void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint32_t get_partition_id() const {
-        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
-    }
+    uint32_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
 
     // key
     void set_key(const void *key) { this->key = key; }

@@ -36,8 +36,7 @@ class CXLMemory {
         MISC_FREE
     };
 
-    static constexpr uint64_t default_cxl_mem_size =
-        (((1024 * 1024 * 1024) + 64 * 1024) * (uint64_t)31);
+    static constexpr uint64_t default_cxl_mem_size = (((1024 * 1024 * 1024) + 64 * 1024) * (uint64_t)31);
 
     static constexpr uint64_t cxl_transport_root_index = 0;
     static constexpr uint64_t cxl_data_migration_root_index = 1;
@@ -47,22 +46,17 @@ class CXLMemory {
 
     void init(Context context) { this->context = context; }
 
-    void init_cxlalloc_for_given_thread(uint64_t threads_num_per_host,
-                                        uint64_t thread_id, uint64_t hosts_num,
+    void init_cxlalloc_for_given_thread(uint64_t threads_num_per_host, uint64_t thread_id, uint64_t hosts_num,
                                         uint64_t host_id) {
         cxlalloc_init_backend("ivshmem");
-        cxlalloc_init("SS", default_cxl_mem_size,
-                      thread_id + threads_num_per_host * host_id,
+        cxlalloc_init("SS", default_cxl_mem_size, thread_id + threads_num_per_host * host_id,
                       threads_num_per_host * hosts_num, host_id, hosts_num);
         LOG(INFO) << "cxlalloc initialized for thread " << thread_id
-                  << " (global ID = "
-                  << thread_id + threads_num_per_host * host_id << ") on host "
-                  << host_id;
+                  << " (global ID = " << thread_id + threads_num_per_host * host_id << ") on host " << host_id;
     }
 
     // backward compatibility
-    void *cxlalloc_malloc_wrapper(uint64_t size, int category,
-                                  uint64_t metadata_size, uint64_t data_size) {
+    void *cxlalloc_malloc_wrapper(uint64_t size, int category, uint64_t metadata_size, uint64_t data_size) {
         // collect statistics
         switch (category) {
         case INDEX_ALLOCATION:
@@ -88,8 +82,7 @@ class CXLMemory {
         return cxlalloc_malloc(size);
     }
 
-    void cxlalloc_free_wrapper(void *ptr, uint64_t size, int category,
-                               uint64_t metadata_size, uint64_t data_size) {
+    void cxlalloc_free_wrapper(void *ptr, uint64_t size, int category, uint64_t metadata_size, uint64_t data_size) {
         // collect statistics
         switch (category) {
         case INDEX_FREE:
@@ -182,13 +175,11 @@ class CXLMemory {
         }
     }
 
-    static void commit_shared_data_initialization(uint64_t root_index,
-                                                  void *shared_data) {
+    static void commit_shared_data_initialization(uint64_t root_index, void *shared_data) {
         cxlalloc_set_root(root_index, shared_data);
     }
 
-    static void wait_and_retrieve_cxl_shared_data(uint64_t root_index,
-                                                  void **shared_data) {
+    static void wait_and_retrieve_cxl_shared_data(uint64_t root_index, void **shared_data) {
         void *addr = NULL;
         while (true) {
             addr = cxlalloc_get_root(root_index);
@@ -214,8 +205,7 @@ class CXLMemory {
         case TOTAL_HW_CC_USAGE:
             return size_total_hw_cc_usage;
         case TOTAL_USAGE:
-            return size_index_usage + size_metadata_usage + size_data_usage +
-                   size_transport_usage +
+            return size_index_usage + size_metadata_usage + size_data_usage + size_transport_usage +
                    size_misc_usage; // does not need to be consistent
         default:
             CHECK(0);

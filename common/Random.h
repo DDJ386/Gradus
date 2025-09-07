@@ -12,9 +12,7 @@ class Random {
   public:
     Random(uint64_t seed = 0) { init_seed(seed); }
 
-    void init_seed(uint64_t seed) {
-        seed_ = (seed ^ 0x5DEECE66DULL) & ((1ULL << 48) - 1);
-    }
+    void init_seed(uint64_t seed) { seed_ = (seed ^ 0x5DEECE66DULL) & ((1ULL << 48) - 1); }
 
     void set_seed(uint64_t seed) { seed_ = seed; }
 
@@ -28,9 +26,7 @@ class Random {
     }
 
     /* [0.0, 1.0) */
-    double next_double() {
-        return (((uint64_t)next(26) << 27) + next(27)) / (double)(1ULL << 53);
-    }
+    double next_double() { return (((uint64_t)next(26) << 27) + next(27)) / (double)(1ULL << 53); }
 
     uint64_t uniform_dist(uint64_t a, uint64_t b) {
         if (a == b)
@@ -55,8 +51,7 @@ class Random {
 
   private:
     static const std::string &alpha() {
-        static std::string alpha_ =
-            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        static std::string alpha_ = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
         return alpha_;
     };
 

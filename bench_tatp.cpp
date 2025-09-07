@@ -31,14 +31,11 @@ int main(int argc, char *argv[]) {
 
     if (FLAGS_zipf > 0) {
         context.isUniform = false;
-        star::Zipf::globalZipf().init(context.numSubScriberPerPartition,
-                                      FLAGS_zipf);
+        star::Zipf::globalZipf().init(context.numSubScriberPerPartition, FLAGS_zipf);
     }
 
-    LOG(INFO) << "crossPartitionProbability = "
-              << context.crossPartitionProbability;
-    LOG(INFO) << "numSubScriberPerPartition = "
-              << context.numSubScriberPerPartition;
+    LOG(INFO) << "crossPartitionProbability = " << context.crossPartitionProbability;
+    LOG(INFO) << "numSubScriberPerPartition = " << context.numSubScriberPerPartition;
     LOG(INFO) << "granules_per_partition = " << context.granules_per_partition;
     LOG(INFO) << "Zipf Theta = " << FLAGS_zipf;
 

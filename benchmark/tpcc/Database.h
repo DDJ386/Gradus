@@ -19,10 +19,10 @@
 #include "common/ThreadPool.h"
 #include "common/Time.h"
 #include "common/WALLogger.h"
+#include "core/Checkpoint.h"
 #include "core/Macros.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "core/Checkpoint.h"
 #include <glog/logging.h>
 
 #include "common/CXLMemory.h"
@@ -105,14 +105,12 @@ class Database {
     }
 
     template <class InitFunc>
-    void initTables(const std::string &name, InitFunc initFunc,
-                    std::size_t partitionNum, std::size_t threadsNum,
+    void initTables(const std::string &name, InitFunc initFunc, std::size_t partitionNum, std::size_t threadsNum,
                     Partitioner *partitioner) {
         std::vector<int> all_parts;
 
         for (auto i = 0u; i < partitionNum; i++) {
-            if (partitioner == nullptr ||
-                partitioner->is_partition_replicated_on_me(i)) {
+            if (partitioner == nullptr || partitioner->is_partition_replicated_on_me(i)) {
                 all_parts.push_back(i);
             }
         }
@@ -132,28 +130,26 @@ class Database {
         for (auto &t : v) {
             t.join();
         }
-        LOG(INFO) << name << " initialization finished in "
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
-                         std::chrono::steady_clock::now() - now)
-                         .count()
-                  << " milliseconds.";
+        LOG(INFO)
+            << name << " initialization finished in "
+            << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now).count()
+            << " milliseconds.";
     }
 
     void initialize(const Context &context) {
         if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
-            context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON )) {
+            context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
             for (int i = 0; i < 6; ++i) {
                 threadpools.push_back(new ThreadPool(1));
             }
-            checkpoint_file_writer =
-                new SimpleWALLogger(context.lotus_checkpoint_location);
+            checkpoint_file_writer = new SimpleWALLogger(context.lotus_checkpoint_location);
         }
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partitionNum = context.partition_num;
         std::size_t threadsNum = context.worker_num;
 
-        auto partitioner = PartitionerFactory::create_partitioner(
-            context.partitioner, coordinator_id, context.coordinator_num);
+        auto partitioner =
+            PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num);
 
         auto now = std::chrono::steady_clock::now();
 
@@ -163,36 +159,28 @@ class Database {
             auto warehouseTableID = warehouse::tableID;
             if (context.protocol == "Sundial") {
                 tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        warehouse::key, warehouse::value,
-                        warehouse::KeyComparator, warehouse::ValueComparator,
-                        MetaInitFuncSundial>>(warehouseTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                   warehouse::ValueComparator, MetaInitFuncSundial>>(warehouseTableID,
+                                                                                                     partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        warehouse::key, warehouse::value,
-                        warehouse::KeyComparator, warehouse::ValueComparator,
-                        MetaInitFuncSundialPasha>>(warehouseTableID,
-                                                   partitionID));
+                    std::make_unique<TableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                   warehouse::ValueComparator, MetaInitFuncSundialPasha>>(
+                        warehouseTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        warehouse::key, warehouse::value,
-                        warehouse::KeyComparator, warehouse::ValueComparator,
-                        MetaInitFuncTwoPL>>(warehouseTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                   warehouse::ValueComparator, MetaInitFuncTwoPL>>(warehouseTableID,
+                                                                                                   partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        warehouse::key, warehouse::value,
-                        warehouse::KeyComparator, warehouse::ValueComparator,
-                        MetaInitFuncTwoPLPasha>>(warehouseTableID,
-                                                 partitionID));
+                    std::make_unique<TableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                   warehouse::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                        warehouseTableID, partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        warehouse::key, warehouse::value,
-                        warehouse::KeyComparator, warehouse::ValueComparator>>(
-                        warehouseTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                   warehouse::ValueComparator>>(warehouseTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
@@ -201,52 +189,40 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_warehouse_vec.push_back(
-                        std::make_unique<HStoreCOWTable<
-                            997, warehouse::key, warehouse::value,
-                            warehouse::KeyComparator,
-                            warehouse::ValueComparator>>(warehouseTableID,
-                                                         partitionID));
+                        std::make_unique<HStoreCOWTable<997, warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                        warehouse::ValueComparator>>(warehouseTableID, partitionID));
                 } else {
                     tbl_warehouse_vec.push_back(
-                        std::make_unique<
-                            HStoreTable<warehouse::key, warehouse::value,
-                                        warehouse::KeyComparator,
-                                        warehouse::ValueComparator>>(
-                            warehouseTableID, partitionID));
+                        std::make_unique<HStoreTable<warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                     warehouse::ValueComparator>>(warehouseTableID, partitionID));
                 }
             }
 
             auto districtTableID = district::tableID;
             if (context.protocol == "Sundial") {
                 tbl_district_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        district::key, district::value, district::KeyComparator,
-                        district::ValueComparator, MetaInitFuncSundial>>(
-                        districtTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<district::key, district::value, district::KeyComparator,
+                                                   district::ValueComparator, MetaInitFuncSundial>>(districtTableID,
+                                                                                                    partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_district_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        district::key, district::value, district::KeyComparator,
-                        district::ValueComparator, MetaInitFuncSundialPasha>>(
+                    std::make_unique<TableBTreeOLC<district::key, district::value, district::KeyComparator,
+                                                   district::ValueComparator, MetaInitFuncSundialPasha>>(
                         districtTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_district_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        district::key, district::value, district::KeyComparator,
-                        district::ValueComparator, MetaInitFuncTwoPL>>(
-                        districtTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<district::key, district::value, district::KeyComparator,
+                                                   district::ValueComparator, MetaInitFuncTwoPL>>(districtTableID,
+                                                                                                  partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_district_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        district::key, district::value, district::KeyComparator,
-                        district::ValueComparator, MetaInitFuncTwoPLPasha>>(
-                        districtTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<district::key, district::value, district::KeyComparator,
+                                                   district::ValueComparator, MetaInitFuncTwoPLPasha>>(districtTableID,
+                                                                                                       partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_district_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        district::key, district::value, district::KeyComparator,
-                        district::ValueComparator>>(districtTableID,
-                                                    partitionID));
+                    std::make_unique<TableBTreeOLC<district::key, district::value, district::KeyComparator,
+                                                   district::ValueComparator>>(districtTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
@@ -255,50 +231,39 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_district_vec.push_back(
-                        std::make_unique<
-                            HStoreCOWTable<997, district::key, district::value,
-                                           district::KeyComparator,
-                                           district::ValueComparator>>(
-                            districtTableID, partitionID));
+                        std::make_unique<HStoreCOWTable<997, district::key, district::value, district::KeyComparator,
+                                                        district::ValueComparator>>(districtTableID, partitionID));
                 } else {
                     tbl_district_vec.push_back(
-                        std::make_unique<
-                            HStoreTable<district::key, district::value,
-                                        district::KeyComparator,
-                                        district::ValueComparator>>(
-                            districtTableID, partitionID));
+                        std::make_unique<HStoreTable<district::key, district::value, district::KeyComparator,
+                                                     district::ValueComparator>>(districtTableID, partitionID));
                 }
             }
 
             auto customerTableID = customer::tableID;
             if (context.protocol == "Sundial") {
                 tbl_customer_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        customer::key, customer::value, customer::KeyComparator,
-                        customer::ValueComparator, MetaInitFuncSundial>>(
-                        customerTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
+                                                   customer::ValueComparator, MetaInitFuncSundial>>(customerTableID,
+                                                                                                    partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_customer_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        customer::key, customer::value, customer::KeyComparator,
-                        customer::ValueComparator, MetaInitFuncSundialPasha>>(
+                    std::make_unique<TableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
+                                                   customer::ValueComparator, MetaInitFuncSundialPasha>>(
                         customerTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_customer_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        customer::key, customer::value, customer::KeyComparator,
-                        customer::ValueComparator, MetaInitFuncTwoPL>>(
-                        customerTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
+                                                   customer::ValueComparator, MetaInitFuncTwoPL>>(customerTableID,
+                                                                                                  partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_customer_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        customer::key, customer::value, customer::KeyComparator,
-                        customer::ValueComparator, MetaInitFuncTwoPLPasha>>(
-                        customerTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
+                                                   customer::ValueComparator, MetaInitFuncTwoPLPasha>>(customerTableID,
+                                                                                                       partitionID));
             } else if (context.protocol != "HStore") {
-                std::make_unique<TableBTreeOLC<customer::key, customer::value,
-                                               customer::KeyComparator,
-                                               customer::ValueComparator>>(
+                std::make_unique<
+                    TableBTreeOLC<customer::key, customer::value, customer::KeyComparator, customer::ValueComparator>>(
                     customerTableID, partitionID);
             } else {
                 if (context.lotus_checkpoint ==
@@ -308,92 +273,69 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_customer_vec.push_back(
-                        std::make_unique<
-                            HStoreCOWTable<997, customer::key, customer::value,
-                                           customer::KeyComparator,
-                                           customer::ValueComparator>>(
-                            customerTableID, partitionID));
+                        std::make_unique<HStoreCOWTable<997, customer::key, customer::value, customer::KeyComparator,
+                                                        customer::ValueComparator>>(customerTableID, partitionID));
                 } else {
                     tbl_customer_vec.push_back(
-                        std::make_unique<
-                            HStoreTable<customer::key, customer::value,
-                                        customer::KeyComparator,
-                                        customer::ValueComparator>>(
-                            customerTableID, partitionID));
+                        std::make_unique<HStoreTable<customer::key, customer::value, customer::KeyComparator,
+                                                     customer::ValueComparator>>(customerTableID, partitionID));
                 }
             }
 
             auto customerNameIdxTableID = customer_name_idx::tableID;
             if (context.protocol == "Sundial") {
                 tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, customer_name_idx::key, customer_name_idx::value,
-                        customer_name_idx::KeyComparator,
-                        customer_name_idx::ValueComparator,
-                        MetaInitFuncSundial>>(customerNameIdxTableID,
-                                              partitionID));
+                    std::make_unique<TableHashMap<997, customer_name_idx::key, customer_name_idx::value,
+                                                  customer_name_idx::KeyComparator, customer_name_idx::ValueComparator,
+                                                  MetaInitFuncSundial>>(customerNameIdxTableID, partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, customer_name_idx::key, customer_name_idx::value,
-                        customer_name_idx::KeyComparator,
-                        customer_name_idx::ValueComparator,
-                        MetaInitFuncSundialPasha>>(customerNameIdxTableID,
-                                                   partitionID));
+                    std::make_unique<TableHashMap<997, customer_name_idx::key, customer_name_idx::value,
+                                                  customer_name_idx::KeyComparator, customer_name_idx::ValueComparator,
+                                                  MetaInitFuncSundialPasha>>(customerNameIdxTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, customer_name_idx::key, customer_name_idx::value,
-                        customer_name_idx::KeyComparator,
-                        customer_name_idx::ValueComparator, MetaInitFuncTwoPL>>(
-                        customerNameIdxTableID, partitionID));
+                    std::make_unique<TableHashMap<997, customer_name_idx::key, customer_name_idx::value,
+                                                  customer_name_idx::KeyComparator, customer_name_idx::ValueComparator,
+                                                  MetaInitFuncTwoPL>>(customerNameIdxTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, customer_name_idx::key, customer_name_idx::value,
-                        customer_name_idx::KeyComparator,
-                        customer_name_idx::ValueComparator,
-                        MetaInitFuncTwoPLPasha>>(customerNameIdxTableID,
-                                                 partitionID));
+                    std::make_unique<TableHashMap<997, customer_name_idx::key, customer_name_idx::value,
+                                                  customer_name_idx::KeyComparator, customer_name_idx::ValueComparator,
+                                                  MetaInitFuncTwoPLPasha>>(customerNameIdxTableID, partitionID));
             } else {
                 tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, customer_name_idx::key, customer_name_idx::value,
-                        customer_name_idx::KeyComparator,
-                        customer_name_idx::ValueComparator>>(
+                    std::make_unique<
+                        TableHashMap<997, customer_name_idx::key, customer_name_idx::value,
+                                     customer_name_idx::KeyComparator, customer_name_idx::ValueComparator>>(
                         customerNameIdxTableID, partitionID));
             }
 
             auto historyTableID = history::tableID;
             if (context.protocol == "Sundial") {
                 tbl_history_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        history::key, history::value, history::KeyComparator,
-                        history::ValueComparator, MetaInitFuncSundial>>(
-                        historyTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<history::key, history::value, history::KeyComparator,
+                                                   history::ValueComparator, MetaInitFuncSundial>>(historyTableID,
+                                                                                                   partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_history_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        history::key, history::value, history::KeyComparator,
-                        history::ValueComparator, MetaInitFuncSundialPasha>>(
-                        historyTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<history::key, history::value, history::KeyComparator,
+                                                   history::ValueComparator, MetaInitFuncSundialPasha>>(historyTableID,
+                                                                                                        partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_history_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        history::key, history::value, history::KeyComparator,
-                        history::ValueComparator, MetaInitFuncTwoPL>>(
-                        historyTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<history::key, history::value, history::KeyComparator,
+                                                   history::ValueComparator, MetaInitFuncTwoPL>>(historyTableID,
+                                                                                                 partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_history_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        history::key, history::value, history::KeyComparator,
-                        history::ValueComparator, MetaInitFuncTwoPLPasha>>(
-                        historyTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<history::key, history::value, history::KeyComparator,
+                                                   history::ValueComparator, MetaInitFuncTwoPLPasha>>(historyTableID,
+                                                                                                      partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_history_vec.push_back(
-                    std::make_unique<TableBTreeOLC<history::key, history::value,
-                                                   history::KeyComparator,
-                                                   history::ValueComparator>>(
+                    std::make_unique<
+                        TableBTreeOLC<history::key, history::value, history::KeyComparator, history::ValueComparator>>(
                         historyTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
@@ -403,51 +345,40 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_history_vec.push_back(
-                        std::make_unique<HStoreCOWTable<
-                            997, history::key, history::value,
-                            history::KeyComparator, history::ValueComparator>>(
-                            historyTableID, partitionID));
+                        std::make_unique<HStoreCOWTable<997, history::key, history::value, history::KeyComparator,
+                                                        history::ValueComparator>>(historyTableID, partitionID));
                 } else {
                     tbl_history_vec.push_back(
-                        std::make_unique<HStoreTable<
-                            history::key, history::value,
-                            history::KeyComparator, history::ValueComparator>>(
-                            historyTableID, partitionID));
+                        std::make_unique<HStoreTable<history::key, history::value, history::KeyComparator,
+                                                     history::ValueComparator>>(historyTableID, partitionID));
                 }
             }
 
             auto newOrderTableID = new_order::tableID;
             if (context.protocol == "Sundial") {
                 tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        new_order::key, new_order::value,
-                        new_order::KeyComparator, new_order::ValueComparator,
-                        MetaInitFuncSundial>>(newOrderTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
+                                                   new_order::ValueComparator, MetaInitFuncSundial>>(newOrderTableID,
+                                                                                                     partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        new_order::key, new_order::value,
-                        new_order::KeyComparator, new_order::ValueComparator,
-                        MetaInitFuncSundialPasha>>(newOrderTableID,
-                                                   partitionID));
+                    std::make_unique<TableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
+                                                   new_order::ValueComparator, MetaInitFuncSundialPasha>>(
+                        newOrderTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        new_order::key, new_order::value,
-                        new_order::KeyComparator, new_order::ValueComparator,
-                        MetaInitFuncTwoPL>>(newOrderTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
+                                                   new_order::ValueComparator, MetaInitFuncTwoPL>>(newOrderTableID,
+                                                                                                   partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        new_order::key, new_order::value,
-                        new_order::KeyComparator, new_order::ValueComparator,
-                        MetaInitFuncTwoPLPasha>>(newOrderTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
+                                                   new_order::ValueComparator, MetaInitFuncTwoPLPasha>>(newOrderTableID,
+                                                                                                        partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        new_order::key, new_order::value,
-                        new_order::KeyComparator, new_order::ValueComparator>>(
-                        newOrderTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
+                                                   new_order::ValueComparator>>(newOrderTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
@@ -456,51 +387,37 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_new_order_vec.push_back(
-                        std::make_unique<HStoreCOWTable<
-                            997, new_order::key, new_order::value,
-                            new_order::KeyComparator,
-                            new_order::ValueComparator>>(newOrderTableID,
-                                                         partitionID));
+                        std::make_unique<HStoreCOWTable<997, new_order::key, new_order::value, new_order::KeyComparator,
+                                                        new_order::ValueComparator>>(newOrderTableID, partitionID));
                 } else {
                     tbl_new_order_vec.push_back(
-                        std::make_unique<
-                            HStoreTable<new_order::key, new_order::value,
-                                        new_order::KeyComparator,
-                                        new_order::ValueComparator>>(
-                            newOrderTableID, partitionID));
+                        std::make_unique<HStoreTable<new_order::key, new_order::value, new_order::KeyComparator,
+                                                     new_order::ValueComparator>>(newOrderTableID, partitionID));
                 }
             }
 
             auto orderTableID = order::tableID;
             if (context.protocol == "Sundial") {
-                tbl_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order::key, order::value, order::KeyComparator,
-                        order::ValueComparator, MetaInitFuncSundial>>(
-                        orderTableID, partitionID));
+                tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key, order::value, order::KeyComparator,
+                                                                       order::ValueComparator, MetaInitFuncSundial>>(
+                    orderTableID, partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order::key, order::value, order::KeyComparator,
-                        order::ValueComparator, MetaInitFuncSundialPasha>>(
-                        orderTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<order::key, order::value, order::KeyComparator,
+                                                   order::ValueComparator, MetaInitFuncSundialPasha>>(orderTableID,
+                                                                                                      partitionID));
             } else if (context.protocol == "TwoPL") {
-                tbl_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order::key, order::value, order::KeyComparator,
-                        order::ValueComparator, MetaInitFuncTwoPL>>(
-                        orderTableID, partitionID));
+                tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key, order::value, order::KeyComparator,
+                                                                       order::ValueComparator, MetaInitFuncTwoPL>>(
+                    orderTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
-                tbl_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order::key, order::value, order::KeyComparator,
-                        order::ValueComparator, MetaInitFuncTwoPLPasha>>(
-                        orderTableID, partitionID));
+                tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key, order::value, order::KeyComparator,
+                                                                       order::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                    orderTableID, partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order::key, order::value,
-                                                   order::KeyComparator,
-                                                   order::ValueComparator>>(
+                    std::make_unique<
+                        TableBTreeOLC<order::key, order::value, order::KeyComparator, order::ValueComparator>>(
                         orderTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
@@ -510,15 +427,12 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_order_vec.push_back(
-                        std::make_unique<HStoreCOWTable<
-                            997, order::key, order::value, order::KeyComparator,
-                            order::ValueComparator>>(orderTableID,
-                                                     partitionID));
+                        std::make_unique<HStoreCOWTable<997, order::key, order::value, order::KeyComparator,
+                                                        order::ValueComparator>>(orderTableID, partitionID));
                 } else {
                     tbl_order_vec.push_back(
-                        std::make_unique<HStoreTable<order::key, order::value,
-                                                     order::KeyComparator,
-                                                     order::ValueComparator>>(
+                        std::make_unique<
+                            HStoreTable<order::key, order::value, order::KeyComparator, order::ValueComparator>>(
                             orderTableID, partitionID));
                 }
             }
@@ -526,41 +440,33 @@ class Database {
             auto orderCustTableID = order_customer::tableID;
             if (context.protocol == "Sundial") {
                 tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_customer::key, order_customer::value,
-                        order_customer::KeyComparator,
-                        order_customer::ValueComparator, MetaInitFuncSundial>>(
-                        orderCustTableID, partitionID));
+                    std::make_unique<
+                        TableBTreeOLC<order_customer::key, order_customer::value, order_customer::KeyComparator,
+                                      order_customer::ValueComparator, MetaInitFuncSundial>>(orderCustTableID,
+                                                                                             partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_customer::key, order_customer::value,
-                        order_customer::KeyComparator,
-                        order_customer::ValueComparator,
-                        MetaInitFuncSundialPasha>>(orderCustTableID,
-                                                   partitionID));
+                    std::make_unique<
+                        TableBTreeOLC<order_customer::key, order_customer::value, order_customer::KeyComparator,
+                                      order_customer::ValueComparator, MetaInitFuncSundialPasha>>(orderCustTableID,
+                                                                                                  partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_customer::key, order_customer::value,
-                        order_customer::KeyComparator,
-                        order_customer::ValueComparator, MetaInitFuncTwoPL>>(
-                        orderCustTableID, partitionID));
+                    std::make_unique<
+                        TableBTreeOLC<order_customer::key, order_customer::value, order_customer::KeyComparator,
+                                      order_customer::ValueComparator, MetaInitFuncTwoPL>>(orderCustTableID,
+                                                                                           partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_customer::key, order_customer::value,
-                        order_customer::KeyComparator,
-                        order_customer::ValueComparator,
-                        MetaInitFuncTwoPLPasha>>(orderCustTableID,
-                                                 partitionID));
+                    std::make_unique<
+                        TableBTreeOLC<order_customer::key, order_customer::value, order_customer::KeyComparator,
+                                      order_customer::ValueComparator, MetaInitFuncTwoPLPasha>>(orderCustTableID,
+                                                                                                partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_customer::key, order_customer::value,
-                        order_customer::KeyComparator,
-                        order_customer::ValueComparator>>(orderCustTableID,
-                                                          partitionID));
+                    std::make_unique<TableBTreeOLC<order_customer::key, order_customer::value,
+                                                   order_customer::KeyComparator, order_customer::ValueComparator>>(
+                        orderCustTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
@@ -569,55 +475,43 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_order_cust_vec.push_back(
-                        std::make_unique<HStoreCOWTable<
-                            997, order_customer::key, order_customer::value,
-                            order_customer::KeyComparator,
-                            order_customer::ValueComparator>>(orderCustTableID,
-                                                              partitionID));
+                        std::make_unique<
+                            HStoreCOWTable<997, order_customer::key, order_customer::value,
+                                           order_customer::KeyComparator, order_customer::ValueComparator>>(
+                            orderCustTableID, partitionID));
                 } else {
                     tbl_order_cust_vec.push_back(
-                        std::make_unique<HStoreTable<
-                            order_customer::key, order_customer::value,
-                            order_customer::KeyComparator,
-                            order_customer::ValueComparator>>(orderCustTableID,
-                                                              partitionID));
+                        std::make_unique<HStoreTable<order_customer::key, order_customer::value,
+                                                     order_customer::KeyComparator, order_customer::ValueComparator>>(
+                            orderCustTableID, partitionID));
                 }
             }
 
             auto orderLineTableID = order_line::tableID;
             if (context.protocol == "Sundial") {
                 tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_line::key, order_line::value,
-                        order_line::KeyComparator, order_line::ValueComparator,
-                        MetaInitFuncSundial>>(orderLineTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
+                                                   order_line::ValueComparator, MetaInitFuncSundial>>(orderLineTableID,
+                                                                                                      partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_line::key, order_line::value,
-                        order_line::KeyComparator, order_line::ValueComparator,
-                        MetaInitFuncSundialPasha>>(orderLineTableID,
-                                                   partitionID));
+                    std::make_unique<TableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
+                                                   order_line::ValueComparator, MetaInitFuncSundialPasha>>(
+                        orderLineTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_line::key, order_line::value,
-                        order_line::KeyComparator, order_line::ValueComparator,
-                        MetaInitFuncTwoPL>>(orderLineTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
+                                                   order_line::ValueComparator, MetaInitFuncTwoPL>>(orderLineTableID,
+                                                                                                    partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        order_line::key, order_line::value,
-                        order_line::KeyComparator, order_line::ValueComparator,
-                        MetaInitFuncTwoPLPasha>>(orderLineTableID,
-                                                 partitionID));
+                    std::make_unique<TableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
+                                                   order_line::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                        orderLineTableID, partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_order_line_vec.push_back(
-                    std::make_unique<
-                        TableBTreeOLC<order_line::key, order_line::value,
-                                      order_line::KeyComparator,
-                                      order_line::ValueComparator>>(
-                        orderLineTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
+                                                   order_line::ValueComparator>>(orderLineTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
@@ -626,51 +520,38 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_order_line_vec.push_back(
-                        std::make_unique<HStoreCOWTable<
-                            997, order_line::key, order_line::value,
-                            order_line::KeyComparator,
-                            order_line::ValueComparator>>(orderLineTableID,
-                                                          partitionID));
+                        std::make_unique<HStoreCOWTable<997, order_line::key, order_line::value,
+                                                        order_line::KeyComparator, order_line::ValueComparator>>(
+                            orderLineTableID, partitionID));
                 } else {
                     tbl_order_line_vec.push_back(
-                        std::make_unique<
-                            HStoreTable<order_line::key, order_line::value,
-                                        order_line::KeyComparator,
-                                        order_line::ValueComparator>>(
-                            orderLineTableID, partitionID));
+                        std::make_unique<HStoreTable<order_line::key, order_line::value, order_line::KeyComparator,
+                                                     order_line::ValueComparator>>(orderLineTableID, partitionID));
                 }
             }
 
             auto stockTableID = stock::tableID;
             if (context.protocol == "Sundial") {
-                tbl_stock_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        stock::key, stock::value, stock::KeyComparator,
-                        stock::ValueComparator, MetaInitFuncSundial>>(
-                        stockTableID, partitionID));
+                tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key, stock::value, stock::KeyComparator,
+                                                                       stock::ValueComparator, MetaInitFuncSundial>>(
+                    stockTableID, partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_stock_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        stock::key, stock::value, stock::KeyComparator,
-                        stock::ValueComparator, MetaInitFuncSundialPasha>>(
-                        stockTableID, partitionID));
+                    std::make_unique<TableBTreeOLC<stock::key, stock::value, stock::KeyComparator,
+                                                   stock::ValueComparator, MetaInitFuncSundialPasha>>(stockTableID,
+                                                                                                      partitionID));
             } else if (context.protocol == "TwoPL") {
-                tbl_stock_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        stock::key, stock::value, stock::KeyComparator,
-                        stock::ValueComparator, MetaInitFuncTwoPL>>(
-                        stockTableID, partitionID));
+                tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key, stock::value, stock::KeyComparator,
+                                                                       stock::ValueComparator, MetaInitFuncTwoPL>>(
+                    stockTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
-                tbl_stock_vec.push_back(
-                    std::make_unique<TableBTreeOLC<
-                        stock::key, stock::value, stock::KeyComparator,
-                        stock::ValueComparator, MetaInitFuncTwoPLPasha>>(
-                        stockTableID, partitionID));
+                tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key, stock::value, stock::KeyComparator,
+                                                                       stock::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                    stockTableID, partitionID));
             } else if (context.protocol != "HStore") {
                 tbl_stock_vec.push_back(
-                    std::make_unique<TableBTreeOLC<stock::key, stock::value,
-                                                   stock::KeyComparator,
-                                                   stock::ValueComparator>>(
+                    std::make_unique<
+                        TableBTreeOLC<stock::key, stock::value, stock::KeyComparator, stock::ValueComparator>>(
                         stockTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
@@ -680,15 +561,12 @@ class Database {
                     context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
                     tbl_stock_vec.push_back(
-                        std::make_unique<HStoreCOWTable<
-                            997, stock::key, stock::value, stock::KeyComparator,
-                            stock::ValueComparator>>(stockTableID,
-                                                     partitionID));
+                        std::make_unique<HStoreCOWTable<997, stock::key, stock::value, stock::KeyComparator,
+                                                        stock::ValueComparator>>(stockTableID, partitionID));
                 } else {
                     tbl_stock_vec.push_back(
-                        std::make_unique<HStoreTable<stock::key, stock::value,
-                                                     stock::KeyComparator,
-                                                     stock::ValueComparator>>(
+                        std::make_unique<
+                            HStoreTable<stock::key, stock::value, stock::KeyComparator, stock::ValueComparator>>(
                             stockTableID, partitionID));
                 }
             }
@@ -697,47 +575,34 @@ class Database {
         auto itemTableID = item::tableID;
         if (context.protocol == "Sundial") {
             tbl_item_vec.push_back(
-                std::make_unique<
-                    TableBTreeOLC<item::key, item::value, item::KeyComparator,
-                                  item::ValueComparator, MetaInitFuncSundial>>(
-                    itemTableID, 0));
+                std::make_unique<TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator,
+                                               MetaInitFuncSundial>>(itemTableID, 0));
         } else if (context.protocol == "SundialPasha") {
             tbl_item_vec.push_back(
-                std::make_unique<TableBTreeOLC<
-                    item::key, item::value, item::KeyComparator,
-                    item::ValueComparator, MetaInitFuncSundialPasha>>(
-                    itemTableID, 0));
+                std::make_unique<TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator,
+                                               MetaInitFuncSundialPasha>>(itemTableID, 0));
         } else if (context.protocol == "TwoPL") {
             tbl_item_vec.push_back(
-                std::make_unique<
-                    TableBTreeOLC<item::key, item::value, item::KeyComparator,
-                                  item::ValueComparator, MetaInitFuncTwoPL>>(
-                    itemTableID, 0));
+                std::make_unique<TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator,
+                                               MetaInitFuncTwoPL>>(itemTableID, 0));
         } else if (context.protocol == "TwoPLPasha") {
             tbl_item_vec.push_back(
-                std::make_unique<TableBTreeOLC<
-                    item::key, item::value, item::KeyComparator,
-                    item::ValueComparator, MetaInitFuncTwoPLPasha>>(itemTableID,
-                                                                    0));
+                std::make_unique<TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator,
+                                               MetaInitFuncTwoPLPasha>>(itemTableID, 0));
         } else if (context.protocol != "HStore") {
             tbl_item_vec.push_back(
-                std::make_unique<
-                    TableBTreeOLC<item::key, item::value, item::KeyComparator,
-                                  item::ValueComparator>>(itemTableID, 0));
+                std::make_unique<TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator>>(
+                    itemTableID, 0));
         } else {
             if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
                 context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
                 context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                tbl_item_vec.push_back(
-                    std::make_unique<HStoreCOWTable<997, item::key, item::value,
-                                                    item::KeyComparator,
-                                                    item::ValueComparator>>(
-                        itemTableID, 0));
+                tbl_item_vec.push_back(std::make_unique<HStoreCOWTable<997, item::key, item::value, item::KeyComparator,
+                                                                       item::ValueComparator>>(itemTableID, 0));
             } else {
                 tbl_item_vec.push_back(
-                    std::make_unique<
-                        HStoreTable<item::key, item::value, item::KeyComparator,
-                                    item::ValueComparator>>(itemTableID, 0));
+                    std::make_unique<HStoreTable<item::key, item::value, item::KeyComparator, item::ValueComparator>>(
+                        itemTableID, 0));
             }
         }
 
@@ -746,97 +611,69 @@ class Database {
 
         auto tFunc = [](std::unique_ptr<ITable> &table) { return table.get(); };
 
-        std::transform(tbl_warehouse_vec.begin(), tbl_warehouse_vec.end(),
-                       std::back_inserter(tbl_vecs[0]), tFunc);
-        std::transform(tbl_district_vec.begin(), tbl_district_vec.end(),
-                       std::back_inserter(tbl_vecs[1]), tFunc);
-        std::transform(tbl_customer_vec.begin(), tbl_customer_vec.end(),
-                       std::back_inserter(tbl_vecs[2]), tFunc);
-        std::transform(tbl_customer_name_idx_vec.begin(),
-                       tbl_customer_name_idx_vec.end(),
+        std::transform(tbl_warehouse_vec.begin(), tbl_warehouse_vec.end(), std::back_inserter(tbl_vecs[0]), tFunc);
+        std::transform(tbl_district_vec.begin(), tbl_district_vec.end(), std::back_inserter(tbl_vecs[1]), tFunc);
+        std::transform(tbl_customer_vec.begin(), tbl_customer_vec.end(), std::back_inserter(tbl_vecs[2]), tFunc);
+        std::transform(tbl_customer_name_idx_vec.begin(), tbl_customer_name_idx_vec.end(),
                        std::back_inserter(tbl_vecs[3]), tFunc);
-        std::transform(tbl_history_vec.begin(), tbl_history_vec.end(),
-                       std::back_inserter(tbl_vecs[4]), tFunc);
-        std::transform(tbl_new_order_vec.begin(), tbl_new_order_vec.end(),
-                       std::back_inserter(tbl_vecs[5]), tFunc);
-        std::transform(tbl_order_vec.begin(), tbl_order_vec.end(),
-                       std::back_inserter(tbl_vecs[6]), tFunc);
-        std::transform(tbl_order_cust_vec.begin(), tbl_order_cust_vec.end(),
-                       std::back_inserter(tbl_vecs[7]), tFunc);
-        std::transform(tbl_order_line_vec.begin(), tbl_order_line_vec.end(),
-                       std::back_inserter(tbl_vecs[8]), tFunc);
-        std::transform(tbl_item_vec.begin(), tbl_item_vec.end(),
-                       std::back_inserter(tbl_vecs[9]), tFunc);
-        std::transform(tbl_stock_vec.begin(), tbl_stock_vec.end(),
-                       std::back_inserter(tbl_vecs[10]), tFunc);
+        std::transform(tbl_history_vec.begin(), tbl_history_vec.end(), std::back_inserter(tbl_vecs[4]), tFunc);
+        std::transform(tbl_new_order_vec.begin(), tbl_new_order_vec.end(), std::back_inserter(tbl_vecs[5]), tFunc);
+        std::transform(tbl_order_vec.begin(), tbl_order_vec.end(), std::back_inserter(tbl_vecs[6]), tFunc);
+        std::transform(tbl_order_cust_vec.begin(), tbl_order_cust_vec.end(), std::back_inserter(tbl_vecs[7]), tFunc);
+        std::transform(tbl_order_line_vec.begin(), tbl_order_line_vec.end(), std::back_inserter(tbl_vecs[8]), tFunc);
+        std::transform(tbl_item_vec.begin(), tbl_item_vec.end(), std::back_inserter(tbl_vecs[9]), tFunc);
+        std::transform(tbl_stock_vec.begin(), tbl_stock_vec.end(), std::back_inserter(tbl_vecs[10]), tFunc);
 
-        DLOG(INFO) << "hash tables created in "
-                   << std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::steady_clock::now() - now)
-                          .count()
-                   << " milliseconds.";
+        DLOG(INFO)
+            << "hash tables created in "
+            << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now).count()
+            << " milliseconds.";
 
         using std::placeholders::_1;
         initTables(
-            "warehouse",
-            [this](std::size_t partitionID) { warehouseInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "warehouse", [this](std::size_t partitionID) { warehouseInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "district",
-            [this](std::size_t partitionID) { districtInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "district", [this](std::size_t partitionID) { districtInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "customer",
-            [this](std::size_t partitionID) { customerInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "customer", [this](std::size_t partitionID) { customerInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "customer_name_idx",
-            [this](std::size_t partitionID) {
-                customerNameIdxInit(partitionID);
-            },
-            partitionNum, threadsNum, partitioner.get());
+            "customer_name_idx", [this](std::size_t partitionID) { customerNameIdxInit(partitionID); }, partitionNum,
+            threadsNum, partitioner.get());
         initTables(
-            "history",
-            [this](std::size_t partitionID) { historyInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "history", [this](std::size_t partitionID) { historyInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "new_order",
-            [this](std::size_t partitionID) { newOrderInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "new_order", [this](std::size_t partitionID) { newOrderInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "order",
-            [this](std::size_t partitionID) { orderInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "order", [this](std::size_t partitionID) { orderInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "order_cust",
-            [this](std::size_t partitionID) { orderCustInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "order_cust", [this](std::size_t partitionID) { orderCustInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "order_line",
-            [this](std::size_t partitionID) { orderLineInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "order_line", [this](std::size_t partitionID) { orderLineInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
         initTables(
-            "item", [this](std::size_t partitionID) { itemInit(partitionID); },
-            1, 1, nullptr);
+            "item", [this](std::size_t partitionID) { itemInit(partitionID); }, 1, 1, nullptr);
         initTables(
-            "stock",
-            [this](std::size_t partitionID) { stockInit(partitionID); },
-            partitionNum, threadsNum, partitioner.get());
+            "stock", [this](std::size_t partitionID) { stockInit(partitionID); }, partitionNum, threadsNum,
+            partitioner.get());
     }
 
     void check_consistency(const Context &context) {
-        auto partitioner = PartitionerFactory::create_partitioner(
-            context.partitioner, context.coordinator_id,
-            context.coordinator_num);
+        auto partitioner = PartitionerFactory::create_partitioner(context.partitioner, context.coordinator_id,
+                                                                  context.coordinator_num);
 
         // Consistency Condition 1
         // Entries in the WAREHOUSE and DISTRICT tables must satisfy the
         // relationship:
         //      W_YTD = sum(D_YTD)
-        for (auto partitionID = 0u; partitionID < context.partition_num;
-             partitionID++) {
-            if (partitioner->is_partition_replicated_on_me(partitionID) ==
-                false) {
+        for (auto partitionID = 0u; partitionID < context.partition_num; partitionID++) {
+            if (partitioner->is_partition_replicated_on_me(partitionID) == false) {
                 continue;
             }
 
@@ -846,9 +683,8 @@ class Database {
             warehouse::key wh_max_key = warehouse::key(INT32_MAX);
             std::vector<ITable::row_entity> warehouse_scan_results;
 
-            auto warehouse_scan_processor =
-                [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                    void *data_ptr, bool is_last_tuple) -> bool {
+            auto warehouse_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                                bool is_last_tuple) -> bool {
                 if (warehouse_table->compare_key(key, &wh_max_key) > 0)
                     return true;
 
@@ -856,8 +692,7 @@ class Database {
                 // assertion
                 CHECK(warehouse_table->compare_key(key, &wh_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, warehouse_table->key_size(),
-                                           meta_ptr, data_ptr,
+                ITable::row_entity cur_row(key, warehouse_table->key_size(), meta_ptr, data_ptr,
                                            warehouse_table->value_size());
                 warehouse_scan_results.push_back(cur_row);
 
@@ -869,13 +704,11 @@ class Database {
             // scan the district table and get sum(D_YTD)
             ITable *district_table = tbl_district_vec[partitionID].get();
             district::key district_min_key = district::key(0, 0);
-            district::key district_max_key =
-                district::key(INT32_MAX, INT32_MAX);
+            district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor =
-                [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                    void *data_ptr, bool is_last_tuple) -> bool {
+            auto district_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                               bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
@@ -883,8 +716,7 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, district_table->key_size(),
-                                           meta_ptr, data_ptr,
+                ITable::row_entity cur_row(key, district_table->key_size(), meta_ptr, data_ptr,
                                            district_table->value_size());
                 district_scan_results.push_back(cur_row);
 
@@ -894,14 +726,12 @@ class Database {
             district_table->scan(&district_min_key, district_scan_processor);
 
             // check consistency
-            const auto warehouse_row = *reinterpret_cast<warehouse::value *>(
-                warehouse_scan_results[0].data);
+            const auto warehouse_row = *reinterpret_cast<warehouse::value *>(warehouse_scan_results[0].data);
             float W_YTD = warehouse_row.W_YTD;
 
             float D_YTD_SUM = 0;
             for (auto i = 0u; i < district_scan_results.size(); i++) {
-                const auto district_row = *reinterpret_cast<district::value *>(
-                    district_scan_results[i].data);
+                const auto district_row = *reinterpret_cast<district::value *>(district_scan_results[i].data);
                 D_YTD_SUM += district_row.D_YTD;
             }
 
@@ -919,23 +749,19 @@ class Database {
         // relationship:
         //      sum(O_OL_CNT) = [number of rows in the ORDER-LINE table for this
         //      district]
-        for (auto partitionID = 0u; partitionID < context.partition_num;
-             partitionID++) {
-            if (partitioner->is_partition_replicated_on_me(partitionID) ==
-                false) {
+        for (auto partitionID = 0u; partitionID < context.partition_num; partitionID++) {
+            if (partitioner->is_partition_replicated_on_me(partitionID) == false) {
                 continue;
             }
 
             // scan the district table and get D_NEXT_O_ID
             ITable *district_table = tbl_district_vec[partitionID].get();
             district::key district_min_key = district::key(0, 0);
-            district::key district_max_key =
-                district::key(INT32_MAX, INT32_MAX);
+            district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor =
-                [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                    void *data_ptr, bool is_last_tuple) -> bool {
+            auto district_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                               bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
@@ -943,8 +769,7 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, district_table->key_size(),
-                                           meta_ptr, data_ptr,
+                ITable::row_entity cur_row(key, district_table->key_size(), meta_ptr, data_ptr,
                                            district_table->value_size());
                 district_scan_results.push_back(cur_row);
 
@@ -956,13 +781,11 @@ class Database {
             // scan the order table and get O_ID
             ITable *order_table = tbl_order_vec[partitionID].get();
             order::key order_min_key = order::key(0, 0, 0);
-            order::key order_max_key =
-                order::key(INT32_MAX, INT32_MAX, INT32_MAX);
+            order::key order_max_key = order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> order_scan_results;
 
-            auto order_scan_processor =
-                [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                    void *data_ptr, bool is_last_tuple) -> bool {
+            auto order_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                            bool is_last_tuple) -> bool {
                 if (order_table->compare_key(key, &order_max_key) > 0)
                     return true;
 
@@ -970,9 +793,7 @@ class Database {
                 // assertion
                 CHECK(order_table->compare_key(key, &order_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, order_table->key_size(),
-                                           meta_ptr, data_ptr,
-                                           order_table->value_size());
+                ITable::row_entity cur_row(key, order_table->key_size(), meta_ptr, data_ptr, order_table->value_size());
                 order_scan_results.push_back(cur_row);
 
                 return false;
@@ -983,23 +804,19 @@ class Database {
             // scan the new_order table and get NO_O_ID
             ITable *new_order_table = tbl_new_order_vec[partitionID].get();
             new_order::key new_order_min_key = new_order::key(0, 0, 0);
-            new_order::key new_order_max_key =
-                new_order::key(INT32_MAX, INT32_MAX, INT32_MAX);
+            new_order::key new_order_max_key = new_order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> new_order_scan_results;
 
-            auto new_order_scan_processor =
-                [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                    void *data_ptr, bool is_last_tuple) -> bool {
+            auto new_order_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                                bool is_last_tuple) -> bool {
                 if (new_order_table->compare_key(key, &new_order_max_key) > 0)
                     return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion
-                CHECK(new_order_table->compare_key(key, &new_order_min_key) >=
-                      0);
+                CHECK(new_order_table->compare_key(key, &new_order_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, new_order_table->key_size(),
-                                           meta_ptr, data_ptr,
+                ITable::row_entity cur_row(key, new_order_table->key_size(), meta_ptr, data_ptr,
                                            new_order_table->value_size());
                 new_order_scan_results.push_back(cur_row);
 
@@ -1011,31 +828,26 @@ class Database {
             // scan the order_line table and get NO_O_ID
             ITable *order_line_table = tbl_order_line_vec[partitionID].get();
             order_line::key order_line_min_key = order_line::key(0, 0, 0, 0);
-            order_line::key order_line_max_key =
-                order_line::key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
+            order_line::key order_line_max_key = order_line::key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
             std::vector<ITable::row_entity> order_line_scan_results;
 
-            auto order_line_scan_processor =
-                [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                    void *data_ptr, bool is_last_tuple) -> bool {
+            auto order_line_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                                 bool is_last_tuple) -> bool {
                 if (order_line_table->compare_key(key, &order_line_max_key) > 0)
                     return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion
-                CHECK(order_line_table->compare_key(key, &order_line_min_key) >=
-                      0);
+                CHECK(order_line_table->compare_key(key, &order_line_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, order_line_table->key_size(),
-                                           meta_ptr, data_ptr,
+                ITable::row_entity cur_row(key, order_line_table->key_size(), meta_ptr, data_ptr,
                                            order_line_table->value_size());
                 order_line_scan_results.push_back(cur_row);
 
                 return false;
             };
 
-            order_line_table->scan(&order_line_min_key,
-                                   order_line_scan_processor);
+            order_line_table->scan(&order_line_min_key, order_line_scan_processor);
 
             // check consistency
             uint64_t D_NEXT_O_ID_vec[DISTRICT_PER_WAREHOUSE] = {0};
@@ -1051,16 +863,13 @@ class Database {
             }
 
             for (int i = 0; i < district_scan_results.size(); i++) {
-                const auto district_row = *reinterpret_cast<district::value *>(
-                    district_scan_results[i].data);
+                const auto district_row = *reinterpret_cast<district::value *>(district_scan_results[i].data);
                 D_NEXT_O_ID_vec[i] = district_row.D_NEXT_O_ID;
             }
 
             for (int i = 0; i < order_scan_results.size(); i++) {
-                const auto order_key =
-                    *reinterpret_cast<order::key *>(order_scan_results[i].key);
-                const auto order_value = *reinterpret_cast<order::value *>(
-                    order_scan_results[i].data);
+                const auto order_key = *reinterpret_cast<order::key *>(order_scan_results[i].key);
+                const auto order_value = *reinterpret_cast<order::value *>(order_scan_results[i].data);
                 if (order_key.O_D_ID == 0 || order_key.O_D_ID == INT32_MAX) {
                     continue;
                 }
@@ -1073,36 +882,27 @@ class Database {
             }
 
             for (int i = 0; i < new_order_scan_results.size(); i++) {
-                const auto new_order_key = *reinterpret_cast<new_order::key *>(
-                    new_order_scan_results[i].key);
-                if (new_order_key.NO_D_ID == 0 ||
-                    new_order_key.NO_D_ID == INT32_MAX) {
+                const auto new_order_key = *reinterpret_cast<new_order::key *>(new_order_scan_results[i].key);
+                if (new_order_key.NO_D_ID == 0 || new_order_key.NO_D_ID == INT32_MAX) {
                     continue;
                 }
-                CHECK(new_order_key.NO_D_ID >= 1 &&
-                      new_order_key.NO_D_ID <= 10);
+                CHECK(new_order_key.NO_D_ID >= 1 && new_order_key.NO_D_ID <= 10);
                 const uint64_t cur_district_index = new_order_key.NO_D_ID - 1;
-                if (new_order_key.NO_O_ID >
-                    max_NO_O_ID_vec[cur_district_index]) {
+                if (new_order_key.NO_O_ID > max_NO_O_ID_vec[cur_district_index]) {
                     max_NO_O_ID_vec[cur_district_index] = new_order_key.NO_O_ID;
                 }
-                if (new_order_key.NO_O_ID <
-                    min_NO_O_ID_vec[cur_district_index]) {
+                if (new_order_key.NO_O_ID < min_NO_O_ID_vec[cur_district_index]) {
                     min_NO_O_ID_vec[cur_district_index] = new_order_key.NO_O_ID;
                 }
                 new_order_len_vec[cur_district_index]++;
             }
 
             for (int i = 0; i < order_line_scan_results.size(); i++) {
-                const auto order_line_key =
-                    *reinterpret_cast<order_line::key *>(
-                        order_line_scan_results[i].key);
-                if (order_line_key.OL_D_ID == 0 ||
-                    order_line_key.OL_D_ID == INT32_MAX) {
+                const auto order_line_key = *reinterpret_cast<order_line::key *>(order_line_scan_results[i].key);
+                if (order_line_key.OL_D_ID == 0 || order_line_key.OL_D_ID == INT32_MAX) {
                     continue;
                 }
-                CHECK(order_line_key.OL_D_ID >= 1 &&
-                      order_line_key.OL_D_ID <= 10);
+                CHECK(order_line_key.OL_D_ID >= 1 && order_line_key.OL_D_ID <= 10);
                 const uint64_t cur_district_index = order_line_key.OL_D_ID - 1;
                 order_line_len_vec[cur_district_index]++;
             }
@@ -1110,8 +910,7 @@ class Database {
             for (int i = 0; i < DISTRICT_PER_WAREHOUSE; i++) {
                 CHECK(D_NEXT_O_ID_vec[i] == max_O_ID_vec[i] + 1);
                 CHECK(D_NEXT_O_ID_vec[i] == max_NO_O_ID_vec[i] + 1);
-                CHECK((max_NO_O_ID_vec[i] - min_NO_O_ID_vec[i] + 1) ==
-                      new_order_len_vec[i]);
+                CHECK((max_NO_O_ID_vec[i] - min_NO_O_ID_vec[i] + 1) == new_order_len_vec[i]);
                 CHECK(sum_OL_CNT_vec[i] == order_line_len_vec[i]);
             }
         }
@@ -1130,12 +929,10 @@ class Database {
             district::key district_key;
             dec >> district_key.D_W_ID >> district_key.D_ID;
 
-            auto row = tbl_district_vec[district_key.D_W_ID - 1]->search(
-                &district_key);
+            auto row = tbl_district_vec[district_key.D_W_ID - 1]->search(&district_key);
             MetaDataType &tid = *std::get<0>(row);
             tid.store(operation.tid);
-            district::value &district_value =
-                *static_cast<district::value *>(std::get<1>(row));
+            district::value &district_value = *static_cast<district::value *>(std::get<1>(row));
             dec >> district_value.D_NEXT_O_ID;
 
             // stock
@@ -1144,15 +941,13 @@ class Database {
                 stock::key stock_key;
                 dec >> stock_key.S_W_ID >> stock_key.S_I_ID;
 
-                auto row =
-                    tbl_stock_vec[stock_key.S_W_ID - 1]->search(&stock_key);
+                auto row = tbl_stock_vec[stock_key.S_W_ID - 1]->search(&stock_key);
                 MetaDataType &tid = *std::get<0>(row);
                 tid.store(operation.tid);
-                stock::value &stock_value =
-                    *static_cast<stock::value *>(std::get<1>(row));
+                stock::value &stock_value = *static_cast<stock::value *>(std::get<1>(row));
 
-                dec >> stock_value.S_QUANTITY >> stock_value.S_YTD >>
-                    stock_value.S_ORDER_CNT >> stock_value.S_REMOTE_CNT;
+                dec >> stock_value.S_QUANTITY >> stock_value.S_YTD >> stock_value.S_ORDER_CNT >>
+                    stock_value.S_REMOTE_CNT;
             }
         } else {
             {
@@ -1161,13 +956,11 @@ class Database {
                 warehouse::key warehouse_key;
                 dec >> warehouse_key.W_ID;
 
-                auto row = tbl_warehouse_vec[warehouse_key.W_ID - 1]->search(
-                    &warehouse_key);
+                auto row = tbl_warehouse_vec[warehouse_key.W_ID - 1]->search(&warehouse_key);
                 MetaDataType &tid = *std::get<0>(row);
                 tid.store(operation.tid);
 
-                warehouse::value &warehouse_value =
-                    *static_cast<warehouse::value *>(std::get<1>(row));
+                warehouse::value &warehouse_value = *static_cast<warehouse::value *>(std::get<1>(row));
 
                 dec >> warehouse_value.W_YTD;
             }
@@ -1178,13 +971,11 @@ class Database {
                 district::key district_key;
                 dec >> district_key.D_W_ID >> district_key.D_ID;
 
-                auto row = tbl_district_vec[district_key.D_W_ID - 1]->search(
-                    &district_key);
+                auto row = tbl_district_vec[district_key.D_W_ID - 1]->search(&district_key);
                 MetaDataType &tid = *std::get<0>(row);
                 tid.store(operation.tid);
 
-                district::value &district_value =
-                    *static_cast<district::value *>(std::get<1>(row));
+                district::value &district_value = *static_cast<district::value *>(std::get<1>(row));
 
                 dec >> district_value.D_YTD;
             }
@@ -1193,30 +984,24 @@ class Database {
                 // custoemer
                 auto customerTableID = customer::tableID;
                 customer::key customer_key;
-                dec >> customer_key.C_W_ID >> customer_key.C_D_ID >>
-                    customer_key.C_ID;
+                dec >> customer_key.C_W_ID >> customer_key.C_D_ID >> customer_key.C_ID;
 
-                auto row = tbl_customer_vec[customer_key.C_W_ID - 1]->search(
-                    &customer_key);
+                auto row = tbl_customer_vec[customer_key.C_W_ID - 1]->search(&customer_key);
                 MetaDataType &tid = *std::get<0>(row);
                 tid.store(operation.tid);
 
-                customer::value &customer_value =
-                    *static_cast<customer::value *>(std::get<1>(row));
+                customer::value &customer_value = *static_cast<customer::value *>(std::get<1>(row));
 
                 char C_DATA[501];
                 const char *old_C_DATA = customer_value.C_DATA.c_str();
                 uint32_t total_written;
                 dec >> total_written;
                 dec.read_n_bytes(C_DATA, total_written);
-                std::memcpy(C_DATA + total_written, old_C_DATA,
-                            500 - total_written);
+                std::memcpy(C_DATA + total_written, old_C_DATA, 500 - total_written);
                 C_DATA[500] = 0;
                 customer_value.C_DATA.assign(C_DATA);
 
-                dec >> customer_value.C_BALANCE >>
-                    customer_value.C_YTD_PAYMENT >>
-                    customer_value.C_PAYMENT_CNT;
+                dec >> customer_value.C_BALANCE >> customer_value.C_YTD_PAYMENT >> customer_value.C_PAYMENT_CNT;
             }
         }
     }
@@ -1232,37 +1017,29 @@ class Database {
                               // customer_name_idx / item_table
                 ITable *table = find_table(i, partitionID);
                 table->turn_on_cow();
-                threadpools[partitionID % 6]->enqueue(
-                    [this, write_buffer_threshold, table]() {
-                        table->dump_copy(
-                            [&, this, table](const void *k, const void *v) {
-                                std::size_t size_needed = table->key_size();
-                                auto write_idx = checkpoint_buffer.size();
-                                checkpoint_buffer.resize(
-                                    size_needed + checkpoint_buffer.size());
-                                memcpy(&checkpoint_buffer[write_idx],
-                                       (const char *)k, table->key_size());
+                threadpools[partitionID % 6]->enqueue([this, write_buffer_threshold, table]() {
+                    table->dump_copy(
+                        [&, this, table](const void *k, const void *v) {
+                            std::size_t size_needed = table->key_size();
+                            auto write_idx = checkpoint_buffer.size();
+                            checkpoint_buffer.resize(size_needed + checkpoint_buffer.size());
+                            memcpy(&checkpoint_buffer[write_idx], (const char *)k, table->key_size());
 
-                                size_needed = table->value_size();
-                                write_idx = checkpoint_buffer.size();
-                                checkpoint_buffer.resize(
-                                    size_needed + checkpoint_buffer.size());
-                                memcpy(&checkpoint_buffer[write_idx],
-                                       (const char *)v, table->value_size());
-                            },
-                            [&, this, write_buffer_threshold,
-                             table]() { // Called when the table is unlocked
-                                if (checkpoint_buffer.size() >=
-                                    write_buffer_threshold) {
-                                    this->checkpoint_file_writer->write(
-                                        &checkpoint_buffer[0],
-                                        checkpoint_buffer.size(), false,
-                                        std::chrono::steady_clock::now());
-                                    checkpoint_buffer.clear();
-                                }
-                                // checkpoint_buffer.clear();
-                            });
-                    });
+                            size_needed = table->value_size();
+                            write_idx = checkpoint_buffer.size();
+                            checkpoint_buffer.resize(size_needed + checkpoint_buffer.size());
+                            memcpy(&checkpoint_buffer[write_idx], (const char *)v, table->value_size());
+                        },
+                        [&, this, write_buffer_threshold,
+                         table]() { // Called when the table is unlocked
+                            if (checkpoint_buffer.size() >= write_buffer_threshold) {
+                                this->checkpoint_file_writer->write(&checkpoint_buffer[0], checkpoint_buffer.size(),
+                                                                    false, std::chrono::steady_clock::now());
+                                checkpoint_buffer.clear();
+                            }
+                            // checkpoint_buffer.clear();
+                        });
+                });
             }
         }
     }
@@ -1300,8 +1077,7 @@ class Database {
         }
     }
 
-    std::vector<std::vector<CXLTableBase *>> &
-    create_or_retrieve_cxl_tables(const Context &context) {
+    std::vector<std::vector<CXLTableBase *>> &create_or_retrieve_cxl_tables(const Context &context) {
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partitionNum = context.partition_num;
         std::size_t table_num_per_partition = get_table_num_per_partition();
@@ -1312,11 +1088,8 @@ class Database {
         if (coordinator_id == 0) {
             // host 0 is responsible for creating the CXL tables
             boost::interprocess::offset_ptr<void> *cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void> *>(
-                    cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(boost::interprocess::offset_ptr<void>) *
-                            total_table_num,
-                        CXLMemory::INDEX_ALLOCATION));
+                reinterpret_cast<boost::interprocess::offset_ptr<void> *>(cxl_memory.cxlalloc_malloc_wrapper(
+                    sizeof(boost::interprocess::offset_ptr<void>) * total_table_num, CXLMemory::INDEX_ALLOCATION));
 
             // auto warehouseTableID = warehouse::tableID;
             // cxl_tbl_vecs[warehouseTableID].resize(partitionNum);
@@ -1354,24 +1127,17 @@ class Database {
 
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
-            auto customer_cxl_btreetables = reinterpret_cast<CXLTableBTreeOLC<
-                customer::key, customer::KeyComparator>::CXLBTree *>(
-                cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CXLTableBTreeOLC<
-                           customer::key, customer::KeyComparator>::CXLBTree) *
-                        partitionNum,
-                    CXLMemory::INDEX_ALLOCATION));
+            auto customer_cxl_btreetables =
+                reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree *>(
+                    cxl_memory.cxlalloc_malloc_wrapper(
+                        sizeof(CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree) * partitionNum,
+                        CXLMemory::INDEX_ALLOCATION));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &customer_cxl_btreetables[i];
-                new (cxl_table)
-                    CXLTableBTreeOLC<customer::key,
-                                     customer::KeyComparator>::CXLBTree();
-                cxl_table_ptrs[customerTableID * partitionNum + i] =
-                    reinterpret_cast<void *>(cxl_table);
+                new (cxl_table) CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree();
+                cxl_table_ptrs[customerTableID * partitionNum + i] = reinterpret_cast<void *>(cxl_table);
                 cxl_tbl_vecs[customerTableID][i] =
-                    new CXLTableBTreeOLC<customer::key,
-                                         customer::KeyComparator>(
-                        cxl_table, customerTableID, i);
+                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
             }
 
             // auto customerNameIdxTableID = customer_name_idx::tableID;
@@ -1511,33 +1277,25 @@ class Database {
 
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
-            auto stock_cxl_btreetables = reinterpret_cast<
-                CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree *>(
-                cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CXLTableBTreeOLC<stock::key,
-                                            stock::KeyComparator>::CXLBTree) *
-                        partitionNum,
-                    CXLMemory::INDEX_ALLOCATION));
+            auto stock_cxl_btreetables =
+                reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree *>(
+                    cxl_memory.cxlalloc_malloc_wrapper(
+                        sizeof(CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree) * partitionNum,
+                        CXLMemory::INDEX_ALLOCATION));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &stock_cxl_btreetables[i];
-                new (cxl_table)
-                    CXLTableBTreeOLC<stock::key,
-                                     stock::KeyComparator>::CXLBTree();
-                cxl_table_ptrs[stockTableID * partitionNum + i] =
-                    reinterpret_cast<void *>(cxl_table);
+                new (cxl_table) CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree();
+                cxl_table_ptrs[stockTableID * partitionNum + i] = reinterpret_cast<void *>(cxl_table);
                 cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(
-                        cxl_table, stockTableID, i);
+                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i);
             }
 
-            CXLMemory::commit_shared_data_initialization(
-                CXLMemory::cxl_data_migration_root_index, cxl_table_ptrs);
+            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index, cxl_table_ptrs);
             LOG(INFO) << "TPCC initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
             void *tmp = NULL;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(
-                CXLMemory::cxl_data_migration_root_index, &tmp);
+            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index, &tmp);
             boost::interprocess::offset_ptr<void> *cxl_table_ptrs =
                 reinterpret_cast<boost::interprocess::offset_ptr<void> *>(tmp);
 
@@ -1564,13 +1322,10 @@ class Database {
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<
-                    customer::key, customer::KeyComparator>::CXLBTree *>(
+                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree *>(
                     cxl_table_ptrs[customerTableID * partitionNum + i].get());
                 cxl_tbl_vecs[customerTableID][i] =
-                    new CXLTableBTreeOLC<customer::key,
-                                         customer::KeyComparator>(
-                        cxl_table, customerTableID, i);
+                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
             }
 
             // auto customerNameIdxTableID = customer_name_idx::tableID;
@@ -1657,12 +1412,10 @@ class Database {
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<
-                    stock::key, stock::KeyComparator>::CXLBTree *>(
+                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree *>(
                     cxl_table_ptrs[stockTableID * partitionNum + i].get());
                 cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(
-                        cxl_table, stockTableID, i);
+                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i);
             }
 
             LOG(INFO) << "TPCC retrieves data migration metadata";
@@ -1672,16 +1425,14 @@ class Database {
     }
 
     void move_all_tables_into_cxl(
-        std::function<migration_result(
-            ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
+        std::function<migration_result(ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
             move_in_func) {
         // disabled for now
         CHECK(0);
     }
 
     void move_non_part_tables_into_cxl(
-        std::function<migration_result(
-            ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
+        std::function<migration_result(ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
             move_in_func) {
         // customer ID
         for (int i = 0; i < tbl_customer_vec.size(); i++) {
@@ -1734,8 +1485,7 @@ class Database {
             value.D_CITY.assign(random.a_string(10, 20));
             value.D_STATE.assign(random.a_string(2, 2));
             value.D_ZIP.assign(random.rand_zip());
-            value.D_TAX =
-                static_cast<float>(random.uniform_dist(0, 2000)) / 10000;
+            value.D_TAX = static_cast<float>(random.uniform_dist(0, 2000)) / 10000;
             value.D_YTD = 3000;
             value.D_NEXT_O_ID = 3001;
 
@@ -1769,8 +1519,7 @@ class Database {
                 value.C_PHONE.assign(random.n_string(16, 16));
                 value.C_SINCE = Time::now();
                 value.C_CREDIT_LIM = 50000;
-                value.C_DISCOUNT =
-                    static_cast<float>(random.uniform_dist(0, 5000)) / 10000;
+                value.C_DISCOUNT = static_cast<float>(random.uniform_dist(0, 5000)) / 10000;
                 value.C_BALANCE = -10;
                 value.C_YTD_PAYMENT = 10;
                 value.C_PAYMENT_CNT = 1;
@@ -1812,8 +1561,7 @@ class Database {
 
         ITable *customer_table = find_table(customer::tableID, partitionID);
 
-        std::unordered_map<FixedString<16>,
-                           std::vector<std::pair<FixedString<16>, int32_t>>>
+        std::unordered_map<FixedString<16>, std::vector<std::pair<FixedString<16>, int32_t>>>
             last_name_to_first_names_and_c_ids;
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
@@ -1826,23 +1574,20 @@ class Database {
                 // no concurrent write, it is ok to read without validation on
                 // MetaDataType
                 const customer::value &customer_value =
-                    *static_cast<customer::value *>(
-                        customer_table->search_value(&customer_key));
-                last_name_to_first_names_and_c_ids[customer_value.C_LAST]
-                    .push_back(std::make_pair(customer_value.C_FIRST,
-                                              customer_key.C_ID));
+                    *static_cast<customer::value *>(customer_table->search_value(&customer_key));
+                last_name_to_first_names_and_c_ids[customer_value.C_LAST].push_back(
+                    std::make_pair(customer_value.C_FIRST, customer_key.C_ID));
             }
 
-            for (auto it = last_name_to_first_names_and_c_ids.begin();
-                 it != last_name_to_first_names_and_c_ids.end(); it++) {
+            for (auto it = last_name_to_first_names_and_c_ids.begin(); it != last_name_to_first_names_and_c_ids.end();
+                 it++) {
                 auto &v = it->second;
                 std::sort(v.begin(), v.end());
 
                 // insert ceiling(n/2) to customer_last_name_idx, n starts from
                 // 1
                 customer_name_idx::key cni_key(partitionID + 1, i, it->first);
-                customer_name_idx::value cni_value(
-                    v[(v.size() - 1) / 2].second);
+                customer_name_idx::value cni_value(v[(v.size() - 1) / 2].second);
                 bool success = table->insert(&cni_key, &cni_value);
                 CHECK(success == true);
             }
@@ -1918,13 +1663,11 @@ class Database {
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 2101; j <= 3000; j++) {
                 new_order::key min_key = new_order::key(partitionID + 1, i, 0);
-                new_order::key max_key =
-                    new_order::key(partitionID + 1, i, MAX_ORDER_ID);
+                new_order::key max_key = new_order::key(partitionID + 1, i, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> new_order_scan_results;
 
-                auto local_scan_processor =
-                    [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                        void *data_ptr, bool is_last_tuple) -> bool {
+                auto local_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                                bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_key) > 0)
                         return true;
 
@@ -1932,8 +1675,7 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_key) >= 0);
 
-                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr,
-                                               data_ptr, table->value_size());
+                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                     new_order_scan_results.push_back(cur_row);
 
                     return false;
@@ -1943,8 +1685,7 @@ class Database {
                 CHECK(new_order_scan_results.size() == 900);
 
                 const auto oldest_undelivered_order_key =
-                    *reinterpret_cast<new_order::key *>(
-                        new_order_scan_results[0].key);
+                    *reinterpret_cast<new_order::key *>(new_order_scan_results[0].key);
                 CHECK(oldest_undelivered_order_key.NO_O_ID == 2101);
             }
         }
@@ -1974,8 +1715,7 @@ class Database {
         }
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
-            std::shuffle(perm.begin(), perm.end(),
-                         std::default_random_engine());
+            std::shuffle(perm.begin(), perm.end(), std::default_random_engine());
 
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order::key key;
@@ -1986,8 +1726,7 @@ class Database {
                 order::value value;
                 value.O_C_ID = perm[j - 1];
                 value.O_ENTRY_D = Time::now();
-                value.O_OL_CNT = random.uniform_dist(MIN_ORDER_LINE_PER_ORDER,
-                                                     MAX_ORDER_LINE_PER_ORDER);
+                value.O_OL_CNT = random.uniform_dist(MIN_ORDER_LINE_PER_ORDER, MAX_ORDER_LINE_PER_ORDER);
                 value.O_ALL_LOCAL = true;
 
                 if (key.O_ID < 2101) {
@@ -2030,8 +1769,7 @@ class Database {
 
                 // no concurrent write, it is ok to read without validation on
                 // MetaDataType
-                const order::value &order_value = *static_cast<order::value *>(
-                    order_table->search_value(&order_key));
+                const order::value &order_value = *static_cast<order::value *>(order_table->search_value(&order_key));
 
                 order_customer::key order_cust_key;
                 order_cust_key.O_W_ID = order_key.O_W_ID;
@@ -2058,25 +1796,20 @@ class Database {
         // test correctness
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
-                order_customer::key min_order_customer_key =
-                    order_customer::key(partitionID + 1, i, j, 0);
-                order_customer::key max_order_customer_key =
-                    order_customer::key(partitionID + 1, i, j, MAX_ORDER_ID);
+                order_customer::key min_order_customer_key = order_customer::key(partitionID + 1, i, j, 0);
+                order_customer::key max_order_customer_key = order_customer::key(partitionID + 1, i, j, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> order_customer_scan_results;
 
-                auto local_scan_processor =
-                    [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                        void *data_ptr, bool is_last_tuple) -> bool {
+                auto local_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                                bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_customer_key) > 0)
                         return true;
 
                     // testing is single-threaded, so it is fine to make this
                     // assertion
-                    CHECK(table->compare_key(key, &min_order_customer_key) >=
-                          0);
+                    CHECK(table->compare_key(key, &min_order_customer_key) >= 0);
 
-                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr,
-                                               data_ptr, table->value_size());
+                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                     order_customer_scan_results.push_back(cur_row);
 
                     return false;
@@ -2109,8 +1842,7 @@ class Database {
 
                 // no concurrent write, it is ok to read without validation on
                 // MetaDataType
-                const order::value &order_value = *static_cast<order::value *>(
-                    order_table->search_value(&order_key));
+                const order::value &order_value = *static_cast<order::value *>(order_table->search_value(&order_key));
 
                 for (int k = 1; k <= order_value.O_OL_CNT; k++) {
                     order_line::key key;
@@ -2130,9 +1862,7 @@ class Database {
                         value.OL_AMOUNT = 0;
                     } else {
                         value.OL_DELIVERY_D = 0;
-                        value.OL_AMOUNT =
-                            static_cast<float>(random.uniform_dist(1, 999999)) /
-                            100;
+                        value.OL_AMOUNT = static_cast<float>(random.uniform_dist(1, 999999)) / 100;
                     }
                     bool success = table->insert(&key, &value);
                     CHECK(success == true);
@@ -2154,15 +1884,12 @@ class Database {
         // test correctness
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
-                order_line::key min_order_line_key =
-                    order_line::key(partitionID + 1, i, j, 1);
-                order_line::key max_order_line_key = order_line::key(
-                    partitionID + 1, i, j, MAX_ORDER_LINE_PER_ORDER);
+                order_line::key min_order_line_key = order_line::key(partitionID + 1, i, j, 1);
+                order_line::key max_order_line_key = order_line::key(partitionID + 1, i, j, MAX_ORDER_LINE_PER_ORDER);
                 std::vector<ITable::row_entity> order_line_scan_results;
 
-                auto local_scan_processor =
-                    [&](const void *key, std::atomic<uint64_t> *meta_ptr,
-                        void *data_ptr, bool is_last_tuple) -> bool {
+                auto local_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                                                bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_line_key) > 0)
                         return true;
 
@@ -2170,18 +1897,15 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_order_line_key) >= 0);
 
-                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr,
-                                               data_ptr, table->value_size());
+                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                     order_line_scan_results.push_back(cur_row);
 
                     return false;
                 };
 
                 table->scan(&min_order_line_key, local_scan_processor);
-                CHECK(order_line_scan_results.size() >=
-                          MIN_ORDER_LINE_PER_ORDER &&
-                      order_line_scan_results.size() <=
-                          MAX_ORDER_LINE_PER_ORDER);
+                CHECK(order_line_scan_results.size() >= MIN_ORDER_LINE_PER_ORDER &&
+                      order_line_scan_results.size() <= MAX_ORDER_LINE_PER_ORDER);
             }
         }
     }
@@ -2214,8 +1938,7 @@ class Database {
             int x = random.uniform_dist(1, 10);
 
             if (x == 1) {
-                int pos = random.uniform_dist(0, i_data.length() -
-                                                     i_original.length());
+                int pos = random.uniform_dist(0, i_data.length() - i_original.length());
                 memcpy(&i_data[0] + pos, &i_original[0], i_original.length());
             }
 
@@ -2275,8 +1998,7 @@ class Database {
             int x = random.uniform_dist(1, 10);
 
             if (x == 1) {
-                int pos = random.uniform_dist(0, s_data.length() -
-                                                     s_original.length());
+                int pos = random.uniform_dist(0, s_data.length() - s_original.length());
                 memcpy(&s_data[0] + pos, &s_original[0], s_original.length());
             }
 

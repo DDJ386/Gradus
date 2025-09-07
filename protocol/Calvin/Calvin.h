@@ -23,26 +23,20 @@ template <class Database> class Calvin {
     using MessageFactoryType = CalvinMessageFactory;
     using MessageHandlerType = CalvinMessageHandler;
 
-    Calvin(DatabaseType &db, CalvinPartitioner &partitioner)
-        : db(db), partitioner(partitioner) {}
+    Calvin(DatabaseType &db, CalvinPartitioner &partitioner) : db(db), partitioner(partitioner) {}
 
-    void abort(std::vector<std::unique_ptr<Message>> &messages,
-               TransactionType &txn, std::size_t lock_manager_id,
+    void abort(std::vector<std::unique_ptr<Message>> &messages, TransactionType &txn, std::size_t lock_manager_id,
                std::size_t n_lock_manager, std::size_t replica_group_size) {}
 
-    bool commit(std::vector<std::unique_ptr<Message>> &messages,
-                TransactionType &txn, std::size_t lock_manager_id,
+    bool commit(std::vector<std::unique_ptr<Message>> &messages, TransactionType &txn, std::size_t lock_manager_id,
                 std::size_t n_lock_manager, std::size_t replica_group_size) {
-        ScopedTimer t(
-            [&, this](uint64_t us) { txn.record_commit_write_back_time(us); });
+        ScopedTimer t([&, this](uint64_t us) { txn.record_commit_write_back_time(us); });
         // write to db
-        write(messages, txn, lock_manager_id, n_lock_manager,
-              replica_group_size);
+        write(messages, txn, lock_manager_id, n_lock_manager, replica_group_size);
         return true;
     }
 
-    void write(std::vector<std::unique_ptr<Message>> &messages,
-               TransactionType &txn, std::size_t lock_manager_id,
+    void write(std::vector<std::unique_ptr<Message>> &messages, TransactionType &txn, std::size_t lock_manager_id,
                std::size_t n_lock_manager, std::size_t replica_group_size) {
         auto &writeSet = txn.writeSet;
         for (auto i = 0u; i < writeSet.size(); i++) {
@@ -56,13 +50,10 @@ template <class Database> class Calvin {
                 auto value = writeKey.get_value();
                 table->update(key, value);
             } else {
-                auto coordinator_id =
-                    partitioner.master_coordinator(partitionId);
-                messages[coordinator_id]->set_transaction_id(
-                    txn.transaction_id);
-                auto sz = MessageFactoryType::new_write_message(
-                    *messages[coordinator_id], *table, writeKey.get_key(),
-                    writeKey.get_value());
+                auto coordinator_id = partitioner.master_coordinator(partitionId);
+                messages[coordinator_id]->set_transaction_id(txn.transaction_id);
+                auto sz = MessageFactoryType::new_write_message(*messages[coordinator_id], *table, writeKey.get_key(),
+                                                                writeKey.get_value());
                 txn.network_size.fetch_add(sz);
                 txn.remote_write++;
             }

@@ -35,8 +35,7 @@ template <class Database> class Star {
     Star(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    uint64_t search(std::size_t table_id, std::size_t partition_id,
-                    const void *key, void *value) const {
+    uint64_t search(std::size_t table_id, std::size_t partition_id, const void *key, void *value) const {
         ITable *table = db.find_table(table_id, partition_id);
         auto value_bytes = table->value_size();
         auto row = table->search(key);
@@ -58,8 +57,7 @@ template <class Database> class Star {
         }
     }
 
-    bool commit(TransactionType &txn,
-                std::vector<std::unique_ptr<Message>> &syncMessages,
+    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &syncMessages,
                 std::vector<std::unique_ptr<Message>> &asyncMessages) {
         // lock write set
         if (lock_write_set(txn)) {
@@ -195,10 +193,9 @@ template <class Database> class Star {
         return next_tid;
     }
 
-    void
-    write_and_replicate(TransactionType &txn, uint64_t commit_tid,
-                        std::vector<std::unique_ptr<Message>> &syncMessages,
-                        std::vector<std::unique_ptr<Message>> &asyncMessages) {
+    void write_and_replicate(TransactionType &txn, uint64_t commit_tid,
+                             std::vector<std::unique_ptr<Message>> &syncMessages,
+                             std::vector<std::unique_ptr<Message>> &asyncMessages) {
         auto &readSet = txn.readSet;
         auto &writeSet = txn.writeSet;
 
@@ -238,8 +235,7 @@ template <class Database> class Star {
                 }
 
                 txn.network_size +=
-                    MessageFactoryType::new_operation_replication_message(
-                        *asyncMessages[k], txn.operation);
+                    MessageFactoryType::new_operation_replication_message(*asyncMessages[k], txn.operation);
             }
         } else {
             // value replication
@@ -255,8 +251,7 @@ template <class Database> class Star {
                 // value replicate
                 for (auto k = 0u; k < partitioner.total_coordinators(); k++) {
                     // k does not have this partition
-                    if (!partitioner.is_partition_replicated_on(partitionId,
-                                                                k)) {
+                    if (!partitioner.is_partition_replicated_on(partitionId, k)) {
                         continue;
                     }
 
@@ -266,15 +261,11 @@ template <class Database> class Star {
                     }
                     if (context.star_sync_in_single_master_phase) {
                         txn.pendingResponses++;
-                        txn.network_size += MessageFactoryType::
-                            new_sync_value_replication_message(
-                                *syncMessages[k], *table, key, value,
-                                commit_tid);
+                        txn.network_size += MessageFactoryType::new_sync_value_replication_message(
+                            *syncMessages[k], *table, key, value, commit_tid);
                     } else {
-                        txn.network_size += MessageFactoryType::
-                            new_async_value_replication_message(
-                                *asyncMessages[k], *table, key, value,
-                                commit_tid);
+                        txn.network_size += MessageFactoryType::new_async_value_replication_message(
+                            *asyncMessages[k], *table, key, value, commit_tid);
                     }
                 }
             }

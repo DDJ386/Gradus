@@ -31,8 +31,7 @@ class Delay {
 
 class SameDelay : public Delay {
   public:
-    SameDelay(std::size_t coordinator_id, std::size_t coordinator_num,
-              int64_t delay_time)
+    SameDelay(std::size_t coordinator_id, std::size_t coordinator_num, int64_t delay_time)
         : Delay(coordinator_id, coordinator_num), delay_time(delay_time) {
         DCHECK(delay_time >= 0);
     }

@@ -23,8 +23,7 @@ class SCCWriteThrough : public SCCManager {
         set_bit(*meta, cur_host_id);
     }
 
-    void do_read(void *scc_meta, std::size_t cur_host_id, void *dst,
-                 const void *src, uint64_t size) {
+    void do_read(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) {
         MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
 
         if (is_bit_set(*meta, cur_host_id) == false) {
@@ -42,8 +41,7 @@ class SCCWriteThrough : public SCCManager {
         std::memcpy(dst, src, size);
     }
 
-    void do_write(void *scc_meta, std::size_t cur_host_id, void *dst,
-                  const void *src, uint64_t size) {
+    void do_write(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) {
         MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
 
         // should always hold for 2PL and Sundial

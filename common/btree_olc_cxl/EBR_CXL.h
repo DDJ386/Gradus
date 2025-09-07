@@ -15,10 +15,8 @@ namespace btreeolc_cxl {
 constexpr unsigned kNumberEpochs = 3;
 
 template <unsigned Epochs> struct Orphan {
-    Orphan(unsigned target_epoch,
-           std::array<std::list<void *>, Epochs> &retire_lists)
-        : target_epoch_(target_epoch), retire_lists_(retire_lists),
-          next_(nullptr) {}
+    Orphan(unsigned target_epoch, std::array<std::list<void *>, Epochs> &retire_lists)
+        : target_epoch_(target_epoch), retire_lists_(retire_lists), next_(nullptr) {}
 
     ~Orphan() {}
 
@@ -36,21 +34,17 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
   public:
     struct ThreadControlBlock {
         ThreadControlBlock()
-            : is_in_critical_region_(false), local_epoch_(kNumberEpochs),
-              next_entry_(nullptr), in_use_(true) {}
+            : is_in_critical_region_(false), local_epoch_(kNumberEpochs), next_entry_(nullptr), in_use_(true) {}
 
         bool tryAdopt() {
             if (!in_use_.load(std::memory_order_relaxed)) {
                 bool expected = false;
-                return in_use_.compare_exchange_strong(
-                    expected, true, std::memory_order_acquire);
+                return in_use_.compare_exchange_strong(expected, true, std::memory_order_acquire);
             }
             return false;
         }
 
-        bool isActive() const {
-            return in_use_.load(std::memory_order_relaxed);
-        }
+        bool isActive() const { return in_use_.load(std::memory_order_relaxed); }
 
         void abandon() { in_use_.store(false, std::memory_order_release); }
 
@@ -68,21 +62,16 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
 
             // we can avoid creating an orphan in case we have no retired nodes
             // left.
-            if (std::any_of(
-                    retire_lists_.begin(), retire_lists_.end(),
-                    [](std::list<void *> p) { return p.size() != 0; })) {
+            if (std::any_of(retire_lists_.begin(), retire_lists_.end(),
+                            [](std::list<void *> p) { return p.size() != 0; })) {
                 // global_epoch_ - 1 (mod kNumberEpochs) guarantees a full
                 // cycle, making sure no other thread may still have a reference
                 // to an object in one of the retire lists.
-                auto target_epoch =
-                    (global_epoch_.load(std::memory_order_relaxed) +
-                     kNumberEpochs - 1) %
-                    kNumberEpochs;
+                auto target_epoch = (global_epoch_.load(std::memory_order_relaxed) + kNumberEpochs - 1) % kNumberEpochs;
                 assert(target_epoch < kNumberEpochs);
                 // unreclaimed nodes are placed into global_thread_block_list_,
                 // when an unexpected event happend
-                global_thread_block_list_.abandon_retired_nodes(
-                    new Orphan<kNumberEpochs>(target_epoch, retire_lists_));
+                global_thread_block_list_.abandon_retired_nodes(new Orphan<kNumberEpochs>(target_epoch, retire_lists_));
             }
             // assert(control_block_->is_in_critical_region_.load(std::memory_order_relaxed)
             // == false);
@@ -121,8 +110,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
             //     control_block_->local_epoch_.load(std::memory_order_relaxed));
 
             // but we still need to collect memory usage statistics
-            star::cxl_memory.cxlalloc_free_wrapper(p, 4096,
-                                                   star::CXLMemory::INDEX_FREE);
+            star::cxl_memory.cxlalloc_free_wrapper(p, 4096, star::CXLMemory::INDEX_FREE);
         }
 
       private:
@@ -138,14 +126,12 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
         void doEnterCritical() {
             ensureHasControlBlock();
 
-            control_block_->is_in_critical_region_.store(
-                true, std::memory_order_relaxed);
+            control_block_->is_in_critical_region_.store(true, std::memory_order_relaxed);
             // std::atomic_thread_fence(std::memory_order_seq_cst);
 
             auto epoch = global_epoch_.load(std::memory_order_acquire);
 
-            if (control_block_->local_epoch_.load(std::memory_order_relaxed) !=
-                epoch) {
+            if (control_block_->local_epoch_.load(std::memory_order_relaxed) != epoch) {
                 entries_since_update_ = 0;
             } else if (entries_since_update_++ == UpdateThreshold) {
                 entries_since_update_ = 0;
@@ -159,18 +145,14 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
             }
 
             // updated the global_epoch_ or observing a new epoch from
-            control_block_->local_epoch_.store(epoch,
-                                               std::memory_order_relaxed);
+            control_block_->local_epoch_.store(epoch, std::memory_order_relaxed);
             for (auto p : retire_lists_[epoch]) {
                 Deallocator{}(p); // free the memory pointed to by `p`
             }
             retire_lists_[epoch].clear();
         }
 
-        void doLeaveCritical() {
-            control_block_->is_in_critical_region_.store(
-                false, std::memory_order_release);
-        }
+        void doLeaveCritical() { control_block_->is_in_critical_region_.store(false, std::memory_order_release); }
 
         /**
          * put garbage node into retire_lists_
@@ -182,29 +164,24 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
         }
 
         bool tryUpdateEpoch(unsigned curr_epoch, unsigned new_epoch) {
-            const auto old_epoch =
-                (curr_epoch + kNumberEpochs - 1) % kNumberEpochs;
+            const auto old_epoch = (curr_epoch + kNumberEpochs - 1) % kNumberEpochs;
             auto prevents_update = [old_epoch](const ThreadControlBlock &data) {
-                return data.is_in_critical_region_.load(
-                           std::memory_order_relaxed) &&
-                       data.local_epoch_.load(std::memory_order_relaxed) ==
-                           old_epoch;
+                return data.is_in_critical_region_.load(std::memory_order_relaxed) &&
+                       data.local_epoch_.load(std::memory_order_relaxed) == old_epoch;
             };
 
             // If any thread hasn't advanced to the current epoch, abort the
             // attempt.
             auto can_update =
-                !std::any_of(global_thread_block_list_.begin(),
-                             global_thread_block_list_.end(), prevents_update);
+                !std::any_of(global_thread_block_list_.begin(), global_thread_block_list_.end(), prevents_update);
             if (!can_update)
                 return false;
 
             if (global_epoch_.load(std::memory_order_relaxed) == curr_epoch) {
                 std::atomic_thread_fence(std::memory_order_acquire);
 
-                bool success = global_epoch_.compare_exchange_strong(
-                    curr_epoch, new_epoch, std::memory_order_release,
-                    std::memory_order_relaxed);
+                bool success = global_epoch_.compare_exchange_strong(curr_epoch, new_epoch, std::memory_order_release,
+                                                                     std::memory_order_relaxed);
 
                 if (success)
                     adoptOrphans();
@@ -214,11 +191,9 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
         }
 
         void adoptOrphans() {
-            Orphan<kNumberEpochs> *cur =
-                global_thread_block_list_.adopt_abandoned_retired_nodes();
+            Orphan<kNumberEpochs> *cur = global_thread_block_list_.adopt_abandoned_retired_nodes();
 
-            for (Orphan<kNumberEpochs> *next = nullptr; cur != nullptr;
-                 cur = next) {
+            for (Orphan<kNumberEpochs> *next = nullptr; cur != nullptr; cur = next) {
                 next = cur->next_;
                 cur->next_ = nullptr;
                 for (unsigned int i = 0; i < kNumberEpochs; i++) {
@@ -265,9 +240,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
         struct entry {
             entry() : in_use_(true), next_entry_(nullptr) {}
 
-            bool is_active() const {
-                return in_use_.load(std::memory_order_relaxed);
-            }
+            bool is_active() const { return in_use_.load(std::memory_order_relaxed); }
 
             void abandon() { in_use_.store(false, std::memory_order_release); }
 
@@ -277,8 +250,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
             bool try_adopt() {
                 if (!in_use_.load(std::memory_order_relaxed)) {
                     bool expected = false;
-                    return in_use_.compare_exchange_strong(
-                        expected, true, std::memory_order_acquire);
+                    return in_use_.compare_exchange_strong(expected, true, std::memory_order_acquire);
                 }
                 return false;
             }
@@ -316,13 +288,9 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
                 return tmp;
             }
 
-            bool operator==(const iterator &rhs) const {
-                return ptr == rhs.ptr;
-            }
+            bool operator==(const iterator &rhs) const { return ptr == rhs.ptr; }
 
-            bool operator!=(const iterator &rhs) const {
-                return ptr != rhs.ptr;
-            }
+            bool operator!=(const iterator &rhs) const { return ptr != rhs.ptr; }
 
             T &operator*() const {
                 assert(ptr != nullptr);
@@ -341,9 +309,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
 
         void release_entry(T *entry) { entry->abandon(); }
 
-        iterator begin() {
-            return iterator{head_.load(std::memory_order_acquire)};
-        }
+        iterator begin() { return iterator{head_.load(std::memory_order_acquire)}; }
 
         iterator end() { return iterator{}; }
 
@@ -358,16 +324,14 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
             auto h = abandoned_retired_nodes_.load(std::memory_order_relaxed);
             do {
                 last->next_ = h;
-            } while (!abandoned_retired_nodes_.compare_exchange_weak(
-                h, obj, std::memory_order_release, std::memory_order_relaxed));
+            } while (!abandoned_retired_nodes_.compare_exchange_weak(h, obj, std::memory_order_release,
+                                                                     std::memory_order_relaxed));
         }
 
         Orphan<kNumberEpochs> *adopt_abandoned_retired_nodes() {
-            if (abandoned_retired_nodes_.load(std::memory_order_relaxed) ==
-                nullptr)
+            if (abandoned_retired_nodes_.load(std::memory_order_relaxed) == nullptr)
                 return nullptr;
-            return abandoned_retired_nodes_.exchange(nullptr,
-                                                     std::memory_order_acquire);
+            return abandoned_retired_nodes_.exchange(nullptr, std::memory_order_acquire);
         }
 
       private:
@@ -375,8 +339,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
             auto h = head_.load(std::memory_order_relaxed);
             do {
                 node->next_entry_ = h;
-            } while (!head_.compare_exchange_weak(
-                h, node, std::memory_order_release, std::memory_order_relaxed));
+            } while (!head_.compare_exchange_weak(h, node, std::memory_order_release, std::memory_order_relaxed));
         }
 
         T *adopt_or_create_entry() {
@@ -396,8 +359,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
         std::atomic<T *> head_;
 
         // collected garbage when a thread exit
-        alignas(
-            64) std::atomic<Orphan<kNumberEpochs> *> abandoned_retired_nodes_;
+        alignas(64) std::atomic<Orphan<kNumberEpochs> *> abandoned_retired_nodes_;
     };
 
     /**
@@ -417,8 +379,8 @@ template <std::size_t UpdateThreshold, class Deallocator>
 std::atomic<unsigned> EBR<UpdateThreshold, Deallocator>::global_epoch_;
 
 template <std::size_t UpdateThreshold, class Deallocator>
-typename EBR<UpdateThreshold, Deallocator>::template ThreadBlockList<
-    typename EBR<UpdateThreshold, Deallocator>::ThreadControlBlock>
+typename EBR<UpdateThreshold,
+             Deallocator>::template ThreadBlockList<typename EBR<UpdateThreshold, Deallocator>::ThreadControlBlock>
     EBR<UpdateThreshold, Deallocator>::global_thread_block_list_;
 
 } // namespace btreeolc_cxl

@@ -24,13 +24,10 @@ class SundialPashaRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() {
-        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
-    }
+    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
 
     uint64_t get_local_index_read_bit() const {
-        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) &
-               LOCAL_INDEX_READ_BIT_MASK;
+        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
     }
 
     // read request bit
@@ -40,13 +37,9 @@ class SundialPashaRWKey {
         bitvec |= READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET;
     }
 
-    void clear_read_request_bit() {
-        bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET);
-    }
+    void clear_read_request_bit() { bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET); }
 
-    uint64_t get_read_request_bit() const {
-        return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK;
-    }
+    uint64_t get_read_request_bit() const { return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK; }
 
     // write request bit
 
@@ -55,13 +48,9 @@ class SundialPashaRWKey {
         bitvec |= WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET;
     }
 
-    void clear_write_request_bit() {
-        bitvec &= ~(WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET);
-    }
+    void clear_write_request_bit() { bitvec &= ~(WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET); }
 
-    uint64_t get_write_request_bit() const {
-        return (bitvec >> WRITE_REQUEST_BIT_OFFSET) & WRITE_REQUEST_BIT_MASK;
-    }
+    uint64_t get_write_request_bit() const { return (bitvec >> WRITE_REQUEST_BIT_OFFSET) & WRITE_REQUEST_BIT_MASK; }
 
     // write lock bit
     void set_write_lock_bit() {
@@ -69,13 +58,9 @@ class SundialPashaRWKey {
         bitvec |= WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET;
     }
 
-    void clear_write_lock_bit() {
-        bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
-    }
+    void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    bool get_write_lock_bit() const {
-        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
-    }
+    bool get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
 
     // table id
 
@@ -87,9 +72,7 @@ class SundialPashaRWKey {
 
     void clear_table_id() { bitvec &= ~(TABLE_ID_MASK << TABLE_ID_OFFSET); }
 
-    uint64_t get_table_id() const {
-        return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK;
-    }
+    uint64_t get_table_id() const { return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK; }
     // partition id
 
     void set_partition_id(uint64_t partition_id) {
@@ -98,13 +81,9 @@ class SundialPashaRWKey {
         bitvec |= partition_id << PARTITION_ID_OFFSET;
     }
 
-    void clear_partition_id() {
-        bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET);
-    }
+    void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const {
-        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
-    }
+    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
 
     // tid
     uint64_t get_tid() const { return tid; }
@@ -147,8 +126,7 @@ class SundialPashaRWKey {
 
     int get_request_type() const { return this->type; }
 
-    void set_scan_args(const void *min_key, const void *max_key, uint64_t limit,
-                       void *results, int type) {
+    void set_scan_args(const void *min_key, const void *max_key, uint64_t limit, void *results, int type) {
         this->min_key = min_key;
         this->max_key = max_key;
         this->limit = limit;

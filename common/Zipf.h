@@ -18,8 +18,7 @@ class Zipf {
         theta_ = theta;
         alpha_ = 1.0 / (1.0 - theta_);
         zetan_ = zeta(n_);
-        eta_ =
-            (1.0 - std::pow(2.0 / n_, 1.0 - theta_)) / (1.0 - zeta(2) / zetan_);
+        eta_ = (1.0 - std::pow(2.0 / n_, 1.0 - theta_)) / (1.0 - zeta(2) / zetan_);
     }
 
     int value(double u) {

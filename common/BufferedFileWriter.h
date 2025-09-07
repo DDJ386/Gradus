@@ -13,11 +13,9 @@
 
 class BufferedFileWriter {
   public:
-    BufferedFileWriter(const char *filename,
-                       std::size_t emulated_persist_latency = 0)
+    BufferedFileWriter(const char *filename, std::size_t emulated_persist_latency = 0)
         : emulated_persist_latency(emulated_persist_latency) {
-        fd = open(filename, O_WRONLY | O_CREAT | O_TRUNC,
-                  S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+        fd = open(filename, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
         CHECK(fd >= 0);
         bytes_total = 0;
     }
@@ -62,8 +60,7 @@ class BufferedFileWriter {
         DCHECK(fd >= 0);
         int err = 0;
         if (emulated_persist_latency != 0) {
-            std::this_thread::sleep_for(
-                std::chrono::microseconds(emulated_persist_latency));
+            std::this_thread::sleep_for(std::chrono::microseconds(emulated_persist_latency));
         } else {
             err = fdatasync(fd);
         }

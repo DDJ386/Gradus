@@ -29,17 +29,14 @@ template <class T> class Deserializer {
 
 template <> class Serializer<std::string> {
   public:
-    std::string operator()(const std::string &v) {
-        return Serializer<std::string::size_type>()(v.size()) + v;
-    }
+    std::string operator()(const std::string &v) { return Serializer<std::string::size_type>()(v.size()) + v; }
 };
 
 template <> class Deserializer<std::string> {
   public:
     std::size_t operator()(StringPiece str, std::string &result) const {
         std::string::size_type string_length;
-        std::size_t size =
-            Deserializer<std::string::size_type>()(str, string_length);
+        std::size_t size = Deserializer<std::string::size_type>()(str, string_length);
         size += string_length;
         str.remove_prefix(sizeof(string_length));
         result = std::string(str.begin(), str.begin() + string_length);

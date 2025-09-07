@@ -18,11 +18,9 @@ namespace star {
 
 class Manager : public Worker {
   public:
-    Manager(std::size_t coordinator_id, std::size_t id, const Context &context,
-            std::atomic<bool> &stopFlag)
+    Manager(std::size_t coordinator_id, std::size_t id, const Context &context, std::atomic<bool> &stopFlag)
         : Worker(coordinator_id, id), context(context), stopFlag(stopFlag),
-          delay(std::make_unique<SameDelay>(
-              coordinator_id, context.coordinator_num, context.delay_time)) {
+          delay(std::make_unique<SameDelay>(coordinator_id, context.coordinator_num, context.delay_time)) {
         for (auto i = 0u; i < context.coordinator_num; i++) {
             messages.emplace_back(std::make_unique<Message>());
             init_message(messages[i].get(), i);
@@ -96,9 +94,7 @@ class Manager : public Worker {
         }
     }
 
-    void set_worker_status(ExecutorStatus status) {
-        worker_status.store(static_cast<uint32_t>(status));
-    }
+    void set_worker_status(ExecutorStatus status) { worker_status.store(static_cast<uint32_t>(status)); }
 
     void signal_worker(ExecutorStatus status) {
         // only the coordinator node calls this function
@@ -110,8 +106,7 @@ class Manager : public Worker {
             if (i == coordinator_id) {
                 continue;
             }
-            ControlMessageFactory::new_signal_message(
-                *messages[i], static_cast<uint32_t>(status));
+            ControlMessageFactory::new_signal_message(*messages[i], static_cast<uint32_t>(status));
         }
         flush_messages();
     }
@@ -129,8 +124,7 @@ class Manager : public Worker {
         CHECK(message->get_message_count() == 1);
 
         MessagePiece messagePiece = *(message->begin());
-        auto type =
-            static_cast<ControlMessage>(messagePiece.get_message_type());
+        auto type = static_cast<ControlMessage>(messagePiece.get_message_type());
         CHECK(type == ControlMessage::SIGNAL);
 
         uint32_t status;
@@ -154,8 +148,7 @@ class Manager : public Worker {
             CHECK(message->get_message_count() == 1);
 
             MessagePiece messagePiece = *(message->begin());
-            auto type =
-                static_cast<ControlMessage>(messagePiece.get_message_type());
+            auto type = static_cast<ControlMessage>(messagePiece.get_message_type());
             CHECK(type == ControlMessage::STOP);
         }
     }
@@ -178,8 +171,7 @@ class Manager : public Worker {
             CHECK(message->get_message_count() == 1);
 
             MessagePiece messagePiece = *(message->begin());
-            auto type =
-                static_cast<ControlMessage>(messagePiece.get_message_type());
+            auto type = static_cast<ControlMessage>(messagePiece.get_message_type());
             CHECK(type == ControlMessage::ACK);
         }
     }
@@ -214,23 +206,17 @@ class Manager : public Worker {
 
     void start() override {
         if (coordinator_id == 0) {
-            LOG(INFO) << "Manager(worker id = " << id
-                      << ") on the coordinator node started.";
+            LOG(INFO) << "Manager(worker id = " << id << ") on the coordinator node started.";
             coordinator_start();
-            LOG(INFO) << "Manager(worker id = " << id
-                      << ") on the coordinator node exits.";
+            LOG(INFO) << "Manager(worker id = " << id << ") on the coordinator node exits.";
         } else {
-            LOG(INFO) << "Manager(worker id = " << id
-                      << ") on the non-coordinator node started.";
+            LOG(INFO) << "Manager(worker id = " << id << ") on the non-coordinator node started.";
             non_coordinator_start();
-            LOG(INFO) << "Manager(worker id = " << id
-                      << ") on the non-coordinator node exits.";
+            LOG(INFO) << "Manager(worker id = " << id << ") on the non-coordinator node exits.";
         }
     }
 
-    void push_replica_message(Message *message) override {
-        push_message(message);
-    }
+    void push_replica_message(Message *message) override { push_message(message); }
 
     void push_message(Message *message) override {
         // message will only be of type signal, C_PHASE_ACK or S_PHASE_ACK
@@ -239,8 +225,7 @@ class Manager : public Worker {
 
         MessagePiece messagePiece = *(message->begin());
 
-        auto message_type =
-            static_cast<ControlMessage>(messagePiece.get_message_type());
+        auto message_type = static_cast<ControlMessage>(messagePiece.get_message_type());
 
         switch (message_type) {
         case ControlMessage::SIGNAL:
@@ -253,8 +238,7 @@ class Manager : public Worker {
             stop_in_queue.push(message);
             break;
         default:
-            CHECK(false) << "Message type: "
-                         << static_cast<uint32_t>(message_type);
+            CHECK(false) << "Message type: " << static_cast<uint32_t>(message_type);
             break;
         }
     }
@@ -267,9 +251,8 @@ class Manager : public Worker {
 
         if (delay->delay_enabled()) {
             auto now = std::chrono::steady_clock::now();
-            if (std::chrono::duration_cast<std::chrono::microseconds>(
-                    now - message->time)
-                    .count() < delay->message_delay()) {
+            if (std::chrono::duration_cast<std::chrono::microseconds>(now - message->time).count() <
+                delay->message_delay()) {
                 return nullptr;
             }
         }
@@ -314,8 +297,7 @@ class Manager : public Worker {
   protected:
     const Context &context;
     std::atomic<bool> &stopFlag;
-    LockfreeQueue<Message *> ack_in_queue, signal_in_queue, stop_in_queue,
-        out_queue;
+    LockfreeQueue<Message *> ack_in_queue, signal_in_queue, stop_in_queue, out_queue;
     std::vector<std::unique_ptr<Message>> messages;
 
   public:

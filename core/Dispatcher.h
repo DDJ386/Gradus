@@ -21,20 +21,13 @@
 namespace star {
 class IncomingDispatcher {
   public:
-    IncomingDispatcher(std::size_t cid, std::size_t group_id,
-                       std::size_t io_thread_num, std::vector<Socket> &sockets,
-                       MPSCRingBuffer *cxl_ringbuffers,
-                       const std::vector<std::shared_ptr<Worker>> &workers,
-                       LockfreeQueue<Message *> &coordinator_queue,
-                       LockfreeQueue<Message *> &out_to_in_queue,
+    IncomingDispatcher(std::size_t cid, std::size_t group_id, std::size_t io_thread_num, std::vector<Socket> &sockets,
+                       MPSCRingBuffer *cxl_ringbuffers, const std::vector<std::shared_ptr<Worker>> &workers,
+                       LockfreeQueue<Message *> &coordinator_queue, LockfreeQueue<Message *> &out_to_in_queue,
                        std::atomic<bool> &stopFlag, Context context)
-        : coord_id(cid), group_id(group_id), io_thread_num(io_thread_num),
-          network_size(0), workers(workers),
-          coordinator_queue(coordinator_queue),
-          out_to_in_queue(out_to_in_queue), stopFlag(stopFlag),
-          context(context) {
-        LOG(INFO) << "IncomingDispatcher " << group_id << " coord_id "
-                  << coord_id;
+        : coord_id(cid), group_id(group_id), io_thread_num(io_thread_num), network_size(0), workers(workers),
+          coordinator_queue(coordinator_queue), out_to_in_queue(out_to_in_queue), stopFlag(stopFlag), context(context) {
+        LOG(INFO) << "IncomingDispatcher " << group_id << " coord_id " << coord_id;
 
         if (context.use_cxl_transport == false)
             for (auto i = 0u; i < sockets.size(); i++)
@@ -52,18 +45,15 @@ class IncomingDispatcher {
         //   return;
         // }
 
-        LOG(INFO) << "Incoming Dispatcher started, numCoordinators = "
-                  << numCoordinators << ", numWorkers = " << numWorkers
-                  << ", group id = " << group_id
-                  << ", coordinator = " << coord_id;
+        LOG(INFO) << "Incoming Dispatcher started, numCoordinators = " << numCoordinators
+                  << ", numWorkers = " << numWorkers << ", group id = " << group_id << ", coordinator = " << coord_id;
 
         auto process_internal_message_tranfer = [&, this]() {
             while (out_to_in_queue.empty() == false) {
                 auto message_get_start = std::chrono::steady_clock::now();
                 std::unique_ptr<Message> message(out_to_in_queue.front());
                 message->set_message_recv_time(
-                    std::chrono::time_point_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now())
+                    std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
                         .time_since_epoch()
                         .count());
                 bool ok = out_to_in_queue.pop();
@@ -71,33 +61,27 @@ class IncomingDispatcher {
                 auto workerId = message->get_worker_id();
                 auto dest_node_id = message->get_dest_node_id();
                 DCHECK(dest_node_id == coord_id);
-                if (context.enable_hstore_master &&
-                    workerId > context.worker_num) {
+                if (context.enable_hstore_master && workerId > context.worker_num) {
                     // LOG(INFO) << "message coming at worker id " << workerId;
                     DCHECK(coord_id == 0);
-                    DCHECK(workerId == context.worker_num + 1 ||
-                           workerId == context.worker_num + 2);
+                    DCHECK(workerId == context.worker_num + 1 || workerId == context.worker_num + 2);
                     // release the unique ptr
                     if (workerId == context.worker_num + 1) {
-                        workers[context.worker_num + 1]->push_master_message(
-                            message.release());
+                        workers[context.worker_num + 1]->push_master_message(message.release());
                     } else {
-                        workers[context.worker_num + 1]
-                            ->push_master_special_message(message.release());
+                        workers[context.worker_num + 1]->push_master_special_message(message.release());
                     }
                 } else {
                     DCHECK(workerId % io_thread_num == group_id);
                     if (message->get_is_replica()) {
-                        workers[workerId]->push_replica_message(
-                            message.release());
+                        workers[workerId]->push_replica_message(message.release());
                     } else {
                         workers[workerId]->push_message(message.release());
                     }
                 }
-                auto ltc =
-                    std::chrono::duration_cast<std::chrono::nanoseconds>(
-                        std::chrono::steady_clock::now() - message_get_start)
-                        .count();
+                auto ltc = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -
+                                                                                message_get_start)
+                               .count();
                 internal_message_recv_latency.add(ltc);
             };
         };
@@ -118,8 +102,7 @@ class IncomingDispatcher {
                     continue;
                 }
                 message->set_message_recv_time(
-                    std::chrono::time_point_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now())
+                    std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
                         .time_since_epoch()
                         .count());
                 // LOG(INFO) << " message";
@@ -134,37 +117,30 @@ class IncomingDispatcher {
                 }
 
                 auto workerId = message->get_worker_id();
-                if (context.enable_hstore_master &&
-                    workerId > context.worker_num) {
+                if (context.enable_hstore_master && workerId > context.worker_num) {
                     // LOG(INFO) << "message coming at worker id " << workerId;
                     DCHECK(coord_id == 0);
-                    DCHECK(workerId == context.worker_num + 1 ||
-                           workerId == context.worker_num + 2);
+                    DCHECK(workerId == context.worker_num + 1 || workerId == context.worker_num + 2);
                     // release the unique ptr
-                    if (context.enable_hstore_master &&
-                        workerId == context.worker_num + 1) {
-                        workers[context.worker_num + 1]->push_master_message(
-                            message.release());
+                    if (context.enable_hstore_master && workerId == context.worker_num + 1) {
+                        workers[context.worker_num + 1]->push_master_message(message.release());
                     } else {
-                        workers[context.worker_num + 1]
-                            ->push_master_special_message(message.release());
+                        workers[context.worker_num + 1]->push_master_special_message(message.release());
                     }
                 } else {
                     // LOG(INFO) << " message for workerId " << workerId;
                     CHECK(workerId % io_thread_num == group_id);
                     // release the unique ptr
                     if (message->get_is_replica()) {
-                        workers[workerId]->push_replica_message(
-                            message.release());
+                        workers[workerId]->push_replica_message(message.release());
                     } else {
                         workers[workerId]->push_message(message.release());
                     }
                 }
 
-                auto ltc =
-                    std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now() - message_get_start)
-                        .count();
+                auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
+                                                                                 message_get_start)
+                               .count();
                 socket_message_recv_latency.add(ltc);
                 DCHECK(message == nullptr);
             }
@@ -175,30 +151,20 @@ class IncomingDispatcher {
             socket_read_syscalls += buffered_readers[i].get_read_call_cnt();
         }
         LOG(INFO) << "Incoming Dispatcher exits, network size: " << network_size
-                  << ". socket_message_recv_latency(50th) "
-                  << socket_message_recv_latency.nth(50)
-                  << " socket_message_recv_latency(75th) "
-                  << socket_message_recv_latency.nth(75)
-                  << " socket_message_recv_latency(95th) "
-                  << socket_message_recv_latency.nth(95)
-                  << " socket_message_recv_latency(99th) "
-                  << socket_message_recv_latency.nth(99)
-                  << " internal_message_recv_latency(50th) "
-                  << internal_message_recv_latency.nth(50) / 1000.0
-                  << " socket_message_recv_cnt "
-                  << socket_message_recv_latency.size()
-                  << " socket_read_syscall " << socket_read_syscalls
-                  << " internal_message_recv_cnt "
-                  << internal_message_recv_latency.size();
+                  << ". socket_message_recv_latency(50th) " << socket_message_recv_latency.nth(50)
+                  << " socket_message_recv_latency(75th) " << socket_message_recv_latency.nth(75)
+                  << " socket_message_recv_latency(95th) " << socket_message_recv_latency.nth(95)
+                  << " socket_message_recv_latency(99th) " << socket_message_recv_latency.nth(99)
+                  << " internal_message_recv_latency(50th) " << internal_message_recv_latency.nth(50) / 1000.0
+                  << " socket_message_recv_cnt " << socket_message_recv_latency.size() << " socket_read_syscall "
+                  << socket_read_syscalls << " internal_message_recv_cnt " << internal_message_recv_latency.size();
     }
 
     bool is_coordinator_message(Message *message) {
-        return (*(message->begin())).get_message_type() ==
-               static_cast<uint32_t>(ControlMessage::STATISTICS);
+        return (*(message->begin())).get_message_type() == static_cast<uint32_t>(ControlMessage::STATISTICS);
     }
 
-    std::unique_ptr<Message>
-    fetchMessageFromCoordinator(uint64_t remote_coordinator_id) {
+    std::unique_ptr<Message> fetchMessageFromCoordinator(uint64_t remote_coordinator_id) {
         std::unique_ptr<Message> message = NULL;
 
         if (context.use_cxl_transport == false)
@@ -226,19 +192,14 @@ class IncomingDispatcher {
 
 class OutgoingDispatcher {
   public:
-    OutgoingDispatcher(std::size_t coord_id, std::size_t group_id,
-                       std::size_t io_thread_num, std::vector<Socket> &sockets,
-                       const std::vector<std::shared_ptr<Worker>> &workers,
-                       LockfreeQueue<Message *> &coordinator_queue,
-                       LockfreeQueue<Message *> &out_to_in_queue,
+    OutgoingDispatcher(std::size_t coord_id, std::size_t group_id, std::size_t io_thread_num,
+                       std::vector<Socket> &sockets, const std::vector<std::shared_ptr<Worker>> &workers,
+                       LockfreeQueue<Message *> &coordinator_queue, LockfreeQueue<Message *> &out_to_in_queue,
                        std::atomic<bool> &stopFlag, Context context)
-        : coordinator_id(coord_id), group_id(group_id),
-          io_thread_num(io_thread_num), network_size(0), sockets(sockets),
-          workers(workers), coordinator_queue(coordinator_queue),
-          out_to_in_queue(out_to_in_queue), stopFlag(stopFlag),
+        : coordinator_id(coord_id), group_id(group_id), io_thread_num(io_thread_num), network_size(0), sockets(sockets),
+          workers(workers), coordinator_queue(coordinator_queue), out_to_in_queue(out_to_in_queue), stopFlag(stopFlag),
           context(context) {
-        LOG(INFO) << "OutgoingDispatcher " << group_id << " coord_id "
-                  << coordinator_id;
+        LOG(INFO) << "OutgoingDispatcher " << group_id << " coord_id " << coordinator_id;
     }
 
     void start() {
@@ -249,9 +210,8 @@ class OutgoingDispatcher {
         //   return;
         // }
 
-        LOG(INFO) << "Outgoing Dispatcher started, numCoordinators = "
-                  << numCoordinators << ", numWorkers = " << numWorkers
-                  << ", group id = " << group_id;
+        LOG(INFO) << "Outgoing Dispatcher started, numCoordinators = " << numCoordinators
+                  << ", numWorkers = " << numWorkers << ", group id = " << group_id;
         Percentile<uint64_t> msg_disp_ltc;
         bool is_hstore = context.protocol == "HStore";
         std::vector<std::vector<Message *>> messages_by_cooridnator;
@@ -265,8 +225,7 @@ class OutgoingDispatcher {
                 CHECK(ok);
                 sendMessage(message.get());
                 auto spent = Time::now() - start;
-                LOG(INFO) << "Handling coordinator message took "
-                          << spent / 1000;
+                LOG(INFO) << "Handling coordinator message took " << spent / 1000;
             }
 
             for (size_t i = 0; i < messages_by_cooridnator.size(); ++i) {
@@ -297,71 +256,50 @@ class OutgoingDispatcher {
             // std::this_thread::yield();
         }
 
-        LOG(INFO) << "Outgoing Dispatcher exits, network size: " << network_size
-                  << ". msg_send_latency(50th) " << message_send_latency.nth(50)
-                  << " msg_send_latency(75th) " << message_send_latency.nth(75)
-                  << " msg_send_latency(95th) " << message_send_latency.nth(95)
-                  << " msg_send_latency(99th) " << message_send_latency.nth(99)
-                  << " msg_send_latency(avg) " << message_send_latency.avg()
-                  << " msg_gen_to_sent_latency(50th) "
-                  << gen_to_sent_latency.nth(50)
-                  << " msg_gen_to_sent_latency(75th) "
-                  << gen_to_sent_latency.nth(75)
-                  << " msg_gen_to_sent_latency(95th) "
-                  << gen_to_sent_latency.nth(95)
-                  << " msg_gen_to_sent_latency(99th) "
-                  << gen_to_sent_latency.nth(99)
-                  << " msg_gen_to_queue_latency(50th) "
-                  << gen_to_queue_latency.nth(50)
-                  << " msg_gen_to_queue_latency(75th) "
-                  << gen_to_queue_latency.nth(75)
-                  << " msg_gen_to_queue_latency(95th) "
-                  << gen_to_queue_latency.nth(95)
-                  << " msg_gen_to_queue_latency(99th) "
-                  << gen_to_queue_latency.nth(99) << " msg_disp_ltc(50th) "
-                  << msg_disp_ltc.nth(50) << " msg_disp_ltc(75th) "
-                  << msg_disp_ltc.nth(75) << " msg_disp_ltc(95th) "
-                  << msg_disp_ltc.nth(95) << " msg_disp_ltc(99th) "
-                  << msg_disp_ltc.nth(99) << " msg_disp_ltc(100th) "
-                  << msg_disp_ltc.nth(100) << " send_ltc(50th) "
-                  << sent_latency.nth(50) << " send_ltc(75th) "
-                  << sent_latency.nth(75) << " send_ltc(95th) "
-                  << sent_latency.nth(95) << " send_ltc(99th) "
-                  << sent_latency.nth(99) << " send_ltc(100th) "
-                  << sent_latency.nth(100) << " send_ltc(avg) "
-                  << sent_latency.avg() << " sendto_cnt " << sendto_cnt
-                  << " network_size " << network_size << " network_msg_cnt "
-                  << network_msg_cnt << " network_msg_group_size avg "
-                  << network_msg_group_size.avg() << " 50th "
-                  << network_msg_group_size.nth(50) << " internal_network_size "
-                  << internal_network_size << " internal_network_msg_cnt "
+        LOG(INFO) << "Outgoing Dispatcher exits, network size: " << network_size << ". msg_send_latency(50th) "
+                  << message_send_latency.nth(50) << " msg_send_latency(75th) " << message_send_latency.nth(75)
+                  << " msg_send_latency(95th) " << message_send_latency.nth(95) << " msg_send_latency(99th) "
+                  << message_send_latency.nth(99) << " msg_send_latency(avg) " << message_send_latency.avg()
+                  << " msg_gen_to_sent_latency(50th) " << gen_to_sent_latency.nth(50)
+                  << " msg_gen_to_sent_latency(75th) " << gen_to_sent_latency.nth(75)
+                  << " msg_gen_to_sent_latency(95th) " << gen_to_sent_latency.nth(95)
+                  << " msg_gen_to_sent_latency(99th) " << gen_to_sent_latency.nth(99)
+                  << " msg_gen_to_queue_latency(50th) " << gen_to_queue_latency.nth(50)
+                  << " msg_gen_to_queue_latency(75th) " << gen_to_queue_latency.nth(75)
+                  << " msg_gen_to_queue_latency(95th) " << gen_to_queue_latency.nth(95)
+                  << " msg_gen_to_queue_latency(99th) " << gen_to_queue_latency.nth(99) << " msg_disp_ltc(50th) "
+                  << msg_disp_ltc.nth(50) << " msg_disp_ltc(75th) " << msg_disp_ltc.nth(75) << " msg_disp_ltc(95th) "
+                  << msg_disp_ltc.nth(95) << " msg_disp_ltc(99th) " << msg_disp_ltc.nth(99) << " msg_disp_ltc(100th) "
+                  << msg_disp_ltc.nth(100) << " send_ltc(50th) " << sent_latency.nth(50) << " send_ltc(75th) "
+                  << sent_latency.nth(75) << " send_ltc(95th) " << sent_latency.nth(95) << " send_ltc(99th) "
+                  << sent_latency.nth(99) << " send_ltc(100th) " << sent_latency.nth(100) << " send_ltc(avg) "
+                  << sent_latency.avg() << " sendto_cnt " << sendto_cnt << " network_size " << network_size
+                  << " network_msg_cnt " << network_msg_cnt << " network_msg_group_size avg "
+                  << network_msg_group_size.avg() << " 50th " << network_msg_group_size.nth(50)
+                  << " internal_network_size " << internal_network_size << " internal_network_msg_cnt "
                   << internal_network_msg_cnt;
     }
 
     void sendMessage(Message *message) {
         message->set_message_send_time(
-            std::chrono::time_point_cast<std::chrono::microseconds>(
-                std::chrono::steady_clock::now())
+            std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
                 .time_since_epoch()
                 .count());
         auto dest_node_id = message->get_dest_node_id();
-        DCHECK(dest_node_id >= 0 && dest_node_id < sockets.size() &&
-               dest_node_id != coordinator_id);
+        DCHECK(dest_node_id >= 0 && dest_node_id < sockets.size() && dest_node_id != coordinator_id);
         // DCHECK(message->get_message_length() == message->data.length());
         auto message_length = message->get_message_length();
 
         // CXL transport or network transport
         if (context.use_cxl_transport == false) {
-            sockets[dest_node_id].write_n_bytes(message->get_raw_ptr(),
-                                                message_length);
+            sockets[dest_node_id].write_n_bytes(message->get_raw_ptr(), message_length);
         } else {
             cxl_transport->send(message);
         }
 
         if (message->get_message_gen_time())
             message_send_latency.add(
-                std::chrono::time_point_cast<std::chrono::microseconds>(
-                    std::chrono::steady_clock::now())
+                std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
                     .time_since_epoch()
                     .count() -
                 message->get_message_gen_time());
@@ -369,9 +307,8 @@ class OutgoingDispatcher {
         sendto_cnt++;
     }
 
-    void groupOrDispatchMessages(
-        const std::shared_ptr<Worker> &worker,
-        std::vector<std::vector<Message *>> &messages_by_coordinator) {
+    void groupOrDispatchMessages(const std::shared_ptr<Worker> &worker,
+                                 std::vector<std::vector<Message *>> &messages_by_coordinator) {
         while (true) {
             Message *raw_message = worker->pop_message();
             if (raw_message == nullptr) {
@@ -382,13 +319,11 @@ class OutgoingDispatcher {
                 messages_by_coordinator[dest_node].push_back(raw_message);
             } else {
                 // DCHECK(false);
-                DCHECK(raw_message->get_message_length() ==
-                       raw_message->data.length());
+                DCHECK(raw_message->get_message_length() == raw_message->data.length());
                 DCHECK(raw_message->get_dest_node_id() == this->coordinator_id);
                 internal_network_size += raw_message->get_message_length();
                 raw_message->set_message_send_time(
-                    std::chrono::time_point_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now())
+                    std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
                         .time_since_epoch()
                         .count());
                 out_to_in_queue.push(raw_message);
@@ -397,8 +332,7 @@ class OutgoingDispatcher {
         }
     }
 
-    void dispatchGroupMessages(
-        const std::vector<std::vector<Message *>> &messages_by_coordinator) {
+    void dispatchGroupMessages(const std::vector<std::vector<Message *>> &messages_by_coordinator) {
         for (size_t i = 0; i < messages_by_coordinator.size(); ++i) {
             if (messages_by_coordinator[i].size() == 0)
                 continue;
@@ -417,8 +351,7 @@ class OutgoingDispatcher {
 
             std::unique_ptr<GrouppedMessage> gmsg(new GrouppedMessage);
             gmsg->set_dest_node_id(i);
-            auto ts = std::chrono::time_point_cast<std::chrono::microseconds>(
-                          std::chrono::steady_clock::now())
+            auto ts = std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
                           .time_since_epoch()
                           .count();
             for (size_t j = 0; j < messages_by_coordinator[i].size(); ++j) {

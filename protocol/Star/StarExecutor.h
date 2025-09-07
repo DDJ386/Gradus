@@ -35,22 +35,15 @@ template <class Workload> class StarExecutor : public Worker {
     using MessageFactoryType = StarMessageFactory;
     using MessageHandlerType = StarMessageHandler<DatabaseType>;
 
-    StarExecutor(std::size_t coordinator_id, std::size_t id, DatabaseType &db,
-                 const ContextType &context, uint32_t &batch_size,
-                 std::atomic<uint32_t> &worker_status,
-                 std::atomic<uint32_t> &n_complete_workers,
+    StarExecutor(std::size_t coordinator_id, std::size_t id, DatabaseType &db, const ContextType &context,
+                 uint32_t &batch_size, std::atomic<uint32_t> &worker_status, std::atomic<uint32_t> &n_complete_workers,
                  std::atomic<uint32_t> &n_started_workers)
-        : Worker(coordinator_id, id), db(db), context(context),
-          batch_size(batch_size),
-          s_partitioner(std::make_unique<StarSPartitioner>(
-              coordinator_id, context.coordinator_num)),
-          c_partitioner(std::make_unique<StarCPartitioner>(
-              coordinator_id, context.coordinator_num)),
-          random(reinterpret_cast<uint64_t>(this)),
-          worker_status(worker_status), n_complete_workers(n_complete_workers),
-          n_started_workers(n_started_workers),
-          delay(std::make_unique<SameDelay>(
-              coordinator_id, context.coordinator_num, context.delay_time)) {
+        : Worker(coordinator_id, id), db(db), context(context), batch_size(batch_size),
+          s_partitioner(std::make_unique<StarSPartitioner>(coordinator_id, context.coordinator_num)),
+          c_partitioner(std::make_unique<StarCPartitioner>(coordinator_id, context.coordinator_num)),
+          random(reinterpret_cast<uint64_t>(this)), worker_status(worker_status),
+          n_complete_workers(n_complete_workers), n_started_workers(n_started_workers),
+          delay(std::make_unique<SameDelay>(coordinator_id, context.coordinator_num, context.delay_time)) {
         for (auto i = 0u; i < context.coordinator_num; i++) {
             sync_messages.emplace_back(std::make_unique<Message>());
             init_message(sync_messages[i].get(), i);
@@ -62,10 +55,8 @@ template <class Workload> class StarExecutor : public Worker {
         messageHandlers = MessageHandlerType::get_message_handlers();
 
         if (context.log_path != "") {
-            std::string filename =
-                context.log_path + "_" + std::to_string(id) + ".txt";
-            logger = std::make_unique<BufferedFileWriter>(
-                filename.c_str(), context.emulated_persist_latency);
+            std::string filename = context.log_path + "_" + std::to_string(id) + ".txt";
+            logger = std::make_unique<BufferedFileWriter>(filename.c_str(), context.emulated_persist_latency);
         }
     }
 
@@ -101,8 +92,7 @@ template <class Workload> class StarExecutor : public Worker {
             } else {
                 n_started_workers.fetch_add(1);
 
-                while (static_cast<ExecutorStatus>(worker_status.load()) ==
-                       ExecutorStatus::C_PHASE) {
+                while (static_cast<ExecutorStatus>(worker_status.load()) == ExecutorStatus::C_PHASE) {
                     process_request();
                 }
 
@@ -113,8 +103,7 @@ template <class Workload> class StarExecutor : public Worker {
 
             // wait to s_phase
 
-            while (static_cast<ExecutorStatus>(worker_status.load()) !=
-                   ExecutorStatus::S_PHASE) {
+            while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::S_PHASE) {
                 std::this_thread::yield();
             }
 
@@ -132,8 +121,7 @@ template <class Workload> class StarExecutor : public Worker {
             // once all workers are stop, we need to process the replication
             // requests
 
-            while (static_cast<ExecutorStatus>(worker_status.load()) ==
-                   ExecutorStatus::S_PHASE) {
+            while (static_cast<ExecutorStatus>(worker_status.load()) == ExecutorStatus::S_PHASE) {
                 process_request();
             }
 
@@ -147,8 +135,7 @@ template <class Workload> class StarExecutor : public Worker {
         while (!q.empty()) {
             auto &ptr = q.front();
             auto latency =
-                std::chrono::duration_cast<std::chrono::microseconds>(
-                    std::chrono::steady_clock::now() - ptr->startTime)
+                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - ptr->startTime)
                     .count();
             percentile.add(latency);
             q.pop();
@@ -161,10 +148,8 @@ template <class Workload> class StarExecutor : public Worker {
         if (status == ExecutorStatus::C_PHASE) {
             CHECK(coordinator_id == 0);
             CHECK(context.partition_num % context.worker_num == 0);
-            auto partition_num_per_thread =
-                context.partition_num / context.worker_num;
-            partition_id = id * partition_num_per_thread +
-                           random.uniform_dist(0, partition_num_per_thread - 1);
+            auto partition_num_per_thread = context.partition_num / context.worker_num;
+            partition_id = id * partition_num_per_thread + random.uniform_dist(0, partition_num_per_thread - 1);
         } else if (status == ExecutorStatus::S_PHASE) {
             partition_id = id * context.coordinator_num + coordinator_id;
         } else {
@@ -183,13 +168,11 @@ template <class Workload> class StarExecutor : public Worker {
 
         if (status == ExecutorStatus::C_PHASE) {
             partitioner = c_partitioner.get();
-            query_num = StarQueryNum<ContextType>::get_c_phase_query_num(
-                context, batch_size);
+            query_num = StarQueryNum<ContextType>::get_c_phase_query_num(context, batch_size);
             phase_context = context.get_cross_partition_context();
         } else if (status == ExecutorStatus::S_PHASE) {
             partitioner = s_partitioner.get();
-            query_num = StarQueryNum<ContextType>::get_s_phase_query_num(
-                context, batch_size);
+            query_num = StarQueryNum<ContextType>::get_s_phase_query_num(context, batch_size);
             phase_context = context.get_single_partition_context();
         } else {
             CHECK(false);
@@ -212,15 +195,13 @@ template <class Workload> class StarExecutor : public Worker {
                     transaction->reset();
                 } else {
                     std::size_t partition_id = get_partition_id(status);
-                    transaction = workload.next_transaction(
-                        phase_context, partition_id, this->id);
+                    transaction = workload.next_transaction(phase_context, partition_id, this->id);
                     setupHandlers(*transaction, protocol);
                 }
 
                 auto result = transaction->execute(id);
                 if (result == TransactionResult::READY_TO_COMMIT) {
-                    bool commit = protocol.commit(*transaction, sync_messages,
-                                                  async_messages);
+                    bool commit = protocol.commit(*transaction, sync_messages, async_messages);
                     n_network_size.fetch_add(transaction->network_size);
                     if (commit) {
                         n_commit.fetch_add(1);
@@ -250,10 +231,8 @@ template <class Workload> class StarExecutor : public Worker {
     }
 
     void onExit() override {
-        LOG(INFO) << "Worker " << id << " latency: " << percentile.nth(50)
-                  << " us (50%) " << percentile.nth(75) << " us (75%) "
-                  << percentile.nth(95) << " us (95%) " << percentile.nth(99)
-                  << " us (99%).";
+        LOG(INFO) << "Worker " << id << " latency: " << percentile.nth(50) << " us (50%) " << percentile.nth(75)
+                  << " us (75%) " << percentile.nth(95) << " us (95%) " << percentile.nth(99) << " us (99%).";
 
         if (logger != nullptr) {
             logger->close();
@@ -275,9 +254,8 @@ template <class Workload> class StarExecutor : public Worker {
 
         if (delay->delay_enabled()) {
             auto now = std::chrono::steady_clock::now();
-            if (std::chrono::duration_cast<std::chrono::microseconds>(
-                    now - message->time)
-                    .count() < delay->message_delay()) {
+            if (std::chrono::duration_cast<std::chrono::microseconds>(now - message->time).count() <
+                delay->message_delay()) {
                 return nullptr;
             }
         }
@@ -302,12 +280,10 @@ template <class Workload> class StarExecutor : public Worker {
                 auto type = messagePiece.get_message_type();
                 DCHECK(type < messageHandlers.size());
 
-                messageHandlers[type](
-                    messagePiece, *sync_messages[message->get_source_node_id()],
-                    db, transaction.get());
+                messageHandlers[type](messagePiece, *sync_messages[message->get_source_node_id()], db,
+                                      transaction.get());
                 if (logger) {
-                    logger->write(messagePiece.toStringPiece().data(),
-                                  messagePiece.get_message_length());
+                    logger->write(messagePiece.toStringPiece().data(), messagePiece.get_message_length());
                 }
             }
 
@@ -318,16 +294,12 @@ template <class Workload> class StarExecutor : public Worker {
     }
 
     void setupHandlers(TransactionType &txn, ProtocolType &protocol) {
-        txn.readRequestHandler =
-            [&protocol](std::size_t table_id, std::size_t partition_id,
-                        uint32_t key_offset, const void *key, void *value,
-                        bool local_index_read) -> uint64_t {
+        txn.readRequestHandler = [&protocol](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
+                                             const void *key, void *value, bool local_index_read) -> uint64_t {
             return protocol.search(table_id, partition_id, key, value);
         };
 
-        txn.remote_request_handler = [this](std::size_t) {
-            return this->process_request();
-        };
+        txn.remote_request_handler = [this](std::size_t) { return this->process_request(); };
         txn.message_flusher = [this]() { this->flush_sync_messages(); };
     }
 
@@ -374,9 +346,7 @@ template <class Workload> class StarExecutor : public Worker {
     // transaction only commit in a single group
     std::queue<std::unique_ptr<TransactionType>> q;
     std::vector<std::unique_ptr<Message>> sync_messages, async_messages;
-    std::vector<std::function<void(MessagePiece, Message &, DatabaseType &,
-                                   TransactionType *)>>
-        messageHandlers;
+    std::vector<std::function<void(MessagePiece, Message &, DatabaseType &, TransactionType *)>> messageHandlers;
     LockfreeQueue<Message *> in_queue, out_queue;
 };
 } // namespace star

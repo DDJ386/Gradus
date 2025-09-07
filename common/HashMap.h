@@ -31,9 +31,7 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
 
     bool contains(const KeyType &key) {
         return _applyAt(
-            [&key](const std::unordered_map<KeyType, ValueType> &map) {
-                return map.find(key) != map.end();
-            },
+            [&key](const std::unordered_map<KeyType, ValueType> &map) { return map.find(key) != map.end(); },
             bucketNo(key));
     }
 
@@ -50,16 +48,12 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
     }
 
     ValueType &operator[](const KeyType &key) {
-        return _applyAtRef(
-            [&key](std::unordered_map<KeyType, ValueType> &map) -> ValueType & {
-                return map[key];
-            },
-            bucketNo(key));
+        return _applyAtRef([&key](std::unordered_map<KeyType, ValueType> &map) -> ValueType & { return map[key]; },
+                           bucketNo(key));
     }
 
     std::size_t size() {
-        return _fold(0, [](std::size_t totalSize,
-                           const std::unordered_map<KeyType, ValueType> &map) {
+        return _fold(0, [](std::size_t totalSize, const std::unordered_map<KeyType, ValueType> &map) {
             return totalSize + map.size();
         });
     }
@@ -68,9 +62,8 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
         _map([](std::unordered_map<KeyType, ValueType> &map) { map.clear(); });
     }
 
-    void iterate_non_const(
-        std::function<void(const KeyType &, ValueType &)> processor,
-        std::function<void()> unlock_processor) {
+    void iterate_non_const(std::function<void(const KeyType &, ValueType &)> processor,
+                           std::function<void()> unlock_processor) {
         std::vector<std::size_t> bucket_counts(N);
         std::size_t max_bucket_count = 0;
         for (std::size_t i = 0; i < N; ++i) {
@@ -88,8 +81,7 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
                 // locks_[i].lock();
                 auto bucket_idx = j;
                 auto bucket_end = maps_[i].end(bucket_idx);
-                for (auto it = maps_[i].begin(bucket_idx); it != bucket_end;
-                     ++it) {
+                for (auto it = maps_[i].begin(bucket_idx); it != bucket_end; ++it) {
                     processor(it->first, it->second);
                 }
                 // locks_[i].unlock();
@@ -99,9 +91,8 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
         }
     }
 
-    void
-    iterate(std::function<void(const KeyType &, const ValueType &)> processor,
-            std::function<void()> unlock_processor) {
+    void iterate(std::function<void(const KeyType &, const ValueType &)> processor,
+                 std::function<void()> unlock_processor) {
         std::vector<std::size_t> bucket_counts(N);
         std::size_t max_bucket_count = 0;
         for (std::size_t i = 0; i < N; ++i) {
@@ -119,8 +110,7 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
                 // locks_[i].lock();
                 auto bucket_idx = j;
                 auto bucket_end = maps_[i].cend(bucket_idx);
-                for (auto it = maps_[i].cbegin(bucket_idx); it != bucket_end;
-                     ++it) {
+                for (auto it = maps_[i].cbegin(bucket_idx); it != bucket_end; ++it) {
                     processor(it->first, it->second);
                 }
                 // locks_[i].unlock();
@@ -131,8 +121,7 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
     }
 
   private:
-    template <class ApplyFunc>
-    auto &_applyAtRef(ApplyFunc applyFunc, std::size_t i) {
+    template <class ApplyFunc> auto &_applyAtRef(ApplyFunc applyFunc, std::size_t i) {
         DCHECK(i < N) << "index " << i << " is greater than " << N;
         locks_[i].lock();
         auto &result = applyFunc(maps_[i]);
@@ -140,8 +129,7 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
         return result;
     }
 
-    template <class ApplyFunc>
-    auto _applyAt(ApplyFunc applyFunc, std::size_t i) {
+    template <class ApplyFunc> auto _applyAt(ApplyFunc applyFunc, std::size_t i) {
         DCHECK(i < N) << "index " << i << " is greater than " << N;
         locks_[i].lock();
         auto result = applyFunc(maps_[i]);
@@ -157,8 +145,7 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
         }
     }
 
-    template <class T, class FoldFunc>
-    auto _fold(const T &firstValue, FoldFunc foldFunc) {
+    template <class T, class FoldFunc> auto _fold(const T &firstValue, FoldFunc foldFunc) {
         T finalValue = firstValue;
         for (auto i = 0u; i < N; i++) {
             locks_[i].lock();
@@ -212,10 +199,7 @@ template <class KeyType, class ValueType> class UnsafeHashMap {
 
     void clear() { map.clear(); }
 
-    void
-    iterate(std::function<void(const KeyType &, const ValueType &)> processor) {
-        CHECK(false);
-    }
+    void iterate(std::function<void(const KeyType &, const ValueType &)> processor) { CHECK(false); }
 
   private:
     std::unordered_map<KeyType, ValueType> map;

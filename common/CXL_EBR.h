@@ -26,8 +26,7 @@ class CXL_EBR {
     static constexpr uint64_t epoch_advance_threshold = 100;
 
     struct retired_object {
-        retired_object(void *ptr, uint64_t size, uint64_t category)
-            : ptr(ptr), size(size), category(category) {}
+        retired_object(void *ptr, uint64_t size, uint64_t category) : ptr(ptr), size(size), category(category) {}
 
         void *ptr;
         uint64_t size;
@@ -50,12 +49,10 @@ class CXL_EBR {
 
     // per-thread EBR metadata in CXL
     struct EBRMetaCXL {
-        std::atomic<uint64_t> local_epoch{
-            0}; // local epoch always <= global epoch
+        std::atomic<uint64_t> local_epoch{0}; // local epoch always <= global epoch
     };
 
-    CXL_EBR(uint64_t coordinator_num, uint64_t thread_num)
-        : coordinator_num(coordinator_num), thread_num(thread_num) {}
+    CXL_EBR(uint64_t coordinator_num, uint64_t thread_num) : coordinator_num(coordinator_num), thread_num(thread_num) {}
 
     void thread_init_ebr_meta(uint64_t coordinator_id, uint64_t thread_id) {
         static std::atomic<uint64_t> thread_id_candidate{0};
@@ -74,8 +71,7 @@ class CXL_EBR {
         local_ebr_meta.garbage_size.clear();
         local_ebr_meta.max_garbage_size = 0;
 
-        LOG(INFO) << "init local EBR metadata, coordinator_id = "
-                  << local_ebr_meta.coordinator_id
+        LOG(INFO) << "init local EBR metadata, coordinator_id = " << local_ebr_meta.coordinator_id
                   << " thread_id = " << local_ebr_meta.thread_id;
     }
 
@@ -85,8 +81,7 @@ class CXL_EBR {
         uint64_t thread_id = local_ebr_meta.thread_id;
 
         EBRMetaCXL &cxl_ebr_meta = cxl_ebr_meta_vec[coordinator_id][thread_id];
-        uint64_t cur_local_epoch =
-            cxl_ebr_meta.local_epoch.load(std::memory_order_acquire);
+        uint64_t cur_local_epoch = cxl_ebr_meta.local_epoch.load(std::memory_order_acquire);
 
         // add the object to the list of the current local epoch
         std::vector<retired_object> &cur_retired_object_list =
@@ -101,12 +96,10 @@ class CXL_EBR {
         uint64_t thread_id = local_ebr_meta.thread_id;
 
         EBRMetaCXL &cxl_ebr_meta = cxl_ebr_meta_vec[coordinator_id][thread_id];
-        uint64_t cur_local_epoch =
-            cxl_ebr_meta.local_epoch.load(std::memory_order_acquire);
+        uint64_t cur_local_epoch = cxl_ebr_meta.local_epoch.load(std::memory_order_acquire);
 
         // load global epoch
-        uint64_t cur_global_epoch =
-            global_epoch.load(std::memory_order_acquire);
+        uint64_t cur_global_epoch = global_epoch.load(std::memory_order_acquire);
 
         if (cur_global_epoch == cur_local_epoch) {
             std::vector<retired_object> &cur_retired_object_list =
@@ -119,13 +112,10 @@ class CXL_EBR {
                 // check if all other threads have entered the current epoch
                 for (uint64_t i = 0; i < coordinator_num; i++) {
                     for (uint64_t j = 0; j < thread_num; j++) {
-                        uint64_t local_epoch =
-                            cxl_ebr_meta_vec[i][j].local_epoch.load(
-                                std::memory_order_acquire);
-                        if (local_epoch <
-                            cur_global_epoch) { // local epoch might be larger
-                                                // than 'cur_global_epoch'
-                                                // because of race conditions
+                        uint64_t local_epoch = cxl_ebr_meta_vec[i][j].local_epoch.load(std::memory_order_acquire);
+                        if (local_epoch < cur_global_epoch) { // local epoch might be larger
+                                                              // than 'cur_global_epoch'
+                                                              // because of race conditions
                             advance_global_ebr = false;
                             break;
                         }
@@ -135,9 +125,7 @@ class CXL_EBR {
                 // advance the global epoch
                 if (advance_global_ebr == true) {
                     uint64_t new_global_epoch = cur_global_epoch + 1;
-                    global_epoch.compare_exchange_strong(
-                        cur_global_epoch, new_global_epoch,
-                        std::memory_order_acq_rel);
+                    global_epoch.compare_exchange_strong(cur_global_epoch, new_global_epoch, std::memory_order_acq_rel);
                 }
             }
         } else {
@@ -150,8 +138,7 @@ class CXL_EBR {
         // update local epoch if necessary
         if (cur_local_epoch < cur_global_epoch) {
             CHECK(cur_local_epoch == cur_global_epoch - 1);
-            cxl_ebr_meta.local_epoch.store(cur_global_epoch,
-                                           std::memory_order_release);
+            cxl_ebr_meta.local_epoch.store(cur_global_epoch, std::memory_order_release);
         }
 
         // now it is time to reclaim garbage in local_epoch - 2
@@ -161,11 +148,9 @@ class CXL_EBR {
                 CHECK(epoch_to_reclaim == local_ebr_meta.last_freed_epoch + 1);
                 uint64_t gc_size = 0;
                 std::vector<retired_object> &retired_object_list_to_reclaim =
-                    local_ebr_meta
-                        .retired_objects[epoch_to_reclaim % max_epoch];
+                    local_ebr_meta.retired_objects[epoch_to_reclaim % max_epoch];
 
-                for (uint64_t i = 0; i < retired_object_list_to_reclaim.size();
-                     i++) {
+                for (uint64_t i = 0; i < retired_object_list_to_reclaim.size(); i++) {
                     cxlalloc_free(retired_object_list_to_reclaim[i].ptr);
                     gc_size += retired_object_list_to_reclaim[i].size;
                 }
@@ -190,8 +175,7 @@ class CXL_EBR {
         LOG(INFO) << "EBR Statistics for worker " << local_ebr_meta.thread_id
                   << ": GC size 100% = " << local_ebr_meta.garbage_size.nth(100)
                   << " 99% = " << local_ebr_meta.garbage_size.nth(99)
-                  << " 50% = " << local_ebr_meta.garbage_size.nth(50)
-                  << " avg = " << local_ebr_meta.garbage_size.avg()
+                  << " 50% = " << local_ebr_meta.garbage_size.nth(50) << " avg = " << local_ebr_meta.garbage_size.avg()
                   << " max = " << local_ebr_meta.max_garbage_size;
     }
 

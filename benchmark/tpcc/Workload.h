@@ -24,10 +24,9 @@ template <class Transaction> class Workload {
     using RandomType = Random;
     using StorageType = Storage;
 
-    Workload(std::size_t coordinator_id, DatabaseType &db, RandomType &random,
-             Partitioner &partitioner)
-        : coordinator_id(coordinator_id), db(db), random(random),
-          partitioner(partitioner), delivery_cur_sub_query_id(0) {}
+    Workload(std::size_t coordinator_id, DatabaseType &db, RandomType &random, Partitioner &partitioner)
+        : coordinator_id(coordinator_id), db(db), random(random), partitioner(partitioner),
+          delivery_cur_sub_query_id(0) {}
 
     static uint64_t next_transaction_id(uint64_t coordinator_id) {
         constexpr int coordinator_id_offset = 32;
@@ -36,9 +35,8 @@ template <class Transaction> class Workload {
         return (coordinator_id << coordinator_id_offset) | tid;
     }
 
-    std::unique_ptr<TransactionType>
-    next_transaction(ContextType &context, std::size_t partition_id,
-                     std::size_t worker_id, std::size_t granule_id = 0) {
+    std::unique_ptr<TransactionType> next_transaction(ContextType &context, std::size_t partition_id,
+                                                      std::size_t worker_id, std::size_t granule_id = 0) {
         int x = random.uniform_dist(1, 100);
         std::unique_ptr<TransactionType> p;
 
@@ -50,57 +48,47 @@ template <class Transaction> class Workload {
         random.set_seed(random_seed);
         if (context.workloadType == TPCCWorkloadType::MIXED) {
             if (x <= 4) {
-                p = std::make_unique<OrderStatus<Transaction>>(
-                    coordinator_id, partition_id, db, context, random,
-                    partitioner);
+                p = std::make_unique<OrderStatus<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                               partitioner);
                 transactionType = "TPCC OrderStatus";
             } else if (x <= 4 + 4) {
-                p = std::make_unique<Delivery<Transaction>>(
-                    coordinator_id, partition_id, db, context, random,
-                    partitioner, delivery_cur_sub_query_id);
+                p = std::make_unique<Delivery<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                            partitioner, delivery_cur_sub_query_id);
                 transactionType = "TPCC Delivery";
                 delivery_cur_sub_query_id++;
                 if (delivery_cur_sub_query_id == DISTRICT_PER_WAREHOUSE)
                     delivery_cur_sub_query_id = 0;
             } else if (x <= 4 + 4 + 4) {
-                p = std::make_unique<StockLevel<Transaction>>(
-                    coordinator_id, partition_id, db, context, random,
-                    partitioner);
+                p = std::make_unique<StockLevel<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                              partitioner);
                 transactionType = "TPCC StockLevel";
             } else if (x <= 4 + 4 + 4 + 43) {
-                p = std::make_unique<Payment<Transaction>>(
-                    coordinator_id, partition_id, db, context, random,
-                    partitioner);
+                p = std::make_unique<Payment<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                           partitioner);
                 transactionType = "TPCC Payment";
             } else {
-                p = std::make_unique<NewOrder<Transaction>>(
-                    coordinator_id, partition_id, db, context, random,
-                    partitioner);
+                p = std::make_unique<NewOrder<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                            partitioner);
                 transactionType = "TPCC NewOrder";
             }
         } else if (context.workloadType == TPCCWorkloadType::FIRST_TWO) {
             if (x <= 50) {
-                p = std::make_unique<Payment<Transaction>>(
-                    coordinator_id, partition_id, db, context, random,
-                    partitioner);
+                p = std::make_unique<Payment<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                           partitioner);
                 transactionType = "TPCC Payment";
             } else {
-                p = std::make_unique<NewOrder<Transaction>>(
-                    coordinator_id, partition_id, db, context, random,
-                    partitioner);
+                p = std::make_unique<NewOrder<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                            partitioner);
                 transactionType = "TPCC NewOrder";
             }
         } else if (context.workloadType == TPCCWorkloadType::TEST) {
-            p = std::make_unique<Test<Transaction>>(
-                coordinator_id, partition_id, db, context, random, partitioner);
+            p = std::make_unique<Test<Transaction>>(coordinator_id, partition_id, db, context, random, partitioner);
             transactionType = "TPCC Test";
         } else if (context.workloadType == TPCCWorkloadType::NEW_ORDER_ONLY) {
-            p = std::make_unique<NewOrder<Transaction>>(
-                coordinator_id, partition_id, db, context, random, partitioner);
+            p = std::make_unique<NewOrder<Transaction>>(coordinator_id, partition_id, db, context, random, partitioner);
             transactionType = "TPCC NewOrder";
         } else {
-            p = std::make_unique<Payment<Transaction>>(
-                coordinator_id, partition_id, db, context, random, partitioner);
+            p = std::make_unique<Payment<Transaction>>(coordinator_id, partition_id, db, context, random, partitioner);
             transactionType = "TPCC Payment";
         }
         p->txn_random_seed_start = random_seed;
@@ -108,8 +96,7 @@ template <class Transaction> class Workload {
         return p;
     }
 
-    std::unique_ptr<TransactionType>
-    deserialize_from_raw(ContextType &context, const std::string &data) {
+    std::unique_ptr<TransactionType> deserialize_from_raw(ContextType &context, const std::string &data) {
         Decoder decoder(data);
         uint64_t seed;
         uint32_t txn_type;
@@ -117,24 +104,21 @@ template <class Transaction> class Workload {
         std::size_t partition_id;
         int64_t transaction_id;
         uint64_t straggler_wait_time;
-        decoder >> transaction_id >> txn_type >> straggler_wait_time >>
-            ith_replica >> seed >> partition_id;
+        decoder >> transaction_id >> txn_type >> straggler_wait_time >> ith_replica >> seed >> partition_id;
         RandomType random;
         random.set_seed(seed);
 
         if (txn_type == 0) {
-            auto p = std::make_unique<NewOrder<Transaction>>(
-                coordinator_id, partition_id, db, context, random, partitioner,
-                ith_replica);
+            auto p = std::make_unique<NewOrder<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                             partitioner, ith_replica);
             p->txn_random_seed_start = seed;
             p->transaction_id = transaction_id;
             p->straggler_wait_time = straggler_wait_time;
             p->deserialize_lock_status(decoder);
             return p;
         } else {
-            auto p = std::make_unique<Payment<Transaction>>(
-                coordinator_id, partition_id, db, context, random, partitioner,
-                ith_replica);
+            auto p = std::make_unique<Payment<Transaction>>(coordinator_id, partition_id, db, context, random,
+                                                            partitioner, ith_replica);
             p->txn_random_seed_start = seed;
             p->transaction_id = transaction_id;
             p->straggler_wait_time = straggler_wait_time;
@@ -159,18 +143,14 @@ template <class Transaction> class Workload {
                 auto table = db.find_table(customerTableID, W_ID - 1);
 
                 auto customer_key = customer::key(W_ID, D_ID, C_ID);
-                customer::value &customer_value =
-                    *static_cast<customer::value *>(
-                        table->search_value(&customer_key));
-                LOG(INFO) << "WH = " << W_ID
-                          << "C_PAYMENT_CNT = " << customer_value.C_PAYMENT_CNT;
+                customer::value &customer_value = *static_cast<customer::value *>(table->search_value(&customer_key));
+                LOG(INFO) << "WH = " << W_ID << "C_PAYMENT_CNT = " << customer_value.C_PAYMENT_CNT;
                 total_c_payment_cnt += customer_value.C_PAYMENT_CNT;
             }
 
             LOG(INFO) << "total_c_payment_cnt = " << total_c_payment_cnt
                       << " , global_total_commit = " << db.global_total_commit;
-            CHECK(total_c_payment_cnt - context.partition_num ==
-                  db.global_total_commit);
+            CHECK(total_c_payment_cnt - context.partition_num == db.global_total_commit);
         }
     }
 

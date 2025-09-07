@@ -5,8 +5,7 @@
 #include "core/Macros.h"
 
 DEFINE_string(query, "rmw", "ycsb query, mixed, rmw, scan");
-DEFINE_bool(lotus_sp_parallel_exec_commit, false,
-            "parallel execution and commit for Lotus");
+DEFINE_bool(lotus_sp_parallel_exec_commit, false, "parallel execution and commit for Lotus");
 DEFINE_int32(read_write_ratio, 80, "read write ratio");
 DEFINE_int32(read_only_ratio, 0, "read only transaction ratio");
 DEFINE_int32(cross_ratio, 0, "cross partition transaction ratio");
@@ -60,17 +59,13 @@ int main(int argc, char *argv[]) {
     context.n_nop = FLAGS_n_nop;
 
     context.granules_per_partition = FLAGS_granule_count;
-    context.keysPerGranule =
-        context.keysPerPartition / context.granules_per_partition;
+    context.keysPerGranule = context.keysPerPartition / context.granules_per_partition;
 
-    LOG(INFO) << "RW_RATIO = " << context.readWriteRatio
-              << ", ZIPF_THETA = " << FLAGS_zipf
+    LOG(INFO) << "RW_RATIO = " << context.readWriteRatio << ", ZIPF_THETA = " << FLAGS_zipf
               << ", CROSS_RATIO = " << context.crossPartitionProbability;
-    LOG(INFO) << "checkpoint " << context.lotus_checkpoint << " to "
-              << context.lotus_checkpoint_location;
+    LOG(INFO) << "checkpoint " << context.lotus_checkpoint << " to " << context.lotus_checkpoint_location;
     LOG(INFO) << "cross_part_num " << FLAGS_cross_part_num;
-    LOG(INFO) << "lotus_sp_parallel_exec_commit "
-              << FLAGS_lotus_sp_parallel_exec_commit;
+    LOG(INFO) << "lotus_sp_parallel_exec_commit " << FLAGS_lotus_sp_parallel_exec_commit;
     LOG(INFO) << "granules_per_partition " << context.granules_per_partition;
     LOG(INFO) << "keysPerGranule " << context.keysPerGranule;
 
@@ -81,8 +76,7 @@ int main(int argc, char *argv[]) {
     }
 
     if (FLAGS_stragglers_zipf_factor > 0) {
-        star::Zipf::globalZipfForStraggler().init(context.straggler_num_txn_len,
-                                                  FLAGS_stragglers_zipf_factor);
+        star::Zipf::globalZipfForStraggler().init(context.straggler_num_txn_len, FLAGS_stragglers_zipf_factor);
     }
 
     check_context(context);

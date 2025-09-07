@@ -9,10 +9,10 @@
 #include "benchmark/smallbank/Schema.h"
 #include "common/Operation.h"
 #include "common/ThreadPool.h"
+#include "core/Checkpoint.h"
 #include "core/Macros.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "core/Checkpoint.h"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -48,14 +48,12 @@ class Database {
     }
 
     template <class InitFunc>
-    void initTables(const std::string &name, InitFunc initFunc,
-                    std::size_t partitionNum, std::size_t threadsNum,
+    void initTables(const std::string &name, InitFunc initFunc, std::size_t partitionNum, std::size_t threadsNum,
                     Partitioner *partitioner) {
         std::vector<int> all_parts;
 
         for (auto i = 0u; i < partitionNum; i++) {
-            if (partitioner == nullptr ||
-                partitioner->is_partition_replicated_on_me(i)) {
+            if (partitioner == nullptr || partitioner->is_partition_replicated_on_me(i)) {
                 all_parts.push_back(i);
             }
         }
@@ -74,61 +72,54 @@ class Database {
         for (auto &t : v) {
             t.join();
         }
-        LOG(INFO) << name << " initialization finished in "
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
-                         std::chrono::steady_clock::now() - now)
-                         .count()
-                  << " milliseconds.";
+        LOG(INFO)
+            << name << " initialization finished in "
+            << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now).count()
+            << " milliseconds.";
     }
 
     void initialize(const Context &context) {
         if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF) ||
-            context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON )) {
+            context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
             for (int i = 0; i < 6; ++i) {
                 threadpools.push_back(new ThreadPool(1));
             }
-            checkpoint_file_writer =
-                new SimpleWALLogger(context.lotus_checkpoint_location);
+            checkpoint_file_writer = new SimpleWALLogger(context.lotus_checkpoint_location);
         }
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partitionNum = context.partition_num;
         std::size_t threadsNum = context.worker_num;
 
-        auto partitioner = PartitionerFactory::create_partitioner(
-            context.partitioner, coordinator_id, context.coordinator_num);
+        auto partitioner =
+            PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num);
 
         for (auto partitionID = 0u; partitionID < partitionNum; partitionID++) {
             // savings table
             auto savingsTableID = smallbank::savings::tableID;
             if (context.protocol == "Sundial") {
                 tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, smallbank::savings::key, smallbank::savings::value,
-                        smallbank::savings::KeyComparator,
-                        smallbank::savings::ValueComparator,
-                        MetaInitFuncSundial>>(savingsTableID, partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::savings::key, smallbank::savings::value,
+                                                  smallbank::savings::KeyComparator,
+                                                  smallbank::savings::ValueComparator, MetaInitFuncSundial>>(
+                        savingsTableID, partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, smallbank::savings::key, smallbank::savings::value,
-                        smallbank::savings::KeyComparator,
-                        smallbank::savings::ValueComparator,
-                        MetaInitFuncSundialPasha>>(savingsTableID,
-                                                   partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::savings::key, smallbank::savings::value,
+                                                  smallbank::savings::KeyComparator,
+                                                  smallbank::savings::ValueComparator, MetaInitFuncSundialPasha>>(
+                        savingsTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, smallbank::savings::key, smallbank::savings::value,
-                        smallbank::savings::KeyComparator,
-                        smallbank::savings::ValueComparator,
-                        MetaInitFuncTwoPL>>(savingsTableID, partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::savings::key, smallbank::savings::value,
+                                                  smallbank::savings::KeyComparator,
+                                                  smallbank::savings::ValueComparator, MetaInitFuncTwoPL>>(
+                        savingsTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<
-                        997, smallbank::savings::key, smallbank::savings::value,
-                        smallbank::savings::KeyComparator,
-                        smallbank::savings::ValueComparator,
-                        MetaInitFuncTwoPLPasha>>(savingsTableID, partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::savings::key, smallbank::savings::value,
+                                                  smallbank::savings::KeyComparator,
+                                                  smallbank::savings::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                        savingsTableID, partitionID));
             } else if (context.protocol != "HStore") {
                 CHECK(0);
             } else {
@@ -139,40 +130,28 @@ class Database {
             auto checkingTableID = smallbank::checking::tableID;
             if (context.protocol == "Sundial") {
                 tbl_checking_vec.push_back(
-                    std::make_unique<
-                        TableHashMap<997, smallbank::checking::key,
-                                     smallbank::checking::value,
-                                     smallbank::checking::KeyComparator,
-                                     smallbank::checking::ValueComparator,
-                                     MetaInitFuncSundial>>(checkingTableID,
-                                                           partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::checking::key, smallbank::checking::value,
+                                                  smallbank::checking::KeyComparator,
+                                                  smallbank::checking::ValueComparator, MetaInitFuncSundial>>(
+                        checkingTableID, partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_checking_vec.push_back(
-                    std::make_unique<
-                        TableHashMap<997, smallbank::checking::key,
-                                     smallbank::checking::value,
-                                     smallbank::checking::KeyComparator,
-                                     smallbank::checking::ValueComparator,
-                                     MetaInitFuncSundialPasha>>(checkingTableID,
-                                                                partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::checking::key, smallbank::checking::value,
+                                                  smallbank::checking::KeyComparator,
+                                                  smallbank::checking::ValueComparator, MetaInitFuncSundialPasha>>(
+                        checkingTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_checking_vec.push_back(
-                    std::make_unique<
-                        TableHashMap<997, smallbank::checking::key,
-                                     smallbank::checking::value,
-                                     smallbank::checking::KeyComparator,
-                                     smallbank::checking::ValueComparator,
-                                     MetaInitFuncTwoPL>>(checkingTableID,
-                                                         partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::checking::key, smallbank::checking::value,
+                                                  smallbank::checking::KeyComparator,
+                                                  smallbank::checking::ValueComparator, MetaInitFuncTwoPL>>(
+                        checkingTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_checking_vec.push_back(
-                    std::make_unique<
-                        TableHashMap<997, smallbank::checking::key,
-                                     smallbank::checking::value,
-                                     smallbank::checking::KeyComparator,
-                                     smallbank::checking::ValueComparator,
-                                     MetaInitFuncTwoPLPasha>>(checkingTableID,
-                                                              partitionID));
+                    std::make_unique<TableHashMap<997, smallbank::checking::key, smallbank::checking::value,
+                                                  smallbank::checking::KeyComparator,
+                                                  smallbank::checking::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                        checkingTableID, partitionID));
             } else if (context.protocol != "HStore") {
                 CHECK(0);
             } else {
@@ -185,39 +164,25 @@ class Database {
 
         auto tFunc = [](std::unique_ptr<ITable> &table) { return table.get(); };
 
-        std::transform(tbl_savings_vec.begin(), tbl_savings_vec.end(),
-                       std::back_inserter(tbl_vecs[0]), tFunc);
-        std::transform(tbl_checking_vec.begin(), tbl_checking_vec.end(),
-                       std::back_inserter(tbl_vecs[1]), tFunc);
+        std::transform(tbl_savings_vec.begin(), tbl_savings_vec.end(), std::back_inserter(tbl_vecs[0]), tFunc);
+        std::transform(tbl_checking_vec.begin(), tbl_checking_vec.end(), std::back_inserter(tbl_vecs[1]), tFunc);
 
         using std::placeholders::_1;
         initTables(
-            "savings",
-            [&context, this](std::size_t partitionID) {
-                savingsInit(context, partitionID);
-            },
-            partitionNum, threadsNum, partitioner.get());
+            "savings", [&context, this](std::size_t partitionID) { savingsInit(context, partitionID); }, partitionNum,
+            threadsNum, partitioner.get());
         initTables(
-            "checking",
-            [&context, this](std::size_t partitionID) {
-                checkingInit(context, partitionID);
-            },
-            partitionNum, threadsNum, partitioner.get());
+            "checking", [&context, this](std::size_t partitionID) { checkingInit(context, partitionID); }, partitionNum,
+            threadsNum, partitioner.get());
     }
 
     void apply_operation(const Operation &operation) { CHECK(0); }
 
-    void start_checkpoint_process(const std::vector<int> &partitions) {
-        CHECK(0);
-    }
+    void start_checkpoint_process(const std::vector<int> &partitions) { CHECK(0); }
 
-    bool checkpoint_work_finished(const std::vector<int> &partitions) {
-        CHECK(0);
-    }
+    bool checkpoint_work_finished(const std::vector<int> &partitions) { CHECK(0); }
 
-    void stop_checkpoint_process(const std::vector<int> &partitions) {
-        CHECK(0);
-    }
+    void stop_checkpoint_process(const std::vector<int> &partitions) { CHECK(0); }
 
     ~Database() {
         for (size_t i = 0; i < threadpools.size(); ++i) {
@@ -225,8 +190,7 @@ class Database {
         }
     }
 
-    std::vector<std::vector<CXLTableBase *>> &
-    create_or_retrieve_cxl_tables(const Context &context) {
+    std::vector<std::vector<CXLTableBase *>> &create_or_retrieve_cxl_tables(const Context &context) {
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partitionNum = context.partition_num;
         std::size_t table_num_per_partition = get_table_num_per_partition();
@@ -237,73 +201,54 @@ class Database {
         if (coordinator_id == 0) {
             // host 0 is responsible for creating the CXL tables
             boost::interprocess::offset_ptr<void> *cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void> *>(
-                    cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(boost::interprocess::offset_ptr<void>) *
-                            total_table_num,
-                        CXLMemory::INDEX_ALLOCATION));
+                reinterpret_cast<boost::interprocess::offset_ptr<void> *>(cxl_memory.cxlalloc_malloc_wrapper(
+                    sizeof(boost::interprocess::offset_ptr<void>) * total_table_num, CXLMemory::INDEX_ALLOCATION));
 
             auto savingsTableID = savings::tableID;
             cxl_tbl_vecs[savingsTableID].resize(partitionNum);
             auto savings_cxl_hashtables = reinterpret_cast<CCHashTable *>(
-                cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CCHashTable) * partitionNum,
-                    CXLMemory::INDEX_ALLOCATION));
+                cxl_memory.cxlalloc_malloc_wrapper(sizeof(CCHashTable) * partitionNum, CXLMemory::INDEX_ALLOCATION));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &savings_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
-                cxl_table_ptrs[savingsTableID * partitionNum + i] =
-                    reinterpret_cast<void *>(cxl_table);
-                cxl_tbl_vecs[savingsTableID][i] =
-                    new CXLTableHashMap<savings::key>(cxl_table, savingsTableID,
-                                                      i);
+                cxl_table_ptrs[savingsTableID * partitionNum + i] = reinterpret_cast<void *>(cxl_table);
+                cxl_tbl_vecs[savingsTableID][i] = new CXLTableHashMap<savings::key>(cxl_table, savingsTableID, i);
             }
 
             auto checkingTableID = checking::tableID;
             cxl_tbl_vecs[checkingTableID].resize(partitionNum);
             auto checking_cxl_hashtables = reinterpret_cast<CCHashTable *>(
-                cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CCHashTable) * partitionNum,
-                    CXLMemory::INDEX_ALLOCATION));
+                cxl_memory.cxlalloc_malloc_wrapper(sizeof(CCHashTable) * partitionNum, CXLMemory::INDEX_ALLOCATION));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &checking_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
-                cxl_table_ptrs[checkingTableID * partitionNum + i] =
-                    reinterpret_cast<void *>(cxl_table);
-                cxl_tbl_vecs[checkingTableID][i] =
-                    new CXLTableHashMap<checking::key>(cxl_table,
-                                                       checkingTableID, i);
+                cxl_table_ptrs[checkingTableID * partitionNum + i] = reinterpret_cast<void *>(cxl_table);
+                cxl_tbl_vecs[checkingTableID][i] = new CXLTableHashMap<checking::key>(cxl_table, checkingTableID, i);
             }
 
-            CXLMemory::commit_shared_data_initialization(
-                CXLMemory::cxl_data_migration_root_index, cxl_table_ptrs);
+            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index, cxl_table_ptrs);
             LOG(INFO) << "SmallBank initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
             void *tmp = NULL;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(
-                CXLMemory::cxl_data_migration_root_index, &tmp);
+            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index, &tmp);
             boost::interprocess::offset_ptr<void> *cxl_table_ptrs =
                 reinterpret_cast<boost::interprocess::offset_ptr<void> *>(tmp);
 
             auto savingsTableID = savings::tableID;
             cxl_tbl_vecs[savingsTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CCHashTable *>(
-                    cxl_table_ptrs[savingsTableID * partitionNum + i].get());
-                cxl_tbl_vecs[savingsTableID][i] =
-                    new CXLTableHashMap<savings::key>(cxl_table, savingsTableID,
-                                                      i);
+                auto cxl_table =
+                    reinterpret_cast<CCHashTable *>(cxl_table_ptrs[savingsTableID * partitionNum + i].get());
+                cxl_tbl_vecs[savingsTableID][i] = new CXLTableHashMap<savings::key>(cxl_table, savingsTableID, i);
             }
 
             auto checkingTableID = checking::tableID;
             cxl_tbl_vecs[checkingTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CCHashTable *>(
-                    cxl_table_ptrs[checkingTableID * partitionNum + i].get());
-                cxl_tbl_vecs[checkingTableID][i] =
-                    new CXLTableHashMap<checking::key>(cxl_table,
-                                                       checkingTableID, i);
+                auto cxl_table =
+                    reinterpret_cast<CCHashTable *>(cxl_table_ptrs[checkingTableID * partitionNum + i].get());
+                cxl_tbl_vecs[checkingTableID][i] = new CXLTableHashMap<checking::key>(cxl_table, checkingTableID, i);
             }
             LOG(INFO) << "SmallBank retrieves data migration metadata";
         }
@@ -312,8 +257,7 @@ class Database {
     }
 
     void move_all_tables_into_cxl(
-        std::function<migration_result(
-            ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
+        std::function<migration_result(ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
             move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
@@ -323,8 +267,7 @@ class Database {
     }
 
     void move_non_part_tables_into_cxl(
-        std::function<migration_result(
-            ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
+        std::function<migration_result(ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)>
             move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
@@ -342,8 +285,7 @@ class Database {
         std::size_t partitionNum = context.partition_num;
         std::size_t totalAccounts = accountsPerPartition * partitionNum;
 
-        for (auto i = partitionID * accountsPerPartition;
-             i < (partitionID + 1) * accountsPerPartition; i++) {
+        for (auto i = partitionID * accountsPerPartition; i < (partitionID + 1) * accountsPerPartition; i++) {
             savings::key key(i);
             savings::value value(1000000000ull); // same as Motor
 
@@ -367,8 +309,7 @@ class Database {
         std::size_t partitionNum = context.partition_num;
         std::size_t totalAccounts = accountsPerPartition * partitionNum;
 
-        for (auto i = partitionID * accountsPerPartition;
-             i < (partitionID + 1) * accountsPerPartition; i++) {
+        for (auto i = partitionID * accountsPerPartition; i < (partitionID + 1) * accountsPerPartition; i++) {
             checking::key key(i);
             checking::value value(1000000000ull); // same as Motor
 

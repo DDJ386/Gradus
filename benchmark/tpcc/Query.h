@@ -84,8 +84,7 @@ struct NewOrderQuery {
 
 class makeNewOrderQuery {
   public:
-    NewOrderQuery operator()(const Context &context, int32_t W_ID,
-                             Random &random) const {
+    NewOrderQuery operator()(const Context &context, int32_t W_ID, Random &random) const {
         NewOrderQuery query;
         // W_ID is constant over the whole measurement interval
         query.W_ID = W_ID;
@@ -121,8 +120,7 @@ class makeNewOrderQuery {
             bool retry;
             do {
                 retry = false;
-                query.INFO[i].OL_I_ID =
-                    random.non_uniform_distribution(8191, 1, 100000);
+                query.INFO[i].OL_I_ID = random.non_uniform_distribution(8191, 1, 100000);
                 for (int k = 0; k < i; k++) {
                     if (query.INFO[k].OL_I_ID == query.INFO[i].OL_I_ID) {
                         retry = true;
@@ -144,25 +142,21 @@ class makeNewOrderQuery {
 
                 // during warm up, we always do remote transactions to quickily
                 // saturate CXL memory
-                if (x <= context.newOrderCrossPartitionProbability &&
-                    context.partition_num > 1) {
+                if (x <= context.newOrderCrossPartitionProbability && context.partition_num > 1) {
                     int32_t OL_SUPPLY_W_ID = W_ID;
                     while (OL_SUPPLY_W_ID == W_ID) {
-                        OL_SUPPLY_W_ID =
-                            random.uniform_dist(1, context.partition_num);
+                        OL_SUPPLY_W_ID = random.uniform_dist(1, context.partition_num);
                     }
                     query.INFO[i].OL_SUPPLY_W_ID = OL_SUPPLY_W_ID;
                     query.num_parts = 2;
                     query.parts[0] = OL_SUPPLY_W_ID - 1;
                     query.parts[1] = W_ID - 1;
                     DCHECK(query.part_granule_count[1] == 0);
-                    query.granules[1][query.part_granule_count[1]++] =
-                        wid_to_granule_id(W_ID, context);
+                    query.granules[1][query.part_granule_count[1]++] = wid_to_granule_id(W_ID, context);
                     part_idx = 0;
                 } else {
                     query.INFO[i].OL_SUPPLY_W_ID = W_ID;
-                    query.granules[0][query.part_granule_count[0]++] =
-                        wid_to_granule_id(W_ID, context);
+                    query.granules[0][query.part_granule_count[0]++] = wid_to_granule_id(W_ID, context);
                     part_idx = 0;
                 }
             } else {
@@ -182,8 +176,7 @@ class makeNewOrderQuery {
                 }
             }
             if (exist == false) {
-                query.granules[part_idx][query.part_granule_count[part_idx]++] =
-                    g;
+                query.granules[part_idx][query.part_granule_count[part_idx]++] = g;
             }
         }
 
@@ -240,8 +233,7 @@ struct PaymentQuery {
 
 class makePaymentQuery {
   public:
-    PaymentQuery operator()(const Context &context, int32_t W_ID,
-                            Random &random) const {
+    PaymentQuery operator()(const Context &context, int32_t W_ID, Random &random) const {
         PaymentQuery query;
 
         // W_ID is constant over the whole measurement interval
@@ -257,12 +249,9 @@ class makePaymentQuery {
 
         query.D_ID = random.uniform_dist(1, 10);
 
-        query.granules[0][query.part_granule_count[0]++] =
-            did_to_granule_id(query.D_ID, context);
-        if (query.granules[0][query.part_granule_count[0] - 1] !=
-            wid_to_granule_id(query.W_ID, context))
-            query.granules[0][query.part_granule_count[0]++] =
-                wid_to_granule_id(query.W_ID, context);
+        query.granules[0][query.part_granule_count[0]++] = did_to_granule_id(query.D_ID, context);
+        if (query.granules[0][query.part_granule_count[0] - 1] != wid_to_granule_id(query.W_ID, context))
+            query.granules[0][query.part_granule_count[0]++] = wid_to_granule_id(query.W_ID, context);
 
         // the customer resident warehouse is the home warehouse 85% of the time
         // and is a randomly selected remote warehouse 15% of the time.
@@ -274,8 +263,7 @@ class makePaymentQuery {
 
         // during warm up, we always do remote transactions to quickily saturate
         // CXL memory
-        if (x <= context.paymentCrossPartitionProbability &&
-            context.partition_num > 1) {
+        if (x <= context.paymentCrossPartitionProbability && context.partition_num > 1) {
             // If x <= 15 a customer is selected from a random district number
             // (C_D_ID is randomly selected within [1 .. 10]), and a random
             // remote warehouse number (C_W_ID is randomly selected within the
@@ -292,8 +280,7 @@ class makePaymentQuery {
             query.num_parts = 2;
             query.C_W_ID = C_W_ID;
             query.C_D_ID = random.uniform_dist(1, 10);
-            query.granules[1][query.part_granule_count[1]++] =
-                did_to_granule_id(query.C_D_ID, context);
+            query.granules[1][query.part_granule_count[1]++] = did_to_granule_id(query.C_D_ID, context);
 
             // always use C_ID for remote transactions
             query.C_ID = random.non_uniform_distribution(1023, 1, 3000);
@@ -316,8 +303,7 @@ class makePaymentQuery {
                 // according to Clause 4.3.2.3 from a non-uniform random value
                 // using the NURand(255,0,999) function.
 
-                std::string last_name = random.rand_last_name(
-                    random.non_uniform_distribution(255, 0, 999));
+                std::string last_name = random.rand_last_name(random.non_uniform_distribution(255, 0, 999));
                 query.C_LAST.assign(last_name);
                 query.C_ID = 0;
             } else {
@@ -372,8 +358,7 @@ struct OrderStatusQuery {
 
 class makeOrderStatusQuery {
   public:
-    OrderStatusQuery operator()(const Context &context, int32_t W_ID,
-                                Random &random) const {
+    OrderStatusQuery operator()(const Context &context, int32_t W_ID, Random &random) const {
         OrderStatusQuery query;
 
         // W_ID is constant over the whole measurement interval
@@ -410,8 +395,7 @@ class makeOrderStatusQuery {
             // to Clause 4.3.2.3 from a non-uniform random value using the
             // NURand(255,0,999) function.
 
-            std::string last_name = random.rand_last_name(
-                random.non_uniform_distribution(255, 0, 999));
+            std::string last_name = random.rand_last_name(random.non_uniform_distribution(255, 0, 999));
             query.C_LAST.assign(last_name);
             query.C_ID = 0;
         } else {
@@ -458,8 +442,7 @@ struct DeliveryQuery {
 
 class makeDeliveryQuery {
   public:
-    DeliveryQuery operator()(const Context &context, int32_t W_ID,
-                             Random &random, uint64_t sub_query_id) const {
+    DeliveryQuery operator()(const Context &context, int32_t W_ID, Random &random, uint64_t sub_query_id) const {
         DeliveryQuery query;
 
         // W_ID is constant over the whole measurement interval
@@ -517,8 +500,7 @@ struct StockLevelQuery {
 
 class makeStockLevelQuery {
   public:
-    StockLevelQuery operator()(const Context &context, int32_t W_ID,
-                               Random &random) const {
+    StockLevelQuery operator()(const Context &context, int32_t W_ID, Random &random) const {
         StockLevelQuery query;
 
         // Each terminal must use a unique value of (W_ID, D_ID) that is
@@ -573,8 +555,7 @@ struct TestQuery {
 
 class makeTestQuery {
   public:
-    TestQuery operator()(const Context &context, int32_t W_ID,
-                         Random &random) const {
+    TestQuery operator()(const Context &context, int32_t W_ID, Random &random) const {
         TestQuery query;
 
         query.W_ID = W_ID;

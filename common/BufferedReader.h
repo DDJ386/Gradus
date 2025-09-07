@@ -14,12 +14,10 @@ namespace star {
 class BufferedReader {
   public:
     BufferedReader(Socket &socket)
-        : use_cxl_transport(false), socket(&socket), cxl_ringbuffer(nullptr),
-          bytes_read(0), bytes_total(0) {}
+        : use_cxl_transport(false), socket(&socket), cxl_ringbuffer(nullptr), bytes_read(0), bytes_total(0) {}
 
     BufferedReader(MPSCRingBuffer &cxl_ringbuffer)
-        : use_cxl_transport(true), socket(nullptr),
-          cxl_ringbuffer(&cxl_ringbuffer), bytes_read(0), bytes_total(0) {}
+        : use_cxl_transport(true), socket(nullptr), cxl_ringbuffer(&cxl_ringbuffer), bytes_read(0), bytes_total(0) {}
 
     // BufferedReader is not copyable
     BufferedReader(const BufferedReader &) = delete;
@@ -29,9 +27,8 @@ class BufferedReader {
     // BufferedReader is movable
 
     BufferedReader(BufferedReader &&that)
-        : use_cxl_transport(that.use_cxl_transport), socket(that.socket),
-          cxl_ringbuffer(that.cxl_ringbuffer), bytes_read(that.bytes_read),
-          bytes_total(that.bytes_total) {
+        : use_cxl_transport(that.use_cxl_transport), socket(that.socket), cxl_ringbuffer(that.cxl_ringbuffer),
+          bytes_read(that.bytes_read), bytes_total(that.bytes_total) {
         that.use_cxl_transport = false;
         that.socket = nullptr;
         that.cxl_ringbuffer = nullptr;
@@ -64,10 +61,8 @@ class BufferedReader {
         }
 
         // read header and deadbeef;
-        auto header =
-            *reinterpret_cast<Message::header_type *>(buffer + bytes_read);
-        auto deadbeef = *reinterpret_cast<Message::deadbeef_type *>(
-            buffer + bytes_read + sizeof(header));
+        auto header = *reinterpret_cast<Message::header_type *>(buffer + bytes_read);
+        auto deadbeef = *reinterpret_cast<Message::deadbeef_type *>(buffer + bytes_read + sizeof(header));
 
         // check deadbeaf
         DCHECK(deadbeef == Message::DEADBEEF);
@@ -115,11 +110,9 @@ class BufferedReader {
         // read new message
         long bytes_received = 0;
         if (use_cxl_transport == false)
-            bytes_received = socket->read_async(buffer + bytes_total,
-                                                BUFFER_SIZE - bytes_total);
+            bytes_received = socket->read_async(buffer + bytes_total, BUFFER_SIZE - bytes_total);
         else
-            bytes_received = cxl_ringbuffer->recv(buffer + bytes_total,
-                                                  BUFFER_SIZE - bytes_total);
+            bytes_received = cxl_ringbuffer->recv(buffer + bytes_total, BUFFER_SIZE - bytes_total);
 
         read_calls++;
         if (bytes_received > 0) {
@@ -135,10 +128,8 @@ class BufferedReader {
         }
 
         // read header and deadbeef;
-        auto header =
-            *reinterpret_cast<Message::header_type *>(buffer + bytes_read);
-        auto deadbeef = *reinterpret_cast<Message::deadbeef_type *>(
-            buffer + bytes_read + sizeof(header));
+        auto header = *reinterpret_cast<Message::header_type *>(buffer + bytes_read);
+        auto deadbeef = *reinterpret_cast<Message::deadbeef_type *>(buffer + bytes_read + sizeof(header));
 
         // check deadbeaf
         DCHECK(deadbeef == Message::DEADBEEF);

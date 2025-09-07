@@ -9,13 +9,7 @@
 namespace star {
 namespace tpcc {
 
-enum class TPCCWorkloadType {
-    TEST,
-    NEW_ORDER_ONLY,
-    PAYMENT_ONLY,
-    MIXED,
-    FIRST_TWO
-};
+enum class TPCCWorkloadType { TEST, NEW_ORDER_ONLY, PAYMENT_ONLY, MIXED, FIRST_TWO };
 
 class Context : public star::Context {
   public:
@@ -35,8 +29,7 @@ class Context : public star::Context {
         c.newOrderCrossPartitionProbability = 100;
         c.paymentCrossPartitionProbability = 100;
         c.operation_replication = false;
-        c.star_sync_in_single_master_phase =
-            this->star_sync_in_single_master_phase;
+        c.star_sync_in_single_master_phase = this->star_sync_in_single_master_phase;
         return c;
     }
 

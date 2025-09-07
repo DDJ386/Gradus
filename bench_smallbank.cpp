@@ -34,8 +34,7 @@ int main(int argc, char *argv[]) {
         star::Zipf::globalZipf().init(context.accountsPerPartition, FLAGS_zipf);
     }
 
-    LOG(INFO) << "crossPartitionProbability = "
-              << context.crossPartitionProbability;
+    LOG(INFO) << "crossPartitionProbability = " << context.crossPartitionProbability;
     LOG(INFO) << "accountsPerPartition = " << context.accountsPerPartition;
     LOG(INFO) << "granules_per_partition = " << context.granules_per_partition;
     LOG(INFO) << "Zipf Theta = " << FLAGS_zipf;

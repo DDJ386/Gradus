@@ -12,9 +12,8 @@ namespace star {
 class CCHashTable {
   public:
     CCHashTable(uint64_t bucket_cnt) : bucket_cnt(bucket_cnt) {
-        buckets =
-            reinterpret_cast<CCBucket *>(cxl_memory.cxlalloc_malloc_wrapper(
-                sizeof(CCBucket) * bucket_cnt, CXLMemory::INDEX_ALLOCATION));
+        buckets = reinterpret_cast<CCBucket *>(
+            cxl_memory.cxlalloc_malloc_wrapper(sizeof(CCBucket) * bucket_cnt, CXLMemory::INDEX_ALLOCATION));
         for (int i = 0; i < bucket_cnt; i++)
             new (&buckets[i]) CCBucket();
     }
@@ -79,8 +78,7 @@ class CCHashTable {
             node = find_node(key);
             if (node == nullptr) {
                 node = reinterpret_cast<CCNode *>(
-                    cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(CCNode), CXLMemory::INDEX_ALLOCATION));
+                    cxl_memory.cxlalloc_malloc_wrapper(sizeof(CCNode), CXLMemory::INDEX_ALLOCATION));
                 new (node) CCNode(key);
                 ret = node->rows.insert(row); // insert row into node
                 DCHECK(ret == true);
@@ -89,8 +87,7 @@ class CCHashTable {
             } else {
                 // TODO. should differentiate between unique vs. nonunique
                 // indexes.
-                ret = node->rows.insert(
-                    row); // insert can fail if the row already exists
+                ret = node->rows.insert(row); // insert can fail if the row already exists
             }
             pthread_spin_unlock(&latch);
             return ret;
@@ -127,9 +124,7 @@ class CCHashTable {
         pthread_spinlock_t latch;
     };
 
-    uint64_t hash(uint64_t key) {
-        return (key ^ (key / bucket_cnt)) % bucket_cnt;
-    }
+    uint64_t hash(uint64_t key) { return (key ^ (key / bucket_cnt)) % bucket_cnt; }
 
     boost::interprocess::offset_ptr<CCBucket> buckets;
     uint64_t bucket_cnt;

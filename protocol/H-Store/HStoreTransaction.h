@@ -21,17 +21,13 @@ namespace star {
 // A compressed form of lock_buckets for replication and determinstic replay of
 // the SP transactions
 struct lock_bitmap {
-    inline uint64_t upAlignY(uint64_t x, uint64_t y) {
-        return (x + (y - 1)) & ~(y - 1);
-    }
+    inline uint64_t upAlignY(uint64_t x, uint64_t y) { return (x + (y - 1)) & ~(y - 1); }
 
-    lock_bitmap()
-        : num_locks_aligned(0), num_words(0), bitmap(num_words, 0), ref_cnt(0) {
-    }
+    lock_bitmap() : num_locks_aligned(0), num_words(0), bitmap(num_words, 0), ref_cnt(0) {}
 
     lock_bitmap(int num_locks)
-        : num_locks_aligned(upAlignY(num_locks, 64)),
-          num_words(num_locks_aligned / 64), bitmap(num_words, 0), ref_cnt(0) {}
+        : num_locks_aligned(upAlignY(num_locks, 64)), num_words(num_locks_aligned / 64), bitmap(num_words, 0),
+          ref_cnt(0) {}
 
     ~lock_bitmap() { CHECK(ref_cnt == 0); }
 
@@ -93,11 +89,10 @@ class HStoreTransaction {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    HStoreTransaction(std::size_t coordinator_id, std::size_t partition_id,
-                      Partitioner &partitioner, std::size_t ith_replica)
-        : coordinator_id(coordinator_id), partition_id(partition_id),
-          startTime(std::chrono::steady_clock::now()), partitioner(partitioner),
-          ith_replica(ith_replica) {
+    HStoreTransaction(std::size_t coordinator_id, std::size_t partition_id, Partitioner &partitioner,
+                      std::size_t ith_replica)
+        : coordinator_id(coordinator_id), partition_id(partition_id), startTime(std::chrono::steady_clock::now()),
+          partitioner(partitioner), ith_replica(ith_replica) {
         lock_status.locks_states.reserve(10);
         reset();
         tries = 0;
@@ -114,62 +109,39 @@ class HStoreTransaction {
     std::size_t commit_write_back_time_us = 0;
     std::size_t remote_work_time_us = 0;
     std::size_t local_work_time_us = 0;
-    std::size_t stall_time_us =
-        0; // Waiting for locks (partition-level or row-level) due to conflicts
+    std::size_t stall_time_us = 0; // Waiting for locks (partition-level or row-level) due to conflicts
 
     std::size_t commit_prepare_time_us = 0;
     std::size_t commit_persistence_time_us = 0;
     std::size_t commit_replication_time_us = 0;
-    virtual void record_commit_replication_time(uint64_t us) {
-        commit_replication_time_us += us;
-    }
+    virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
-    virtual size_t get_commit_replication_time() {
-        return commit_replication_time_us;
-    }
-    virtual void record_commit_persistence_time(uint64_t us) {
-        commit_persistence_time_us += us;
-    }
+    virtual size_t get_commit_replication_time() { return commit_replication_time_us; }
+    virtual void record_commit_persistence_time(uint64_t us) { commit_persistence_time_us += us; }
 
-    virtual size_t get_commit_persistence_time() {
-        return commit_persistence_time_us;
-    }
+    virtual size_t get_commit_persistence_time() { return commit_persistence_time_us; }
 
-    virtual void record_commit_prepare_time(uint64_t us) {
-        commit_prepare_time_us += us;
-    }
+    virtual void record_commit_prepare_time(uint64_t us) { commit_prepare_time_us += us; }
 
     virtual size_t get_commit_prepare_time() { return commit_prepare_time_us; }
 
-    virtual void record_remote_work_time(uint64_t us) {
-        remote_work_time_us += us;
-    }
+    virtual void record_remote_work_time(uint64_t us) { remote_work_time_us += us; }
 
     virtual size_t get_remote_work_time() { return remote_work_time_us; }
 
-    virtual void record_local_work_time(uint64_t us) {
-        local_work_time_us += us;
-    }
+    virtual void record_local_work_time(uint64_t us) { local_work_time_us += us; }
 
     virtual size_t get_local_work_time() { return local_work_time_us; }
 
-    virtual void record_commit_work_time(uint64_t us) {
-        commit_work_time_us += us;
-    }
+    virtual void record_commit_work_time(uint64_t us) { commit_work_time_us += us; }
 
     virtual size_t get_commit_work_time() { return commit_work_time_us; }
 
-    virtual void record_commit_write_back_time(uint64_t us) {
-        commit_write_back_time_us += us;
-    }
+    virtual void record_commit_write_back_time(uint64_t us) { commit_write_back_time_us += us; }
 
-    virtual size_t get_commit_write_back_time() {
-        return commit_write_back_time_us;
-    }
+    virtual size_t get_commit_write_back_time() { return commit_write_back_time_us; }
 
-    virtual void record_commit_unlock_time(uint64_t us) {
-        commit_unlock_time_us += us;
-    }
+    virtual void record_commit_unlock_time(uint64_t us) { commit_unlock_time_us += us; }
 
     virtual size_t get_commit_unlock_time() { return commit_unlock_time_us; }
 
@@ -213,22 +185,18 @@ class HStoreTransaction {
     // Which replica this txn runs on
     virtual const std::string serialize(std::size_t ith_replica = 0) = 0;
 
-    virtual ITable *getTable(size_t tableId, size_t partitionId) {
-        return get_table(tableId, partitionId);
-    }
+    virtual ITable *getTable(size_t tableId, size_t partitionId) { return get_table(tableId, partitionId); }
 
     virtual TransactionResult execute(std::size_t worker_id) = 0;
 
     virtual void reset_query() = 0;
 
     int to_lock_id(int partition_id, int granule_id) {
-        return partition_id * this->context->granules_per_partition +
-               granule_id;
+        return partition_id * this->context->granules_per_partition + granule_id;
     }
     template <class KeyType, class ValueType>
-    void search_local_index(std::size_t table_id, std::size_t partition_id,
-                            const KeyType &key, ValueType &value, bool readonly,
-                            int granule_id = 0) {
+    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+                            bool readonly, int granule_id = 0) {
         if (execution_phase) {
             return;
         }
@@ -249,8 +217,7 @@ class HStoreTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_read(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &key, ValueType &value,
+    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
                          int granule_id = 0) {
         if (execution_phase) {
             return;
@@ -266,10 +233,8 @@ class HStoreTransaction {
 
         readKey.set_read_lock_request_bit();
 
-        auto lock_status_idx =
-            lock_status.get_lock_index(to_lock_id(partition_id, granule_id));
-        DCHECK(lock_status.get_lock(lock_status_idx).get_success() !=
-               LockStatus::SuccessState::REQUESTED);
+        auto lock_status_idx = lock_status.get_lock_index(to_lock_id(partition_id, granule_id));
+        DCHECK(lock_status.get_lock(lock_status_idx).get_success() != LockStatus::SuccessState::REQUESTED);
         // DCHECK(lock_status.get_lock(lock_status_idx).get_success() ==
         // LockStatus::SuccessState::INIT);
         readKey.set_lock_index(lock_status_idx);
@@ -277,8 +242,7 @@ class HStoreTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_update(std::size_t table_id, std::size_t partition_id,
-                           const KeyType &key, ValueType &value,
+    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
                            int granule_id = 0) {
         if (execution_phase) {
             return;
@@ -294,26 +258,20 @@ class HStoreTransaction {
 
         readKey.set_write_lock_request_bit();
 
-        auto lock_status_idx =
-            lock_status.get_lock_index(to_lock_id(partition_id, granule_id));
+        auto lock_status_idx = lock_status.get_lock_index(to_lock_id(partition_id, granule_id));
         readKey.set_lock_index(lock_status_idx);
-        DCHECK(lock_status.get_lock(lock_status_idx).get_success() !=
-               LockStatus::SuccessState::REQUESTED);
-        if (lock_status.get_lock(lock_status_idx).get_success() ==
-            LockStatus::SuccessState::SUCCEED) {
-            DCHECK(lock_status.get_lock(lock_status_idx).get_mode() !=
-                   LockStatus::LockMode::READ);
+        DCHECK(lock_status.get_lock(lock_status_idx).get_success() != LockStatus::SuccessState::REQUESTED);
+        if (lock_status.get_lock(lock_status_idx).get_success() == LockStatus::SuccessState::SUCCEED) {
+            DCHECK(lock_status.get_lock(lock_status_idx).get_mode() != LockStatus::LockMode::READ);
         }
         // DCHECK(lock_status.get_lock(lock_status_idx).get_success() ==
         // LockStatus::SuccessState::INIT);
-        lock_status.get_lock(lock_status_idx)
-            .upgrade_mode(LockStatus::LockMode::WRITE);
+        lock_status.get_lock(lock_status_idx).upgrade_mode(LockStatus::LockMode::WRITE);
         add_to_read_set(readKey);
     }
 
     template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id,
-                const KeyType &key, const ValueType &value,
+    void update(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
                 int granule_id = 0) {
         if (execution_phase) {
             return;
@@ -332,60 +290,47 @@ class HStoreTransaction {
     }
 
     template <class KeyType>
-    void scan_for_read(std::size_t table_id, std::size_t partition_id,
-                       const KeyType &min_key, const KeyType &max_key,
-                       uint64_t limit, void *results,
-                       std::size_t granule_id = 0) {
+    void scan_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                       uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_update(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_insert(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_insert(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_delete(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_delete(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType, class ValueType>
-    void insert_row(std::size_t table_id, std::size_t partition_id,
-                    const KeyType &key, const ValueType &value,
+    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
                     std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void delete_row(std::size_t table_id, std::size_t partition_id,
-                    const KeyType &key, std::size_t granule_id = 0) {
+    void delete_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
-    bool process_requests(std::size_t worker_id,
-                          bool last_call_in_transaction = true) {
+    bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
         // cannot use unsigned type in reverse iteration
-        ScopedTimer t_local_work(
-            [&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         for (int i = int(readSet.size()) - 1; i >= 0; i--) {
             // early return
-            if (!readSet[i].get_read_lock_request_bit() &&
-                !readSet[i].get_write_lock_request_bit()) {
+            if (!readSet[i].get_read_lock_request_bit() && !readSet[i].get_write_lock_request_bit()) {
                 break;
             }
 
@@ -393,15 +338,11 @@ class HStoreTransaction {
             bool success, remote;
             auto lock_idx = readSet[i].get_lock_index();
             bool local_index_read = readSet[i].get_local_index_read_bit();
-            bool write_lock = local_index_read
-                                  ? false
-                                  : lock_status.get_lock(lock_idx).get_mode() ==
-                                        LockStatus::LockMode::WRITE;
-            lock_request_handler(
-                readKey.get_table_id(), readKey.get_partition_id(),
-                readKey.get_granule_id(), i, readKey.get_key(),
-                readKey.get_value(), readSet[i].get_local_index_read_bit(),
-                write_lock, success, remote);
+            bool write_lock =
+                local_index_read ? false : lock_status.get_lock(lock_idx).get_mode() == LockStatus::LockMode::WRITE;
+            lock_request_handler(readKey.get_table_id(), readKey.get_partition_id(), readKey.get_granule_id(), i,
+                                 readKey.get_key(), readKey.get_value(), readSet[i].get_local_index_read_bit(),
+                                 write_lock, success, remote);
 
             if (!remote) {
                 if (!success) {
@@ -423,19 +364,15 @@ class HStoreTransaction {
                             readSet[i].set_write_lock_bit();
                         }
 
-                        DCHECK(lstatus.get_success() !=
-                               LockStatus::SuccessState::FAILED);
+                        DCHECK(lstatus.get_success() != LockStatus::SuccessState::FAILED);
                         lstatus.set_success(LockStatus::SuccessState::SUCCEED);
                     } else {
-                        DCHECK(lstatus.get_success() !=
-                               LockStatus::SuccessState::SUCCEED);
+                        DCHECK(lstatus.get_success() != LockStatus::SuccessState::SUCCEED);
                         lstatus.set_success(LockStatus::SuccessState::FAILED);
                     }
                 } else {
-                    DCHECK(lstatus.get_success() !=
-                           LockStatus::SuccessState::SUCCEED);
-                    DCHECK(lstatus.get_success() !=
-                           LockStatus::SuccessState::FAILED);
+                    DCHECK(lstatus.get_success() != LockStatus::SuccessState::SUCCEED);
+                    DCHECK(lstatus.get_success() != LockStatus::SuccessState::FAILED);
                     lstatus.set_success(LockStatus::SuccessState::REQUESTED);
                 }
             }
@@ -445,9 +382,7 @@ class HStoreTransaction {
         t_local_work.end();
         if (synchronous) {
             if (pendingResponses > 0) {
-                ScopedTimer t_remote_work([&, this](uint64_t us) {
-                    this->record_remote_work_time(us);
-                });
+                ScopedTimer t_remote_work([&, this](uint64_t us) { this->record_remote_work_time(us); });
                 message_flusher();
                 while (pendingResponses > 0) {
                     remote_request_handler(0);
@@ -492,8 +427,8 @@ class HStoreTransaction {
 
     // table id, partition id, key, value, local_index_read?, write_lock?,
     // success?, remote?
-    std::function<void(std::size_t, std::size_t, std::size_t, uint32_t,
-                       const void *, void *, bool, bool, bool &, bool &)>
+    std::function<void(std::size_t, std::size_t, std::size_t, uint32_t, const void *, void *, bool, bool, bool &,
+                       bool &)>
         lock_request_handler;
     // processed a request?
     std::function<std::size_t(std::size_t)> remote_request_handler;
@@ -515,8 +450,7 @@ class HStoreTransaction {
         char success_state; // SuccessState
         bool released;
         LockStatus(int lock_id, LockMode mode = LockMode::READ)
-            : last_writer(0), lock_id(lock_id), mode(mode),
-              success_state(SuccessState::INIT), released(false) {}
+            : last_writer(0), lock_id(lock_id), mode(mode), success_state(SuccessState::INIT), released(false) {}
 
         void upgrade_mode(LockMode mode) {
             if (mode == WRITE) {
@@ -528,9 +462,7 @@ class HStoreTransaction {
 
         int get_lock_id() { return lock_id; }
 
-        void set_success(SuccessState success_state) {
-            this->success_state = (char)success_state;
-        }
+        void set_success(SuccessState success_state) { this->success_state = (char)success_state; }
 
         SuccessState get_success() { return (SuccessState)success_state; }
 
@@ -538,9 +470,7 @@ class HStoreTransaction {
 
         bool get_released() { return released; }
 
-        void set_last_writer(uint64_t last_writer) {
-            this->last_writer = last_writer;
-        }
+        void set_last_writer(uint64_t last_writer) { this->last_writer = last_writer; }
 
         uint64_t get_last_writer() { return last_writer; }
 
@@ -607,9 +537,7 @@ class HStoreTransaction {
         lock_status.deserialize_from(dec);
     }
 
-    virtual void serialize_lock_status(Encoder &enc) {
-        lock_status.serialize(enc);
-    }
+    virtual void serialize_lock_status(Encoder &enc) { lock_status.serialize(enc); }
 
     LockStatusManager lock_status;
 

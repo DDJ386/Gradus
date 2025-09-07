@@ -181,13 +181,10 @@ class CalvinRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() {
-        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
-    }
+    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
 
     uint64_t get_local_index_read_bit() const {
-        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) &
-               LOCAL_INDEX_READ_BIT_MASK;
+        return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
     }
 
     // read lock bit
@@ -197,13 +194,9 @@ class CalvinRWKey {
         bitvec |= READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET;
     }
 
-    void clear_read_lock_bit() {
-        bitvec &= ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);
-    }
+    void clear_read_lock_bit() { bitvec &= ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
 
-    uint64_t get_read_lock_bit() const {
-        return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK;
-    }
+    uint64_t get_read_lock_bit() const { return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
 
     // write lock bit
 
@@ -212,13 +205,9 @@ class CalvinRWKey {
         bitvec |= WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET;
     }
 
-    void clear_write_lock_bit() {
-        bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
-    }
+    void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    uint64_t get_write_lock_bit() const {
-        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
-    }
+    uint64_t get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
 
     // read lock request bit
 
@@ -227,13 +216,10 @@ class CalvinRWKey {
         bitvec |= READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_read_lock_request_bit() {
-        bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET);
-    }
+    void clear_read_lock_request_bit() { bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET); }
 
     uint64_t get_read_lock_request_bit() const {
-        return (bitvec >> READ_LOCK_REQUEST_BIT_OFFSET) &
-               READ_LOCK_REQUEST_BIT_MASK;
+        return (bitvec >> READ_LOCK_REQUEST_BIT_OFFSET) & READ_LOCK_REQUEST_BIT_MASK;
     }
 
     // write lock request bit
@@ -243,14 +229,10 @@ class CalvinRWKey {
         bitvec |= WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_write_lock_request_bit() {
-        bitvec &=
-            ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET);
-    }
+    void clear_write_lock_request_bit() { bitvec &= ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET); }
 
     uint64_t get_write_lock_request_bit() const {
-        return (bitvec >> WRITE_LOCK_REQUEST_BIT_OFFSET) &
-               WRITE_LOCK_REQUEST_BIT_MASK;
+        return (bitvec >> WRITE_LOCK_REQUEST_BIT_OFFSET) & WRITE_LOCK_REQUEST_BIT_MASK;
     }
 
     // prepare processed bit
@@ -260,31 +242,25 @@ class CalvinRWKey {
         bitvec |= PREPARE_PROCESSED_BIT_MASK << PREPARE_PROCESSED_BIT_OFFSET;
     }
 
-    void clear_prepare_processed_bit() {
-        bitvec &= ~(PREPARE_PROCESSED_BIT_MASK << PREPARE_PROCESSED_BIT_OFFSET);
-    }
+    void clear_prepare_processed_bit() { bitvec &= ~(PREPARE_PROCESSED_BIT_MASK << PREPARE_PROCESSED_BIT_OFFSET); }
 
     uint64_t get_prepare_processed_bit() const {
-        return (bitvec >> PREPARE_PROCESSED_BIT_OFFSET) &
-               PREPARE_PROCESSED_BIT_MASK;
+        return (bitvec >> PREPARE_PROCESSED_BIT_OFFSET) & PREPARE_PROCESSED_BIT_MASK;
     }
 
     // execution processed bit
 
     void set_execution_processed_bit() {
         clear_execution_processed_bit();
-        bitvec |= EXECUTION_PROCESSED_BIT_MASK
-                  << EXECUTION_PROCESSED_BIT_OFFSET;
+        bitvec |= EXECUTION_PROCESSED_BIT_MASK << EXECUTION_PROCESSED_BIT_OFFSET;
     }
 
     void clear_execution_processed_bit() {
-        bitvec &=
-            ~(EXECUTION_PROCESSED_BIT_MASK << EXECUTION_PROCESSED_BIT_OFFSET);
+        bitvec &= ~(EXECUTION_PROCESSED_BIT_MASK << EXECUTION_PROCESSED_BIT_OFFSET);
     }
 
     uint64_t get_execution_processed_bit() const {
-        return (bitvec >> EXECUTION_PROCESSED_BIT_OFFSET) &
-               EXECUTION_PROCESSED_BIT_MASK;
+        return (bitvec >> EXECUTION_PROCESSED_BIT_OFFSET) & EXECUTION_PROCESSED_BIT_MASK;
     }
     // table id
 
@@ -296,9 +272,7 @@ class CalvinRWKey {
 
     void clear_table_id() { bitvec &= ~(TABLE_ID_MASK << TABLE_ID_OFFSET); }
 
-    uint64_t get_table_id() const {
-        return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK;
-    }
+    uint64_t get_table_id() const { return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK; }
     // partition id
 
     void set_partition_id(uint64_t partition_id) {
@@ -307,13 +281,9 @@ class CalvinRWKey {
         bitvec |= partition_id << PARTITION_ID_OFFSET;
     }
 
-    void clear_partition_id() {
-        bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET);
-    }
+    void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const {
-        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
-    }
+    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
 
     // tid
     uint64_t get_tid() const { return tid; }

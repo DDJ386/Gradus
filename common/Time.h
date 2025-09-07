@@ -12,9 +12,7 @@ class Time {
   public:
     static uint64_t now() {
         auto now = std::chrono::steady_clock::now();
-        return std::chrono::duration_cast<std::chrono::nanoseconds>(now -
-                                                                    startTime)
-            .count();
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(now - startTime).count();
     }
 
     static std::chrono::steady_clock::time_point startTime;
@@ -31,9 +29,8 @@ class ScopedTimer {
         ended = false;
     }
     void end() {
-        auto us = std::chrono::duration_cast<std::chrono::microseconds>(
-                      std::chrono::steady_clock::now() - startTime)
-                      .count();
+        auto us =
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTime).count();
         call_on_destructor(us);
         ended = true;
     }

@@ -15,16 +15,14 @@ namespace star {
 
 class CXLTransport {
   public:
-    CXLTransport(MPSCRingBuffer *cxl_ringbuffers)
-        : cxl_ringbuffers(cxl_ringbuffers) {}
+    CXLTransport(MPSCRingBuffer *cxl_ringbuffers) : cxl_ringbuffers(cxl_ringbuffers) {}
 
     void send(Message *message) {
         auto dest_node_id = message->get_dest_node_id();
         auto message_length = message->get_message_length();
 
         uint64_t bytes_sent = 0;
-        bytes_sent = cxl_ringbuffers[dest_node_id].send(message->get_raw_ptr(),
-                                                        message_length);
+        bytes_sent = cxl_ringbuffers[dest_node_id].send(message->get_raw_ptr(), message_length);
         CHECK(bytes_sent == message_length);
     }
 

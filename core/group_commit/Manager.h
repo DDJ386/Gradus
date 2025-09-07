@@ -13,8 +13,7 @@ class Manager : public star::Manager {
   public:
     using base_type = star::Manager;
 
-    Manager(std::size_t coordinator_id, std::size_t id, const Context &context,
-            std::atomic<bool> &stopFlag)
+    Manager(std::size_t coordinator_id, std::size_t id, const Context &context, std::atomic<bool> &stopFlag)
         : base_type(coordinator_id, id, context, stopFlag) {}
 
     void coordinator_start() override {
@@ -26,8 +25,7 @@ class Manager : public star::Manager {
             n_completed_workers.store(0);
             signal_worker(ExecutorStatus::START);
             wait_all_workers_start();
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(context.group_time));
+            std::this_thread::sleep_for(std::chrono::milliseconds(context.group_time));
             set_worker_status(ExecutorStatus::STOP);
             wait_all_workers_finish();
             broadcast_stop();

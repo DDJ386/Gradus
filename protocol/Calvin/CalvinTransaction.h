@@ -19,11 +19,10 @@ class CalvinTransaction {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    CalvinTransaction(std::size_t coordinator_id, std::size_t partition_id,
-                      Partitioner &partitioner, std::size_t ith_replica)
-        : coordinator_id(coordinator_id), partition_id(partition_id),
-          startTime(std::chrono::steady_clock::now()), partitioner(partitioner),
-          ith_replica(ith_replica) {
+    CalvinTransaction(std::size_t coordinator_id, std::size_t partition_id, Partitioner &partitioner,
+                      std::size_t ith_replica)
+        : coordinator_id(coordinator_id), partition_id(partition_id), startTime(std::chrono::steady_clock::now()),
+          partitioner(partitioner), ith_replica(ith_replica) {
         lock_request_for_coordinators.resize(partitioner.total_coordinators());
         reset();
     }
@@ -64,62 +63,39 @@ class CalvinTransaction {
     std::size_t commit_write_back_time_us = 0;
     std::size_t remote_work_time_us = 0;
     std::size_t local_work_time_us = 0;
-    std::size_t stall_time_us =
-        0; // Waiting for locks (partition-level or row-level) due to conflicts
+    std::size_t stall_time_us = 0; // Waiting for locks (partition-level or row-level) due to conflicts
 
     std::size_t commit_prepare_time_us = 0;
     std::size_t commit_persistence_time_us = 0;
     std::size_t commit_replication_time_us = 0;
-    virtual void record_commit_replication_time(uint64_t us) {
-        commit_replication_time_us += us;
-    }
+    virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
-    virtual size_t get_commit_replication_time() {
-        return commit_replication_time_us;
-    }
-    virtual void record_commit_persistence_time(uint64_t us) {
-        commit_persistence_time_us += us;
-    }
+    virtual size_t get_commit_replication_time() { return commit_replication_time_us; }
+    virtual void record_commit_persistence_time(uint64_t us) { commit_persistence_time_us += us; }
 
-    virtual size_t get_commit_persistence_time() {
-        return commit_persistence_time_us;
-    }
+    virtual size_t get_commit_persistence_time() { return commit_persistence_time_us; }
 
-    virtual void record_commit_prepare_time(uint64_t us) {
-        commit_prepare_time_us += us;
-    }
+    virtual void record_commit_prepare_time(uint64_t us) { commit_prepare_time_us += us; }
 
     virtual size_t get_commit_prepare_time() { return commit_prepare_time_us; }
 
-    virtual void record_remote_work_time(uint64_t us) {
-        remote_work_time_us += us;
-    }
+    virtual void record_remote_work_time(uint64_t us) { remote_work_time_us += us; }
 
     virtual size_t get_remote_work_time() { return remote_work_time_us; }
 
-    virtual void record_local_work_time(uint64_t us) {
-        local_work_time_us += us;
-    }
+    virtual void record_local_work_time(uint64_t us) { local_work_time_us += us; }
 
     virtual size_t get_local_work_time() { return local_work_time_us; }
 
-    virtual void record_commit_work_time(uint64_t us) {
-        commit_work_time_us += us;
-    }
+    virtual void record_commit_work_time(uint64_t us) { commit_work_time_us += us; }
 
     virtual size_t get_commit_work_time() { return commit_work_time_us; }
 
-    virtual void record_commit_write_back_time(uint64_t us) {
-        commit_write_back_time_us += us;
-    }
+    virtual void record_commit_write_back_time(uint64_t us) { commit_write_back_time_us += us; }
 
-    virtual size_t get_commit_write_back_time() {
-        return commit_write_back_time_us;
-    }
+    virtual size_t get_commit_write_back_time() { return commit_write_back_time_us; }
 
-    virtual void record_commit_unlock_time(uint64_t us) {
-        commit_unlock_time_us += us;
-    }
+    virtual void record_commit_unlock_time(uint64_t us) { commit_unlock_time_us += us; }
 
     virtual size_t get_commit_unlock_time() { return commit_unlock_time_us; }
 
@@ -143,9 +119,7 @@ class CalvinTransaction {
 
     virtual const std::string serialize(std::size_t ith_replica = 0) = 0;
 
-    virtual ITable *getTable(size_t tableId, size_t partitionId) {
-        return get_table(tableId, partitionId);
-    }
+    virtual ITable *getTable(size_t tableId, size_t partitionId) { return get_table(tableId, partitionId); }
 
     void reset() {
         for (size_t i = 0; i < partitioner.total_coordinators(); ++i) {
@@ -174,9 +148,8 @@ class CalvinTransaction {
     virtual void reset_query() = 0;
 
     template <class KeyType, class ValueType>
-    void search_local_index(std::size_t table_id, std::size_t partition_id,
-                            const KeyType &key, ValueType &value, bool readonly,
-                            std::size_t granule_id = 0) {
+    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+                            bool readonly, std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
         }
@@ -194,8 +167,7 @@ class CalvinTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_read(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &key, ValueType &value,
+    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
                          std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -215,8 +187,7 @@ class CalvinTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_update(std::size_t table_id, std::size_t partition_id,
-                           const KeyType &key, ValueType &value,
+    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
                            std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -235,8 +206,7 @@ class CalvinTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id,
-                const KeyType &key, const ValueType &value,
+    void update(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
                 std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -255,47 +225,37 @@ class CalvinTransaction {
     }
 
     template <class KeyType>
-    void scan_for_read(std::size_t table_id, std::size_t partition_id,
-                       const KeyType &min_key, const KeyType &max_key,
-                       uint64_t limit, void *results,
-                       std::size_t granule_id = 0) {
+    void scan_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                       uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_update(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_insert(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_insert(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_delete(std::size_t table_id, std::size_t partition_id,
-                         const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results,
-                         std::size_t granule_id = 0) {
+    void scan_for_delete(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
+                         uint64_t limit, void *results, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType, class ValueType>
-    void insert_row(std::size_t table_id, std::size_t partition_id,
-                    const KeyType &key, const ValueType &value,
+    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
                     std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void delete_row(std::size_t table_id, std::size_t partition_id,
-                    const KeyType &key, std::size_t granule_id = 0) {
+    void delete_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, std::size_t granule_id = 0) {
         CHECK(0);
     }
 
@@ -324,8 +284,7 @@ class CalvinTransaction {
                     break;
                 }
 
-                if (partitioner.has_master_partition(
-                        readSet[i].get_partition_id())) {
+                if (partitioner.has_master_partition(readSet[i].get_partition_id())) {
                     local_read.fetch_add(1);
                 } else {
                     remote_read.fetch_add(1);
@@ -337,19 +296,13 @@ class CalvinTransaction {
         };
     }
 
-    void
-    setup_process_requests_in_execution_phase(std::size_t n_lock_manager,
-                                              std::size_t n_worker,
-                                              std::size_t replica_group_size) {
+    void setup_process_requests_in_execution_phase(std::size_t n_lock_manager, std::size_t n_worker,
+                                                   std::size_t replica_group_size) {
         // only read the keys with locks from the lock_manager_id
-        process_requests_func = [this, n_lock_manager, n_worker,
-                                 replica_group_size](std::size_t worker_id) {
-            auto lock_manager_id = CalvinHelper::worker_id_to_lock_manager_id(
-                worker_id, n_lock_manager, n_worker);
+        process_requests_func = [this, n_lock_manager, n_worker, replica_group_size](std::size_t worker_id) {
+            auto lock_manager_id = CalvinHelper::worker_id_to_lock_manager_id(worker_id, n_lock_manager, n_worker);
             {
-                ScopedTimer t_local_work([&, this](uint64_t us) {
-                    this->record_local_work_time(us);
-                });
+                ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
                 // cannot use unsigned type in reverse iteration
                 for (int i = int(readSet.size()) - 1; i >= 0; i--) {
@@ -359,8 +312,7 @@ class CalvinTransaction {
                     }
 
                     auto &readKey = readSet[i];
-                    read_handler(worker_id, readKey.get_table_id(),
-                                 readKey.get_partition_id(), id, i,
+                    read_handler(worker_id, readKey.get_table_id(), readKey.get_partition_id(), id, i,
                                  readKey.get_key(), readKey.get_value());
 
                     readSet[i].set_execution_processed_bit();
@@ -369,9 +321,7 @@ class CalvinTransaction {
 
             message_flusher(worker_id);
             if (async == false) {
-                ScopedTimer t_remote_work([&, this](uint64_t us) {
-                    this->record_remote_work_time(us);
-                });
+                ScopedTimer t_remote_work([&, this](uint64_t us) { this->record_remote_work_time(us); });
                 DCHECK(local_read.load() == 0);
                 while (remote_read.load() > 0) {
                     // process remote reads for other workers
@@ -398,8 +348,7 @@ class CalvinTransaction {
         }
     }
 
-    bool process_requests(std::size_t worker_id,
-                          bool last_call_in_transaction = true) {
+    bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
         return process_requests_func(worker_id);
     }
 
@@ -417,12 +366,10 @@ class CalvinTransaction {
     std::function<bool(std::size_t)> process_requests_func;
 
     // table id, partition id, key, value
-    std::function<void(std::size_t, std::size_t, const void *, void *)>
-        local_index_read_handler;
+    std::function<void(std::size_t, std::size_t, const void *, void *)> local_index_read_handler;
 
     // table id, partition id, id, key_offset, key, value
-    std::function<void(std::size_t, std::size_t, std::size_t, std::size_t,
-                       uint32_t, const void *, void *)>
+    std::function<void(std::size_t, std::size_t, std::size_t, std::size_t, uint32_t, const void *, void *)>
         read_handler;
 
     // processed a request?
@@ -436,9 +383,8 @@ class CalvinTransaction {
     std::size_t ith_replica;
     std::vector<bool> active_coordinators;
     std::vector<TransactionLockRequest> lock_request_for_coordinators;
-    std::vector<bool>
-        votes; // votes.size() == lock_request_for_coordinators.size() after
-               // LockResponse Phase
+    std::vector<bool> votes; // votes.size() == lock_request_for_coordinators.size() after
+                             // LockResponse Phase
     bool processed = false;
     Operation operation; // never used
     std::vector<CalvinRWKey> readSet, writeSet;

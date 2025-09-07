@@ -28,8 +28,7 @@ class Random : public star::Random {
 
   private:
     static const std::string &characters() {
-        static std::string characters_ =
-            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        static std::string characters_ = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
         return characters_;
     };
 };
