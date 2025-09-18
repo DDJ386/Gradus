@@ -82,6 +82,6 @@ class SCCManager {
     std::atomic<uint64_t> num_cache_miss{0};
 };
 
-extern SCCManager *scc_manager;
+inline SCCManager *scc_manager;
 
 } // namespace star

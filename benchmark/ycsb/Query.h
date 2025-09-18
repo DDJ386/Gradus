@@ -7,6 +7,7 @@
 #include "benchmark/ycsb/Context.h"
 #include "benchmark/ycsb/Random.h"
 #include "common/Zipf.h"
+#include "core/Partitioner.h"
 #include <vector>
 
 namespace star {

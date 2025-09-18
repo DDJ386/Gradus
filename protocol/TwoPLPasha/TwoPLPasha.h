@@ -550,6 +550,7 @@ template <class Database> class TwoPLPasha {
         return true;
     }
 
+  private:
     void write_and_replicate(TransactionType &txn, uint64_t commit_tid,
                              std::vector<std::unique_ptr<Message>> &messages) {
         auto &readSet = txn.readSet;

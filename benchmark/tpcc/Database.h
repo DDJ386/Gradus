@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <glog/logging.h>
 #include <random>
 #include <thread>
 #include <unordered_map>
@@ -15,18 +16,19 @@
 #include "benchmark/tpcc/Context.h"
 #include "benchmark/tpcc/Random.h"
 #include "benchmark/tpcc/Schema.h"
+#include "common/CXLMemory.h"
 #include "common/Operation.h"
 #include "common/ThreadPool.h"
 #include "common/Time.h"
 #include "common/WALLogger.h"
+#include "core/CXLTable.h"
 #include "core/Checkpoint.h"
-// #include "core/Macros.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include <glog/logging.h>
-
-#include "common/CXLMemory.h"
-#include "core/CXLTable.h"
+#include "protocol/Sundial/SundialMetadata.h"
+#include "protocol/SundialPasha/SundialPashaMetadata.h"
+#include "protocol/TwoPL/TwoPLMetadata.h"
+#include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
 namespace star {
 namespace tpcc {

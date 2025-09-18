@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <boost/algorithm/string.hpp>
 #include <string>
 #include <vector>

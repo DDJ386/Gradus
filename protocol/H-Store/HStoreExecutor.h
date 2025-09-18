@@ -35,7 +35,7 @@ enum class ExecutorStage {
     CHECKPOINT_DONE,
 };
 
-std::string to_string(ExecutorStage stage) {
+inline std::string to_string(ExecutorStage stage) {
     switch (stage) {
     case ExecutorStage::NORMAL:
         return "NORMAL";
@@ -3729,14 +3729,12 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 window_lock_req_latency.add(time_to_lock);
                 this->last_window_lock_req_latency.store(window_lock_req_latency.average());
                 add_outgoing_message(message->get_source_cluster_worker_id());
-                if (--message->ref_cnt == 0) {
-                    std::unique_ptr<Message> rel(message);
-                }
+                message.reset();
                 reorg = true;
                 messagePiece.message_ptr = nullptr;
                 flush_messages();
             } else {
-                DCHECK(message->ref_cnt > 0);
+                DCHECK(message.use_count() > 0);
                 cluster_worker_messages[message->get_source_cluster_worker_id()]->clear_message_pieces();
             }
         }
@@ -3778,7 +3776,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         while (!this->in_queue.empty()) {
             failed_lock_requests.clear();
             ++size;
-            std::unique_ptr<Message> message(this->in_queue.front());
+            std::shared_ptr<Message> message(this->in_queue.front());
             bool ok = this->in_queue.pop();
             CHECK(ok);
             DCHECK(message->get_worker_id() == this->id);
@@ -3956,21 +3954,18 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 // DCHECK(false);
                 // cluster_worker_messages[message->get_source_cluster_worker_id()]->clear_message_pieces();
                 //  Save the requests for now
-
-                DCHECK(message->ref_cnt == 0);
+                DCHECK(message.use_count() == 0);
                 DCHECK(failed_lock_requests.size() > 0);
                 for (size_t i = 0; i < failed_lock_requests.size(); ++i) {
                     MessagePiece messagePiece = failed_lock_requests[i];
                     auto lock_id = to_lock_id(messagePiece.get_partition_id(), messagePiece.get_granule_id());
-                    messagePiece.message_ptr = message.get();
-                    message->ref_cnt++;
+                    messagePiece.message_ptr = message;
                     get_granule_lock_request_queue(lock_id).push_back(messagePiece);
                     granule_lock_reqeust_candidates.push_back(lock_id);
                 }
 
-                DCHECK(message->ref_cnt > 0);
+                DCHECK(message.use_count() > 0);
                 flush_messages();
-                message.release();
             } else {
                 size += message->get_message_count();
                 flush_messages();

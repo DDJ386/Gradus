@@ -58,7 +58,6 @@ class Partitioner {
  * The N coordinators from the master coordinator have the replication for a
  * given partition.
  */
-
 template <std::size_t N> class HashReplicatedPartitioner : public Partitioner {
   public:
     HashReplicatedPartitioner(std::size_t coordinator_id, std::size_t coordinator_num)

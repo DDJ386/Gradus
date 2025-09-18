@@ -80,9 +80,9 @@ class MigrationManager {
     std::atomic<uint64_t> n_data_move_in{0}, n_data_move_out{0};
 };
 
-extern MigrationManager *migration_manager;
+inline MigrationManager *migration_manager;
 
-extern std::atomic<uint64_t> num_data_move_in;
-extern std::atomic<uint64_t> num_data_move_out;
+inline std::atomic<uint64_t> num_data_move_in{0};
+inline std::atomic<uint64_t> num_data_move_out{0};
 
 } // namespace star

@@ -26,14 +26,19 @@
 #include "common/CXLMemory.h"
 #include "common/CXL_EBR.h"
 
-#include "common/atomic_offset_ptr.hpp"
+#include "common/AtomicOffsetPtr.h"
 #include <boost/interprocess/offset_ptr.hpp>
 
 #include "glog/logging.h"
 
 namespace btreeolc_cxl {
 
-extern thread_local uint32_t RWSpinLatchThreadId;
+inline uint32_t AllocateRWSpinLatchThreadId() {
+    static std::atomic<uint32_t> RWSpinLatchThreadIdAlloc{0};
+    return RWSpinLatchThreadIdAlloc.fetch_add(1) + 1;
+}
+
+inline thread_local uint32_t RWSpinLatchThreadId = AllocateRWSpinLatchThreadId();
 
 constexpr float kMergeThreshold = 0.4;
 constexpr uint64_t kPageSize = 4096;

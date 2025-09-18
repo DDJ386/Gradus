@@ -1,11 +1,11 @@
 #pragma once
 
+#include "common/AtomicOffsetPtr.h"
 #include "common/CCSet.h"
 #include "common/CXLMemory.h"
-#include "stdint.h"
 
-#include "atomic_offset_ptr.hpp"
 #include <boost/interprocess/offset_ptr.hpp>
+#include <stdint.h>
 
 namespace star {
 

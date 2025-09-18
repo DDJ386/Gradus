@@ -20,7 +20,6 @@ class TwoPLPashaRWKey {
     enum { SCAN_FOR_READ, SCAN_FOR_UPDATE, SCAN_FOR_INSERT, SCAN_FOR_DELETE };
 
     // local index read bit
-
     void set_local_index_read_bit() {
         clear_local_index_read_bit();
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
@@ -33,7 +32,6 @@ class TwoPLPashaRWKey {
     }
 
     // read lock bit
-
     void set_read_lock_bit() {
         clear_read_lock_bit();
         bitvec |= READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET;
@@ -44,7 +42,6 @@ class TwoPLPashaRWKey {
     uint64_t get_read_lock_bit() const { return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
 
     // write lock bit
-
     void set_write_lock_bit() {
         clear_write_lock_bit();
         bitvec |= WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET;
@@ -55,7 +52,6 @@ class TwoPLPashaRWKey {
     uint64_t get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
 
     // read lock request bit
-
     void set_read_lock_request_bit() {
         clear_read_lock_request_bit();
         bitvec |= READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET;
@@ -68,7 +64,6 @@ class TwoPLPashaRWKey {
     }
 
     // write lock request bit
-
     void set_write_lock_request_bit() {
         clear_write_lock_request_bit();
         bitvec |= WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET;
@@ -81,7 +76,6 @@ class TwoPLPashaRWKey {
     }
 
     // table id
-
     void set_table_id(uint64_t table_id) {
         DCHECK(table_id < (1 << 5));
         clear_table_id();
@@ -91,8 +85,8 @@ class TwoPLPashaRWKey {
     void clear_table_id() { bitvec &= ~(TABLE_ID_MASK << TABLE_ID_OFFSET); }
 
     uint64_t get_table_id() const { return (bitvec >> TABLE_ID_OFFSET) & TABLE_ID_MASK; }
+    
     // partition id
-
     void set_partition_id(uint64_t partition_id) {
         DCHECK(partition_id < (1ULL << 20));
         clear_partition_id();

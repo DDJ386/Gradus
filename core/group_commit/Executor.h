@@ -4,11 +4,13 @@
 
 #pragma once
 
+#include "common/CXLTransport.h"
 #include "common/Percentile.h"
 #include "core/ControlMessage.h"
 #include "core/Defs.h"
 #include "core/Delay.h"
 #include "core/Partitioner.h"
+#include "core/Table.h"
 #include "core/Worker.h"
 #include "glog/logging.h"
 

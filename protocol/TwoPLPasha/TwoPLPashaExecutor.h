@@ -16,12 +16,9 @@
 
 namespace star {
 template <class Workload>
-class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workload::DatabaseType>>
-
-{
+class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workload::DatabaseType>> {
   public:
     using base_type = Executor<Workload, TwoPLPasha<typename Workload::DatabaseType>>;
-
     using WorkloadType = Workload;
     using ProtocolType = TwoPLPasha<typename Workload::DatabaseType>;
     using DatabaseType = typename WorkloadType::DatabaseType;

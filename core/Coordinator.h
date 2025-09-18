@@ -17,6 +17,8 @@
 #include "core/Executor.h"
 #include "core/Worker.h"
 #include "core/factory/WorkerFactory.h"
+#include "protocol/Pasha/MigrationManager.h"
+
 #include <boost/algorithm/string.hpp>
 #include <chrono>
 #include <glog/logging.h>
@@ -24,10 +26,8 @@
 #include <thread>
 #include <vector>
 
-#include "protocol/Pasha/MigrationManager.h"
-
 namespace star {
-bool warmed_up = false;
+inline bool warmed_up = false;
 class Coordinator {
   public:
     template <class Database, class Context>

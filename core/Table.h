@@ -17,7 +17,15 @@ extern bool do_tid_check;
 static std::hash<std::thread::id> tid_hasher;
 namespace star {
 
-extern void tid_check();
+inline void tid_check() {
+    if (do_tid_check) {
+        if (tid == std::numeric_limits<uint64_t>::max()) {
+            tid = tid_hasher(std::this_thread::get_id());
+        } else {
+            DCHECK(tid_hasher(std::this_thread::get_id()) == tid);
+        }
+    }
+}
 
 class ITable {
   public:
@@ -125,30 +133,6 @@ class ITable {
 class MetaInitFuncNothing {
   public:
     uint64_t operator()(bool is_tuple_valid = true) { return 0; }
-};
-
-extern uint64_t SundialMetadataInit(bool is_tuple_valid);
-class MetaInitFuncSundial {
-  public:
-    uint64_t operator()(bool is_tuple_valid = true) { return SundialMetadataInit(is_tuple_valid); }
-};
-
-extern uint64_t SundialPashaMetadataLocalInit(bool is_tuple_valid);
-class MetaInitFuncSundialPasha {
-  public:
-    uint64_t operator()(bool is_tuple_valid = true) { return SundialPashaMetadataLocalInit(is_tuple_valid); }
-};
-
-extern uint64_t TwoPLMetadataInit(bool is_tuple_valid);
-class MetaInitFuncTwoPL {
-  public:
-    uint64_t operator()(bool is_tuple_valid = true) { return TwoPLMetadataInit(is_tuple_valid); }
-};
-
-extern uint64_t TwoPLPashaMetadataLocalInit(bool is_tuple_valid);
-class MetaInitFuncTwoPLPasha {
-  public:
-    uint64_t operator()(bool is_tuple_valid = true) { return TwoPLPashaMetadataLocalInit(is_tuple_valid); }
 };
 
 template <std::size_t N, class KeyType, class ValueType, class KeyComparator, class ValueComparator,

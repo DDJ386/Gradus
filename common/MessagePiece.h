@@ -5,6 +5,7 @@
 #pragma once
 
 #include "common/StringPiece.h"
+#include <memory>
 
 namespace star {
 
@@ -52,7 +53,7 @@ class MessagePiece {
 
   public:
     StringPiece stringPiece;
-    Message *message_ptr = nullptr;
+    std::shared_ptr<Message> message_ptr;
 
   public:
     static uint32_t get_header_size() { return sizeof(header_type); }

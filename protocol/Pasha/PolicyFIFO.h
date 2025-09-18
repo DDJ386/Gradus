@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "common/CXLMemory.h"
 #include "stdint.h"
 #include <list>
 #include <mutex>

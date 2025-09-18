@@ -213,12 +213,10 @@ class WorkerFactory {
             using WorkloadType = typename InferType<Context>::template WorkloadType<TransactionType>;
 
             // create manager
-
             auto manager = std::make_shared<CalvinManager<WorkloadType>>(coordinator_id, context.worker_num, db,
                                                                          context, stop_flag);
 
             // create worker
-
             std::vector<CalvinExecutor<WorkloadType> *> all_executors;
 
             for (auto i = 0u; i < context.worker_num; i++) {

@@ -16,9 +16,7 @@
 
 namespace star {
 template <class Workload>
-class SundialPashaExecutor : public Executor<Workload, SundialPasha<typename Workload::DatabaseType>>
-
-{
+class SundialPashaExecutor : public Executor<Workload, SundialPasha<typename Workload::DatabaseType>> {
   public:
     using base_type = Executor<Workload, SundialPasha<typename Workload::DatabaseType>>;
 
@@ -81,9 +79,7 @@ class SundialPashaExecutor : public Executor<Workload, SundialPasha<typename Wor
 
     ~SundialPashaExecutor() = default;
 
-    void setupHandlers(TransactionType &txn)
-
-        override {
+    void setupHandlers(TransactionType &txn) override {
         txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                               const void *key, void *value, bool local_index_read,
                                               bool write_lock) -> bool {

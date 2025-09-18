@@ -7,12 +7,18 @@
 #include "benchmark/tatp/Context.h"
 #include "benchmark/tatp/Random.h"
 #include "benchmark/tatp/Schema.h"
+#include "common/CXLMemory.h"
 #include "common/Operation.h"
 #include "common/ThreadPool.h"
+#include "core/CXLTable.h"
 #include "core/Checkpoint.h"
-// #include "core/Macros.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include "protocol/Sundial/SundialMetadata.h"
+#include "protocol/SundialPasha/SundialPashaMetadata.h"
+#include "protocol/TwoPL/TwoPLMetadata.h"
+#include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -22,9 +28,6 @@
 #include <thread>
 #include <unordered_map>
 #include <vector>
-
-#include "common/CXLMemory.h"
-#include "core/CXLTable.h"
 
 namespace star {
 namespace tatp {

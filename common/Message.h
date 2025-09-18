@@ -286,7 +286,6 @@ class Message {
     uint64_t gen_time;
     uint64_t put_to_in_queue_time;
     uint64_t put_to_out_queue_time;
-    int ref_cnt = 0;
 
   public:
     static constexpr uint32_t get_prefix_size() {
