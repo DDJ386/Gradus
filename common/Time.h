@@ -17,6 +17,7 @@ class Time {
 
     static std::chrono::steady_clock::time_point startTime;
 };
+inline std::chrono::steady_clock::time_point Time::startTime = std::chrono::steady_clock::now();
 
 class ScopedTimer {
   public:

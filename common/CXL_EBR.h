@@ -193,6 +193,6 @@ class CXL_EBR {
     EBRMetaCXL cxl_ebr_meta_vec[max_coordinator_num][max_thread_num];
 };
 
-extern CXL_EBR *global_ebr_meta;
+inline CXL_EBR *global_ebr_meta;
 
 } // namespace star

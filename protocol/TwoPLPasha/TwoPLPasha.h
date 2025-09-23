@@ -350,7 +350,6 @@ template <class Database> class TwoPLPasha {
         }
 
         // all locks are acquired
-
         uint64_t commit_tid;
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_local_work_time(us); });

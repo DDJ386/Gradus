@@ -34,6 +34,6 @@ class CXLTransport {
     MPSCRingBuffer *cxl_ringbuffers = nullptr;
 };
 
-extern CXLTransport *cxl_transport;
+inline CXLTransport *cxl_transport;
 
 } // namespace star

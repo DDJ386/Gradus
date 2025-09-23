@@ -235,6 +235,6 @@ class CXLMemory {
     std::atomic<uint64_t> size_total_hw_cc_usage{0};
 };
 
-extern CXLMemory cxl_memory;
+inline CXLMemory cxl_memory;
 
 } // namespace star

@@ -132,6 +132,7 @@ class OLTPRWSpinLatch : public LatchBase {
 enum class RemovePredicateResult { GOOD = 0, VALUE_HAS_OTHER_REFERENCE, VALUE_NOT_SATISFYING_PREDICATE };
 enum class RemoveResult { GOOD = 0, KEY_NOT_FOUND, VALUE_HAS_OTHER_REFERENCE, VALUE_NOT_SATISFYING_PREDICATE };
 
+[[gnu::unused]]
 static inline void prefetch(char *ptr, size_t len) {
     // if (ptr == nullptr) return;
     // for (char *p = ptr; p < ptr + len; p += 64) {
