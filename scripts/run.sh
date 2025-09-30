@@ -73,7 +73,6 @@ function sync_binaries {
         sync_files $SCRIPT_DIR/../build/bench_ycsb /root/pasha/ $HOST_NUM
         # sync_files $SCRIPT_DIR/../build/bench_smallbank /root/pasha/ $HOST_NUM
         # sync_files $SCRIPT_DIR/../build/bench_tatp /root/pasha/ $HOST_NUM
-        exit -1
 }
 
 function print_server_string {
