@@ -12,8 +12,6 @@
 
 namespace star {
 
-extern bool warmed_up;
-
 namespace ycsb {
 
 template <std::size_t N> struct RMWQuery {

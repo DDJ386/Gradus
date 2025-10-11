@@ -14,7 +14,7 @@
 // https://en.wikipedia.org/wiki/Percentile
 
 namespace star {
-extern bool warmed_up;
+inline bool warmed_up = false;
 template <class T> class Percentile {
   public:
     Percentile() : rand((uint64_t)this) {}

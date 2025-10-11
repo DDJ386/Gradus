@@ -27,7 +27,7 @@
 #include <vector>
 
 namespace star {
-inline bool warmed_up = false;
+extern bool warmed_up;
 class Coordinator {
   public:
     template <class Database, class Context>
