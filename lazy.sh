@@ -47,9 +47,9 @@ function connect {
     PORT=$(expr 2234 + $1)
     ssh root@127.0.0.1 -p $VM_PORT -L $PORT:127.0.0.1:2345 -N -f
     if [ $BENCH = "TPCC" ]; then
-        gdb build/bench_tpcc -ex "target remote 127.0.0.1:$PORT" -ex "layout src" -ex "break bench_tpcc.cpp:137" -ex "break Executor::start" -ex "break Manager::coordinator_start" -ex "continue"
+        gdb build/bench_tpcc -ex "target remote 127.0.0.1:$PORT" -x gdb.cmds
     elif [ $BENCH = "YCSB" ]; then
-        gdb build/bench_ycsb -ex "target remote 127.0.0.1:$PORT"
+        gdb build/bench_ycsb -ex "target remote 127.0.0.1:$PORT" -x gdb.cmds
     else
         echo "Unknown benchmark: $BENCH"
         exit 1
