@@ -94,7 +94,7 @@ class IncomingDispatcher {
                     continue;
                 }
                 auto message_get_start = std::chrono::steady_clock::now();
-                auto message = fetchMessageFromCoordinator(i);
+                auto message = fetch_message_from_coordinator(i);
 
                 if (message == nullptr) {
                     // process_internal_message_tranfer();
@@ -164,7 +164,7 @@ class IncomingDispatcher {
         return (*(message->begin())).get_message_type() == static_cast<uint32_t>(ControlMessage::STATISTICS);
     }
 
-    std::unique_ptr<Message> fetchMessageFromCoordinator(uint64_t remote_coordinator_id) {
+    std::unique_ptr<Message> fetch_message_from_coordinator(uint64_t remote_coordinator_id) {
         std::unique_ptr<Message> message = NULL;
 
         if (context.use_cxl_transport == false)
