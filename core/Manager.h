@@ -12,6 +12,7 @@
 
 #include "common/CXLTransport.h"
 
+#include <glog/logging.h>
 #include <thread>
 
 namespace star {
