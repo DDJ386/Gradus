@@ -96,21 +96,21 @@ template <class Workload, class Protocol> class Executor : public Worker {
         bool retry_transaction = false;
 
         // auto startTime = std::chrono::steady_clock::now();
-        auto t = workload.next_transaction(context, 0, this->id);
-        auto dummy_transaction = t.release();
-        setupHandlers(*dummy_transaction);
+        // auto t = workload.next_transaction(context, 0, this->id);
+        // auto dummy_transaction = t.release();
+        // setupHandlers(*dummy_transaction);
         do {
-            auto tmp_transaction = transaction.get();
-            bool replace_with_dummy = tmp_transaction == nullptr;
-            if (replace_with_dummy) {
-                // Hack: Make sure transaction is not nullptr
-                transaction.reset(dummy_transaction);
-            }
+            // auto tmp_transaction = transaction.get();
+            // bool replace_with_dummy = tmp_transaction == nullptr;
+            // if (replace_with_dummy) {
+            //     // Hack: Make sure transaction is not nullptr
+            //     transaction.reset(dummy_transaction);
+            // }
             process_request();
-            if (replace_with_dummy) {
-                // swap it back.
-                transaction.reset(tmp_transaction);
-            }
+            // if (replace_with_dummy) {
+            //     // swap it back.
+            //     transaction.reset(tmp_transaction);
+            // }
 
             if (!partitioner->is_backup()) {
                 // backup node stands by for replication
@@ -122,7 +122,6 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     auto partition_id = get_partition_id();
 
                     transaction = workload.next_transaction(context, partition_id, this->id);
-                    // startTime = std::chrono::steady_clock::now();
                     setupHandlers(*transaction);
                 }
 
