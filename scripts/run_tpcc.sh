@@ -22,8 +22,8 @@ typeset RESULT_ROOT_DIR=$1
 ########### General Configuration BEGIN ###########
 
 # common parameters
-typeset HOST_NUM=8
-typeset WORKER_NUM=3
+typeset HOST_NUM=4
+typeset WORKER_NUM=6
 typeset OLD_WORKER_NUM=2
 
 typeset DEFAULT_WAL_GROUP_COMMIT_TIME=10000 # 10 ms
