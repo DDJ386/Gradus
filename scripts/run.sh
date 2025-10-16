@@ -32,6 +32,8 @@ function kill_prev_exps {
                 ssh_command "pkill bench_ycsb" $i
                 # ssh_command "pkill bench_smallbank" $i
                 # ssh_command "pkill bench_tatp" $i
+
+                ssh_command "pkill gdbserver" $i
         done
 }
 
@@ -185,7 +187,7 @@ function run_exp_tpcc {
                 # launch 1-$HOST_NUM processes
                 for (( i=1; i < $HOST_NUM; ++i ))
                 do
-                        ssh_command "cd pasha; nohup ./bench_tpcc --logtostderr=1 --id=$i --servers=\"$SERVER_STRING\"
+                        ssh_command "cd pasha; nohup gdbserver :2345 ./bench_tpcc --logtostderr=1 --id=$i --servers=\"$SERVER_STRING\"
                                 --threads=$WORKER_NUM --partition_num=$PARTITION_NUM --granule_count=2000
                                 --log_path=$LOG_PATH --lotus_checkpoint=$LOTUS_CHECKPOINT --persist_latency=0 --wal_group_commit_time=$WAL_GROUP_COMMIT_TIME --wal_group_commit_size=$WAL_GROUP_COMMIT_BATCH_SIZE
                                 --partitioner=hash --hstore_command_logging=false
@@ -198,7 +200,7 @@ function run_exp_tpcc {
                 done
 
                 # launch the first process
-                ssh_command "cd pasha; ./bench_tpcc --logtostderr=1 --id=0 --servers=\"$SERVER_STRING\"
+                ssh_command "cd pasha; gdbserver :2345 ./bench_tpcc --logtostderr=1 --id=0 --servers=\"$SERVER_STRING\"
                         --threads=$WORKER_NUM --partition_num=$PARTITION_NUM --granule_count=2000
                         --log_path=$LOG_PATH --lotus_checkpoint=$LOTUS_CHECKPOINT --persist_latency=0 --wal_group_commit_time=$WAL_GROUP_COMMIT_TIME --wal_group_commit_size=$WAL_GROUP_COMMIT_BATCH_SIZE
                         --partitioner=hash --hstore_command_logging=false
