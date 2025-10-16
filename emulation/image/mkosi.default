@@ -62,6 +62,7 @@ Packages=
   vim
   wget
   gdb
+  gdbserver
   numactl
   python3-sh
   python3-pip
