@@ -26,6 +26,7 @@ class MPSCRingBuffer {
     MPSCRingBuffer(uint64_t entry_struct_size, uint64_t entry_num)
         : entry_struct_size(entry_struct_size), entry_data_size(entry_struct_size - 9), entry_num(entry_num), head(0),
           tail(0), count(0) {
+        CHECK(entry_num > 0) << "Invalid entry_num";
         LOG(INFO) << "entry_struct_size: " << entry_struct_size << " entry_num: " << entry_num;
         entries_buffer = reinterpret_cast<char *>(
             cxl_memory.cxlalloc_malloc_wrapper(entry_struct_size * entry_num, CXLMemory::TRANSPORT_ALLOCATION));
