@@ -42,6 +42,9 @@ class Coordinator {
         cxl_memory.init_cxlalloc_for_given_thread(context.worker_num + 1, 0, context.coordinator_num,
                                                   context.coordinator_id);
 
+        if (id != 0) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+        }
         // init CXL transport
         initCXLTransport();
 
@@ -426,13 +429,10 @@ class Coordinator {
     }
 
     void initCXLTransport() {
-        int i = 0;
-        void *tmp = NULL;
-
         if (id == 0) {
             cxl_ringbuffers = reinterpret_cast<MPSCRingBuffer *>(cxl_memory.cxlalloc_malloc_wrapper(
                 sizeof(MPSCRingBuffer) * coordinator_num, CXLMemory::TRANSPORT_ALLOCATION));
-            for (i = 0; i < coordinator_num; i++)
+            for (auto i = 0u; i < coordinator_num; i++)
                 new (&cxl_ringbuffers[i])
                     MPSCRingBuffer(context.cxl_trans_entry_struct_size, context.cxl_trans_entry_num);
             cxl_transport = new CXLTransport(cxl_ringbuffers);
@@ -441,19 +441,17 @@ class Coordinator {
                       << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
                       << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
         } else {
+            void *tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_transport_root_index, &tmp);
             cxl_ringbuffers = reinterpret_cast<MPSCRingBuffer *>(tmp);
             cxl_transport = new CXLTransport(cxl_ringbuffers);
-            LOG(INFO) << "Coordinator " << id << " retrives CXL transport metadata (" << coordinator_num
+            LOG(INFO) << "Coordinator " << id << " retrieves CXL transport metadata (" << coordinator_num
                       << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
                       << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
         }
     }
 
     void initCXLEBR() {
-        int i = 0;
-        void *tmp = NULL;
-
         if (id == 0) {
             global_ebr_meta = reinterpret_cast<CXL_EBR *>(
                 cxl_memory.cxlalloc_malloc_wrapper(sizeof(CXL_EBR), CXLMemory::MISC_ALLOCATION));
@@ -461,6 +459,7 @@ class Coordinator {
             CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_global_ebr_meta_root_index, global_ebr_meta);
             LOG(INFO) << "created global CXL EBR metadata";
         } else {
+            void *tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_global_ebr_meta_root_index, &tmp);
             global_ebr_meta = reinterpret_cast<CXL_EBR *>(tmp);
             LOG(INFO) << "retrieved global CXL EBR metadata";
