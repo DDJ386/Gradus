@@ -55,18 +55,14 @@ class Coordinator {
         if (context.log_path != "" && context.wal_group_commit_time != 0) {
             std::string redo_filename = context.log_path + "_group_commit.txt";
             std::string logger_type;
-            if (context.lotus_checkpoint ==
-                static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) { // logging off so
-                                                                                             // that logging and
-                                                                                             // checkpoint
-                                                                                             // threads
-                // will not compete for bandwidth
+            if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
+                // Logging is off so that logging and checkpoint threads will not compete for bandwidth.
                 logger_type = "Blackhole Logger";
                 context.master_logger = new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
             } else {
                 logger_type = "GroupCommit Logger";
 
-                // init CXL global epoch (std::atomic<uint64_t>)
+                // Initialize CXL global epoch (std::atomic<uint64_t>).
                 std::atomic<uint64_t> *cxl_global_epoch = nullptr;
                 if (context.coordinator_id == 0) {
                     cxl_global_epoch = reinterpret_cast<std::atomic<uint64_t> *>(
