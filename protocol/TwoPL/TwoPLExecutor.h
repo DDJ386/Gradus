@@ -6,6 +6,7 @@
 
 #include "core/Executor.h"
 #include "protocol/TwoPL/TwoPL.h"
+#include "protocol/TwoPL/TwoPLRWKey.h"
 
 namespace star {
 template <class Workload>

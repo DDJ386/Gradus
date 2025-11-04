@@ -1,8 +1,14 @@
 cmake_minimum_required(VERSION 3.22)
 project(tigon)
 
-set(CMAKE_C_COMPILER /usr/bin/clang)
-set(CMAKE_CXX_COMPILER /usr/bin/clang++)
+set(CMAKE_C_COMPILER clang-15)
+set(CMAKE_CXX_COMPILER clang++-15)
+
+set(CMAKE_C_COMPILER_LAUNCHER ccache)
+set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
+
+set(CMAKE_C_INCLUDE_WHAT_YOU_USE iwyu)
+set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE iwyu)
 
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -19,7 +25,7 @@ target_compile_options(tigon_build_options INTERFACE
     -Wall -Werror -fno-omit-frame-pointer -pedantic
     -O3 -march=native -DNDEBUG -g3
     -Wno-long-long -Wno-unused-variable -Wno-unused-but-set-variable
-    -Wno-variadic-macros -Wno-unused-lambda-capture -Wno-c99-extensions
+    -Wno-unused-lambda-capture -Wno-c99-extensions
     -Wno-zero-length-array -Wno-deprecated-declarations
     -fno-inline
 )
@@ -60,3 +66,6 @@ add_custom_target(
     -sort-includes
     ${ALL_SOURCE_FILES}
 )
+
+add_executable(playground playground.cpp)
+target_link_libraries(playground PRIVATE tigon_build_options)

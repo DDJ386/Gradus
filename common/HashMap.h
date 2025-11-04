@@ -5,7 +5,9 @@
 #pragma once
 
 #include "SpinLock.h"
+#include <algorithm>
 #include <atomic>
+#include <functional>
 #include <glog/logging.h>
 #include <unordered_map>
 

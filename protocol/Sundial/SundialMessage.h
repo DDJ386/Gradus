@@ -14,6 +14,8 @@
 #include "protocol/Sundial/SundialRWKey.h"
 #include "protocol/Sundial/SundialTransaction.h"
 
+#include <algorithm>
+
 namespace star {
 
 enum class SundialMessage {

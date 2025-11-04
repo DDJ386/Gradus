@@ -13,6 +13,7 @@
 #include "protocol/Pasha/SCCManagerFacrtory.h"
 #include "protocol/TwoPLPasha/TwoPLPasha.h"
 #include "protocol/TwoPLPasha/TwoPLPashaHelper.h"
+#include "protocol/TwoPLPasha/TwoPLPashaRWKey.h"
 
 namespace star {
 template <class Workload>

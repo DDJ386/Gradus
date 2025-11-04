@@ -12,6 +12,7 @@
 #include "core/Table.h"
 #include "protocol/TwoPL/TwoPLHelper.h"
 #include "protocol/TwoPL/TwoPLMessage.h"
+#include "protocol/TwoPL/TwoPLRWKey.h"
 #include "protocol/TwoPL/TwoPLTransaction.h"
 #include <glog/logging.h>
 

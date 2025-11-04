@@ -17,6 +17,7 @@
 #include "protocol/Calvin/CalvinHelper.h"
 #include "protocol/Calvin/CalvinMessage.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <thread>

@@ -17,6 +17,7 @@
 #include "protocol/Aria/AriaHelper.h"
 #include "protocol/Aria/AriaMessage.h"
 
+#include <algorithm>
 #include <chrono>
 #include <thread>
 

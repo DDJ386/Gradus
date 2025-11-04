@@ -9,8 +9,8 @@
 #include "common/Zipf.h"
 #include "core/Checkpoint.h"
 #include "core/Executor.h"
-// #include "core/Macros.h"
 #include "protocol/H-Store/HStore.h"
+#include <algorithm>
 #include <sys/syscall.h>
 #include <sys/types.h>
 #include <unistd.h>

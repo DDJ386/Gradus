@@ -1,10 +1,11 @@
+#include "benchmark/ycsb/Context.h"
 #include "benchmark/ycsb/Database.h"
-#include "common/CXLMemory.h"
-#include "common/WALLogger.h"
+#include "common/Zipf.h"
 #include "core/Coordinator.h"
 #include "core/Macros.h"
 
 #include <gflags/gflags.h>
+#include <glog/logging.h>
 
 // Define the flags
 DEFINE_string(servers, "127.0.0.1:10010", "semicolon-separated list of servers");
@@ -71,7 +72,8 @@ DEFINE_string(when_to_move_out, "Reactive", "When to move data out");
 DEFINE_uint64(hw_cc_budget, 1024 * 1024 * 200, "budget for the hardware cache-coherent region");
 
 DEFINE_bool(enable_phantom_detection, true, "TwoPLPasha enables phantom detection (next-key locking)");
-DEFINE_bool(model_cxl_search_overhead, false, "Model the overhead of local operations always searching through the CXL indexes");
+DEFINE_bool(model_cxl_search_overhead, false,
+            "Model the overhead of local operations always searching through the CXL indexes");
 
 DEFINE_bool(enable_scc, true, "enable software cache-coherence");
 DEFINE_string(scc_mechanism, "NoOP", "Pasha software cache-coherence mechanism");

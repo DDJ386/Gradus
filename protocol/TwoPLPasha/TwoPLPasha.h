@@ -12,6 +12,7 @@
 #include "core/Table.h"
 #include "protocol/TwoPLPasha/TwoPLPashaHelper.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMessage.h"
+#include "protocol/TwoPLPasha/TwoPLPashaRWKey.h"
 #include "protocol/TwoPLPasha/TwoPLPashaTransaction.h"
 #include <glog/logging.h>
 
