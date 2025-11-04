@@ -19,7 +19,7 @@ namespace star {
 namespace ycsb {
 static thread_local std::vector<Storage *> storage_cache;
 
-Storage *get_storage() {
+inline Storage *get_storage() {
     if (storage_cache.empty()) {
         for (size_t i = 0; i < 10; ++i) {
             storage_cache.push_back(new Storage());
@@ -30,7 +30,7 @@ Storage *get_storage() {
     return last;
 }
 
-void put_storage(Storage *s) { storage_cache.push_back(s); }
+inline void put_storage(Storage *s) { storage_cache.push_back(s); }
 
 template <class Transaction> class ReadModifyWrite : public Transaction {
   public:
