@@ -24,19 +24,16 @@ target_compile_options(tigon_build_options INTERFACE
     -pthread
     -Wall -Werror -fno-omit-frame-pointer -pedantic
     -O3 -march=native -DNDEBUG -g3
-    -Wno-long-long -Wno-unused-variable -Wno-unused-but-set-variable
+    -Wno-unused-variable -Wno-unused-but-set-variable
     -Wno-unused-lambda-capture -Wno-c99-extensions
-    -Wno-zero-length-array -Wno-deprecated-declarations
-    -fno-inline
+    -Wno-zero-length-array
 )
 
 target_link_options(tigon_build_options INTERFACE
     -no-pie -fuse-ld=lld -pthread
 )
 
-target_link_libraries(tigon_build_options INTERFACE
-    ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc/libcxlalloc_static.a jemalloc glog gflags
-)
+target_link_libraries(tigon_build_options INTERFACE ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc/libcxlalloc_static.a jemalloc glog gflags)
 
 target_compile_features(tigon_build_options INTERFACE cxx_std_20)
 
@@ -67,5 +64,3 @@ add_custom_target(
     ${ALL_SOURCE_FILES}
 )
 
-add_executable(playground playground.cpp)
-target_link_libraries(playground PRIVATE tigon_build_options)
