@@ -264,9 +264,9 @@ class Database {
                                                    customer::ValueComparator, MetaInitFuncTwoPLPasha>>(customerTableID,
                                                                                                        partitionID));
             } else if (context.protocol != "HStore") {
-                std::make_unique<
-                    TableBTreeOLC<customer::key, customer::value, customer::KeyComparator, customer::ValueComparator>>(
-                    customerTableID, partitionID);
+                tbl_customer_vec.push_back(
+                    std::make_unique<TableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
+                                                   customer::ValueComparator>>(customerTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint ==
                         static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
@@ -1093,40 +1093,6 @@ class Database {
                 reinterpret_cast<boost::interprocess::offset_ptr<void> *>(cxl_memory.cxlalloc_malloc_wrapper(
                     sizeof(boost::interprocess::offset_ptr<void>) * total_table_num, CXLMemory::INDEX_ALLOCATION));
 
-            // auto warehouseTableID = warehouse::tableID;
-            // cxl_tbl_vecs[warehouseTableID].resize(partitionNum);
-            // CCHashTable *warehouse_cxl_hashtables =
-            // reinterpret_cast<CCHashTable
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CCHashTable) * partitionNum,
-            //                 CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table = &warehouse_cxl_hashtables[i];
-            //         new(cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
-            //         cxl_table_ptrs[warehouseTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[warehouseTableID][i] = new
-            //         CXLTableHashMap<warehouse::key>(cxl_table,
-            //         warehouseTableID, i);
-            // }
-
-            // auto districtTableID = district::tableID;
-            // cxl_tbl_vecs[districtTableID].resize(partitionNum);
-            // CCHashTable *district_cxl_hashtables =
-            // reinterpret_cast<CCHashTable
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CCHashTable) * partitionNum,
-            //                 CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table = &district_cxl_hashtables[i];
-            //         new(cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
-            //         cxl_table_ptrs[districtTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[districtTableID][i] = new
-            //         CXLTableHashMap<district::key>(cxl_table,
-            //         districtTableID, i);
-            // }
-
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
             auto customer_cxl_btreetables =
@@ -1141,141 +1107,6 @@ class Database {
                 cxl_tbl_vecs[customerTableID][i] =
                     new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
             }
-
-            // auto customerNameIdxTableID = customer_name_idx::tableID;
-            // cxl_tbl_vecs[customerNameIdxTableID].resize(partitionNum);
-            // CCHashTable *customer_name_idx_cxl_hashtables =
-            // reinterpret_cast<CCHashTable
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CCHashTable) * partitionNum,
-            //                 CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table =
-            //         &customer_name_idx_cxl_hashtables[i]; new(cxl_table)
-            //         CCHashTable(cxl_hashtable_bkt_cnt);
-            //         cxl_table_ptrs[customerNameIdxTableID * partitionNum + i]
-            //         = reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[customerNameIdxTableID][i] = new
-            //         CXLTableHashMap<customer_name_idx::key>(cxl_table,
-            //         customerNameIdxTableID, i);
-            // }
-
-            // auto historyTableID = history::tableID;
-            // cxl_tbl_vecs[historyTableID].resize(partitionNum);
-            // auto history_cxl_btreetables =
-            // reinterpret_cast<CXLTableBTreeOLC<history::key,
-            // history::KeyComparator>::CXLBTree
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CXLTableBTreeOLC<history::key,
-            //                 history::KeyComparator>::CXLBTree) *
-            //                 partitionNum, CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table = &history_cxl_btreetables[i];
-            //         new(cxl_table) CXLTableBTreeOLC<history::key,
-            //         history::KeyComparator>::CXLBTree();
-            //         cxl_table_ptrs[historyTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[historyTableID][i] = new
-            //         CXLTableBTreeOLC<history::key,
-            //         history::KeyComparator>(cxl_table, historyTableID, i);
-            // }
-
-            // auto newOrderTableID = new_order::tableID;
-            // cxl_tbl_vecs[newOrderTableID].resize(partitionNum);
-            // auto new_order_cxl_btreetables =
-            // reinterpret_cast<CXLTableBTreeOLC<new_order::key,
-            // new_order::KeyComparator>::CXLBTree
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CXLTableBTreeOLC<new_order::key,
-            //                 new_order::KeyComparator>::CXLBTree) *
-            //                 partitionNum, CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table = &new_order_cxl_btreetables[i];
-            //         new(cxl_table) CXLTableBTreeOLC<new_order::key,
-            //         new_order::KeyComparator>::CXLBTree();
-            //         cxl_table_ptrs[newOrderTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[newOrderTableID][i] = new
-            //         CXLTableBTreeOLC<new_order::key,
-            //         new_order::KeyComparator>(cxl_table, newOrderTableID, i);
-            // }
-
-            // auto orderTableID = order::tableID;
-            // cxl_tbl_vecs[orderTableID].resize(partitionNum);
-            // auto order_cxl_btreetables =
-            // reinterpret_cast<CXLTableBTreeOLC<order::key,
-            // order::KeyComparator>::CXLBTree
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CXLTableBTreeOLC<order::key,
-            //                 order::KeyComparator>::CXLBTree) * partitionNum,
-            //                 CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table = &order_cxl_btreetables[i];
-            //         new(cxl_table) CXLTableBTreeOLC<order::key,
-            //         order::KeyComparator>::CXLBTree();
-            //         cxl_table_ptrs[orderTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[orderTableID][i] = new
-            //         CXLTableBTreeOLC<order::key,
-            //         order::KeyComparator>(cxl_table, orderTableID, i);
-            // }
-
-            // auto orderCustTableID = order_customer::tableID;
-            // cxl_tbl_vecs[orderCustTableID].resize(partitionNum);
-            // auto order_cust_cxl_btreetables =
-            // reinterpret_cast<CXLTableBTreeOLC<order_customer::key,
-            // order_customer::KeyComparator>::CXLBTree
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CXLTableBTreeOLC<order_customer::key,
-            //                 order_customer::KeyComparator>::CXLBTree) *
-            //                 partitionNum, CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table = &order_cust_cxl_btreetables[i];
-            //         new(cxl_table) CXLTableBTreeOLC<order_customer::key,
-            //         order_customer::KeyComparator>::CXLBTree();
-            //         cxl_table_ptrs[orderCustTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[orderCustTableID][i] = new
-            //         CXLTableBTreeOLC<order_customer::key,
-            //         order_customer::KeyComparator>(cxl_table,
-            //         orderCustTableID, i);
-            // }
-
-            // auto orderLineTableID = order_line::tableID;
-            // cxl_tbl_vecs[orderLineTableID].resize(partitionNum);
-            // auto order_line_cxl_btreetables =
-            // reinterpret_cast<CXLTableBTreeOLC<order_line::key,
-            // order_line::KeyComparator>::CXLBTree
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CXLTableBTreeOLC<order_line::key,
-            //                 order_line::KeyComparator>::CXLBTree) *
-            //                 partitionNum, CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table = &order_line_cxl_btreetables[i];
-            //         new(cxl_table) CXLTableBTreeOLC<order_line::key,
-            //         order_line::KeyComparator>::CXLBTree();
-            //         cxl_table_ptrs[orderLineTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[orderLineTableID][i] = new
-            //         CXLTableBTreeOLC<order_line::key,
-            //         order_line::KeyComparator>(cxl_table, orderLineTableID,
-            //         i);
-            // }
-
-            // auto itemTableID = item::tableID;
-            // cxl_tbl_vecs[itemTableID].resize(partitionNum);
-            // CCHashTable *item_cxl_hashtables = reinterpret_cast<CCHashTable
-            // *>(cxl_memory.cxlalloc_malloc_wrapper(
-            //                 sizeof(CCHashTable) * partitionNum,
-            //                 CXLMemory::INDEX_ALLOCATION));
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table = &item_cxl_hashtables[i];
-            //         new(cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
-            //         cxl_table_ptrs[itemTableID * partitionNum + i] =
-            //         reinterpret_cast<void *>(cxl_table);
-            //         cxl_tbl_vecs[itemTableID][i] = new
-            //         CXLTableHashMap<item::key>(cxl_table, itemTableID, i);
-            // }
 
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
@@ -1301,26 +1132,6 @@ class Database {
             boost::interprocess::offset_ptr<void> *cxl_table_ptrs =
                 reinterpret_cast<boost::interprocess::offset_ptr<void> *>(tmp);
 
-            // auto warehouseTableID = warehouse::tableID;
-            // cxl_tbl_vecs[warehouseTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table = reinterpret_cast<CCHashTable
-            //         *>(cxl_table_ptrs[warehouseTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[warehouseTableID][i] = new
-            //         CXLTableHashMap<warehouse::key>(cxl_table,
-            //         warehouseTableID, i);
-            // }
-
-            // auto districtTableID = district::tableID;
-            // cxl_tbl_vecs[districtTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table = reinterpret_cast<CCHashTable
-            //         *>(cxl_table_ptrs[districtTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[districtTableID][i] = new
-            //         CXLTableHashMap<district::key>(cxl_table,
-            //         districtTableID, i);
-            // }
-
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
@@ -1329,87 +1140,6 @@ class Database {
                 cxl_tbl_vecs[customerTableID][i] =
                     new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
             }
-
-            // auto customerNameIdxTableID = customer_name_idx::tableID;
-            // cxl_tbl_vecs[customerNameIdxTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table = reinterpret_cast<CCHashTable
-            //         *>(cxl_table_ptrs[customerNameIdxTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[customerNameIdxTableID][i] = new
-            //         CXLTableHashMap<customer_name_idx::key>(cxl_table,
-            //         customerNameIdxTableID, i);
-            // }
-
-            // auto historyTableID = history::tableID;
-            // cxl_tbl_vecs[historyTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table =
-            //         reinterpret_cast<CXLTableBTreeOLC<history::key,
-            //         history::KeyComparator>::CXLBTree
-            //         *>(cxl_table_ptrs[historyTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[historyTableID][i] = new
-            //         CXLTableBTreeOLC<history::key,
-            //         history::KeyComparator>(cxl_table, historyTableID, i);
-            // }
-
-            // auto newOrderTableID = new_order::tableID;
-            // cxl_tbl_vecs[newOrderTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table =
-            //         reinterpret_cast<CXLTableBTreeOLC<new_order::key,
-            //         new_order::KeyComparator>::CXLBTree
-            //         *>(cxl_table_ptrs[newOrderTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[newOrderTableID][i] = new
-            //         CXLTableBTreeOLC<new_order::key,
-            //         new_order::KeyComparator>(cxl_table, newOrderTableID, i);
-            // }
-
-            // auto orderTableID = order::tableID;
-            // cxl_tbl_vecs[orderTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table =
-            //         reinterpret_cast<CXLTableBTreeOLC<order::key,
-            //         order::KeyComparator>::CXLBTree
-            //         *>(cxl_table_ptrs[orderTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[orderTableID][i] = new
-            //         CXLTableBTreeOLC<order::key,
-            //         order::KeyComparator>(cxl_table, orderTableID, i);
-            // }
-
-            // auto orderCustTableID = order_customer::tableID;
-            // cxl_tbl_vecs[orderCustTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table =
-            //         reinterpret_cast<CXLTableBTreeOLC<order_customer::key,
-            //         order_customer::KeyComparator>::CXLBTree
-            //         *>(cxl_table_ptrs[orderCustTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[orderCustTableID][i] = new
-            //         CXLTableBTreeOLC<order_customer::key,
-            //         order_customer::KeyComparator>(cxl_table,
-            //         orderCustTableID, i);
-            // }
-
-            // auto orderLineTableID = order_line::tableID;
-            // cxl_tbl_vecs[orderLineTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         auto cxl_table =
-            //         reinterpret_cast<CXLTableBTreeOLC<order_line::key,
-            //         order_line::KeyComparator>::CXLBTree
-            //         *>(cxl_table_ptrs[orderLineTableID * partitionNum +
-            //         i].get()); cxl_tbl_vecs[orderLineTableID][i] = new
-            //         CXLTableBTreeOLC<order_line::key,
-            //         order_line::KeyComparator>(cxl_table, orderLineTableID,
-            //         i);
-            // }
-
-            // auto itemTableID = item::tableID;
-            // cxl_tbl_vecs[itemTableID].resize(partitionNum);
-            // for (int i = 0; i < partitionNum; i++) {
-            //         CCHashTable *cxl_table = reinterpret_cast<CCHashTable
-            //         *>(cxl_table_ptrs[itemTableID * partitionNum + i].get());
-            //         cxl_tbl_vecs[itemTableID][i] = new
-            //         CXLTableHashMap<item::key>(cxl_table, itemTableID, i);
-            // }
 
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
