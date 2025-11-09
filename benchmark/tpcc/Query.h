@@ -6,6 +6,7 @@
 
 #include "benchmark/tpcc/Context.h"
 #include "benchmark/tpcc/Random.h"
+#include "benchmark/tpcc/Schema.h"
 #include "common/FixedString.h"
 #include <string>
 #include <vector>
@@ -55,7 +56,7 @@ struct NewOrderQuery {
         int8_t OL_QUANTITY;
     };
 
-    NewOrderQueryInfo INFO[15];
+    NewOrderQueryInfo INFO[MAX_ORDER_LINE_PER_ORDER];
 
     int32_t parts[2];
     int32_t granules[2][17];
@@ -91,6 +92,7 @@ class makeNewOrderQuery {
 
         query.parts[0] = W_ID - 1;
         query.part_granule_count[0] = query.part_granule_count[1] = 0;
+
         // The district number (D_ID) is randomly selected within [1 .. 10] from
         // the home warehouse (D_W_ID = W_ID).
         query.D_ID = random.uniform_dist(1, 10);
@@ -98,13 +100,10 @@ class makeNewOrderQuery {
         // The non-uniform random customer number (C_ID) is selected using the
         // NURand(1023,1,3000) function from the selected district number
         // (C_D_ID = D_ID) and the home warehouse number (C_W_ID = W_ID).
-
         query.C_ID = random.non_uniform_distribution(1023, 1, 3000);
 
         // The number of items in the order (ol_cnt) is randomly selected within
-        // [5
-        // .. 15] (an average of 10).
-
+        // [5 .. 15] (an average of 10).
         query.O_OL_CNT = random.uniform_dist(5, 15);
 
         int rbk = random.uniform_dist(1, 100);
@@ -114,7 +113,6 @@ class makeNewOrderQuery {
             // NURand(8191,1,100000) function. If this is the last item on the
             // order and rbk = 1 (see Clause 2.4.1.4), then the item number is
             // set to an unused value.
-
             bool retry;
             do {
                 retry = false;
@@ -131,6 +129,9 @@ class makeNewOrderQuery {
                 query.INFO[i].OL_I_ID = 0;
             }
 
+            // TODO: The method for generating cross-partition here does not comply
+            // with the TPCC specification, need to be fixed.
+
             // The first supplying warehouse number (OL_SUPPLY_W_ID) is selected
             // as the home warehouse 90% of the time and as a remote warehouse
             // 10% of the time.
@@ -138,10 +139,9 @@ class makeNewOrderQuery {
             if (i == 0) {
                 int x = random.uniform_dist(1, 100);
 
-                // during warm up, we always do remote transactions to quickily
-                // saturate CXL memory
+                // during warm up, we always do remote transactions to quickily saturate CXL memory
                 if (x <= context.newOrderCrossPartitionProbability && context.partition_num > 1) {
-                    int32_t OL_SUPPLY_W_ID = W_ID;
+                    int32_t OL_SUPPLY_W_ID = random.uniform_dist(1, context.partition_num);
                     while (OL_SUPPLY_W_ID == W_ID) {
                         OL_SUPPLY_W_ID = random.uniform_dist(1, context.partition_num);
                     }
