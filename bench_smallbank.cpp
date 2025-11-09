@@ -85,8 +85,6 @@ DEFINE_int32(cross_ratio, 0, "cross partition transaction ratio");
 DEFINE_int32(keys, 10000000, "number of accounts in a partition");
 DEFINE_double(zipf, 0, "skew factor");
 
-extern bool do_tid_check;
-
 void check_context(star::smallbank::Context &context) {
     // CXL transport supports single consumer only
     if (context.use_cxl_transport == true)
@@ -121,7 +119,6 @@ int main(int argc, char *argv[]) {
     star::smallbank::Database db;
     db.initialize(context);
 
-    do_tid_check = false;
     star::Coordinator c(FLAGS_id, db, context);
     c.connectToPeers();
     c.start();

@@ -11,20 +11,7 @@
 #include "common/btree_olc/BTreeOLC.h"
 #include <thread>
 
-static thread_local uint64_t tid = std::numeric_limits<uint64_t>::max();
-static std::hash<std::thread::id> tid_hasher;
-inline bool do_tid_check;
 namespace star {
-
-inline void tid_check() {
-    if (do_tid_check) {
-        if (tid == std::numeric_limits<uint64_t>::max()) {
-            tid = tid_hasher(std::this_thread::get_id());
-        } else {
-            DCHECK(tid_hasher(std::this_thread::get_id()) == tid);
-        }
-    }
-}
 
 class ITable {
   public:
@@ -145,7 +132,6 @@ class TableHashMap : public ITable {
     TableHashMap(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
 
     uint64_t get_plain_key(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         return k.get_plain_key();
     }
@@ -158,7 +144,6 @@ class TableHashMap : public ITable {
 
     std::tuple<MetaDataType *, void *> search(const void *key) override {
         CHECK(contains(key) == true);
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         CHECK(map_.contains(k) == true);
         auto &v = map_[k];
@@ -167,14 +152,12 @@ class TableHashMap : public ITable {
 
     void *search_value(const void *key) override {
         CHECK(contains(key) == true);
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         return &std::get<1>(map_[k]);
     }
 
     MetaDataType *search_metadata(const void *key) override {
         CHECK(contains(key) == true);
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         return &std::get<0>(map_[k]);
     }
@@ -193,7 +176,6 @@ class TableHashMap : public ITable {
     bool insert(const void *key, const void *value, bool is_placeholder = false) override {
         // hash table does not handle concurrent inserts, so it will always
         // succeed
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         const auto &v = *static_cast<const ValueType *>(value);
         bool ok = map_.contains(k);
@@ -232,7 +214,6 @@ class TableHashMap : public ITable {
 
     void update(const void *key, const void *value,
                 std::function<void(const void *, const void *)> on_update) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         const auto &v = *static_cast<const ValueType *>(value);
         auto &row = map_[k];
@@ -250,7 +231,6 @@ class TableHashMap : public ITable {
     }
 
     void deserialize_value(const void *key, StringPiece stringPiece) override {
-        tid_check();
         std::size_t size = stringPiece.size();
         const auto &k = *static_cast<const KeyType *>(key);
         auto &row = map_[k];
@@ -263,7 +243,6 @@ class TableHashMap : public ITable {
     }
 
     void serialize_value(Encoder &enc, const void *value) override {
-        tid_check();
         std::size_t size = enc.size();
         const auto &v = *static_cast<const ValueType *>(value);
         enc << v;
@@ -272,27 +251,22 @@ class TableHashMap : public ITable {
     }
 
     std::size_t key_size() override {
-        tid_check();
         return sizeof(KeyType);
     }
 
     std::size_t value_size() override {
-        tid_check();
         return sizeof(ValueType);
     }
 
     std::size_t field_size() override {
-        tid_check();
         return ClassOf<ValueType>::size();
     }
 
     std::size_t tableID() override {
-        tid_check();
         return tableID_;
     }
 
     std::size_t partitionID() override {
-        tid_check();
         return partitionID_;
     }
 
@@ -363,7 +337,6 @@ class TableBTreeOLC : public ITable {
     TableBTreeOLC(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
 
     uint64_t get_plain_key(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         return k.get_plain_key();
     }
@@ -375,7 +348,6 @@ class TableBTreeOLC : public ITable {
     }
 
     std::tuple<MetaDataType *, void *> search(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
 
         BTreeOLCValue value;
@@ -390,7 +362,6 @@ class TableBTreeOLC : public ITable {
     }
 
     void *search_value(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
 
         BTreeOLCValue value;
@@ -404,7 +375,6 @@ class TableBTreeOLC : public ITable {
     }
 
     MetaDataType *search_metadata(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
 
         BTreeOLCValue value;
@@ -418,7 +388,6 @@ class TableBTreeOLC : public ITable {
     }
 
     bool contains(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
 
         BTreeOLCValue value;
@@ -433,7 +402,6 @@ class TableBTreeOLC : public ITable {
 
     void scan(const void *min_key,
               std::function<bool(const void *, MetaDataType *, void *, bool)> scan_processor) override {
-        tid_check();
         const auto &min_k = *static_cast<const KeyType *>(min_key);
 
         auto processor = [&](const KeyType &key, BTreeOLCValue &value, bool is_last_tuple) -> bool {
@@ -455,7 +423,6 @@ class TableBTreeOLC : public ITable {
 
     // used by other baselines
     bool insert(const void *key, const void *value, bool is_placeholder = false) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         const auto &v = *static_cast<const ValueType *>(value);
 
@@ -481,7 +448,6 @@ class TableBTreeOLC : public ITable {
     bool insert_lock_next_key(const void *key, const void *value,
                               std::function<bool(const void *, MetaDataType *, void *)> next_key_processor,
                               bool is_placeholder = false) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         const auto &v = *static_cast<const ValueType *>(value);
 
@@ -519,7 +485,6 @@ class TableBTreeOLC : public ITable {
                            MetaDataType *next_meta, void *next_data)>
             processor,
         bool is_placeholder = false) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         const auto &v = *static_cast<const ValueType *>(value);
 
@@ -561,7 +526,6 @@ class TableBTreeOLC : public ITable {
     }
 
     bool remove(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
 
         bool success = btree.remove(k);
@@ -575,7 +539,6 @@ class TableBTreeOLC : public ITable {
         std::function<bool(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
                            void *cur_data, const void *next_key, void *next_meta, void *next_data)>
             processor) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
 
         auto adjacent_tuples_processor = [&](const KeyType *prev_key, BTreeOLCValue *prev_value, const KeyType *cur_key,
@@ -609,7 +572,6 @@ class TableBTreeOLC : public ITable {
 
     void update(const void *key, const void *value,
                 std::function<void(const void *, const void *)> on_update) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         const auto &v = *static_cast<const ValueType *>(value);
 
@@ -651,7 +613,6 @@ class TableBTreeOLC : public ITable {
     }
 
     void deserialize_value(const void *key, StringPiece stringPiece) override {
-        tid_check();
         std::size_t size = stringPiece.size();
         const auto &k = *static_cast<const KeyType *>(key);
 
@@ -668,7 +629,6 @@ class TableBTreeOLC : public ITable {
     }
 
     void serialize_value(Encoder &enc, const void *value) override {
-        tid_check();
         std::size_t size = enc.size();
         const auto &v = *static_cast<const ValueType *>(value);
         enc << v;
@@ -677,27 +637,22 @@ class TableBTreeOLC : public ITable {
     }
 
     std::size_t key_size() override {
-        tid_check();
         return sizeof(KeyType);
     }
 
     std::size_t value_size() override {
-        tid_check();
         return sizeof(ValueType);
     }
 
     std::size_t field_size() override {
-        tid_check();
         return ClassOf<ValueType>::size();
     }
 
     std::size_t tableID() override {
-        tid_check();
         return tableID_;
     }
 
     std::size_t partitionID() override {
-        tid_check();
         return partitionID_;
     }
 
@@ -735,7 +690,6 @@ class HStoreTable : public ITable {
     HStoreTable(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
 
     uint64_t get_plain_key(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         return k.get_plain_key();
     }
@@ -877,7 +831,6 @@ class HStoreCOWTable : public ITable {
     HStoreCOWTable(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
 
     uint64_t get_plain_key(const void *key) override {
-        tid_check();
         const auto &k = *static_cast<const KeyType *>(key);
         return k.get_plain_key();
     }
