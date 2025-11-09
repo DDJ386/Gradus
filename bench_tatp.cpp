@@ -85,7 +85,7 @@ DEFINE_int32(cross_ratio, 0, "cross partition transaction ratio");
 DEFINE_int32(keys, 10000000, "number of accounts in a partition");
 DEFINE_double(zipf, 0, "skew factor");
 
-bool do_tid_check = false;
+extern bool do_tid_check;
 
 void check_context(star::tatp::Context &context) {
     // CXL transport supports single consumer only

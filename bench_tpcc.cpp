@@ -18,7 +18,7 @@ DEFINE_int32(batch_size, 100, "star or calvin batch size");
 DEFINE_int32(group_time, 10, "group commit frequency");
 DEFINE_int32(batch_flush, 50, "batch flush");
 DEFINE_int32(sleep_time, 100, "retry sleep time");
-DEFINE_string(protocol, "Scar", "transaction protocol");
+DEFINE_string(protocol, "Gradus", "transaction protocol");
 DEFINE_string(replica_group, "1,3", "calvin replica group");
 DEFINE_string(lock_manager, "1,1", "calvin lock manager");
 DEFINE_bool(read_on_replica, false, "read from replicas");
@@ -89,7 +89,7 @@ DEFINE_int32(payment_dist, 15, "payment distributed.");
 
 // ./main --logtostderr=1 --id=1 --servers="127.0.0.1:10010;127.0.0.1:10011"
 // cmake -DCMAKE_BUILD_TYPE=Release
-bool do_tid_check = false;
+extern bool do_tid_check;
 
 void check_context(star::tpcc::Context &context) {
     // CXL transport supports single consumer only
@@ -132,7 +132,6 @@ int main(int argc, char *argv[]) {
     db.initialize(context);
 
     db.check_consistency(context);
-
     do_tid_check = false;
     star::Coordinator c(FLAGS_id, db, context);
     c.connectToPeers();

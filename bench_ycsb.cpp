@@ -98,7 +98,7 @@ DEFINE_int64(n_nop, 0, "total number of nop");
 // ./main --logtostderr=1 --id=1 --servers="127.0.0.1:10010;127.0.0.1:10011"
 // cmake -DCMAKE_BUILD_TYPE=Release
 
-bool do_tid_check = false;
+extern bool do_tid_check;
 
 void check_context(star::ycsb::Context &context) {
     // CXL transport supports single consumer only
