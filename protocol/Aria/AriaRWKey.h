@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <glog/logging.h>
 
 namespace star {

@@ -4,7 +4,6 @@
 
 #pragma once
 
-#include "common/Encoder.h"
 #include <string>
 
 namespace star {

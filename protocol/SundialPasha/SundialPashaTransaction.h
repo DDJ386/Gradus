@@ -421,8 +421,7 @@ class SundialPashaTransaction {
     bool abort_lock, abort_read_validation, abort_insert, abort_delete, local_validated, si_in_serializable;
     bool distributed_transaction;
     bool execution_phase;
-    // table id, partition id, key_offset, key, value, local index read?,
-    // write_lock?
+    // table id, partition id, key_offset, key, value, local index read?, write_lock?
     std::function<bool(std::size_t, std::size_t, uint32_t, const void *, void *, bool, bool)> readRequestHandler;
     // table id, partition id, key_offset, min_key, max_key, results
     std::function<bool(std::size_t, std::size_t, uint32_t, const void *, const void *, uint64_t, void *)>

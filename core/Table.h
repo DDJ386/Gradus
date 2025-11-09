@@ -4,7 +4,6 @@
 
 #pragma once
 
-#include "benchmark/tpcc/Schema.h"
 #include "common/ClassOf.h"
 #include "common/Encoder.h"
 #include "common/HashMap.h"
@@ -13,8 +12,8 @@
 #include <thread>
 
 static thread_local uint64_t tid = std::numeric_limits<uint64_t>::max();
-extern bool do_tid_check;
 static std::hash<std::thread::id> tid_hasher;
+inline bool do_tid_check;
 namespace star {
 
 inline void tid_check() {

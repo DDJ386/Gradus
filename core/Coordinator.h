@@ -42,6 +42,8 @@ class Coordinator {
         cxl_memory.init_cxlalloc_for_given_thread(context.worker_num + 1, 0, context.coordinator_num,
                                                   context.coordinator_id);
 
+        // HACK: due to the issue of cxl_init, we need to delay the init of
+        // non-zero coordinators
         if (id != 0) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
         }

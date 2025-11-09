@@ -34,9 +34,7 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
 
     ~SundialExecutor() = default;
 
-    void setupHandlers(TransactionType &txn)
-
-        override {
+    void setupHandlers(TransactionType &txn) override {
         txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                               const void *key, void *value, bool local_index_read,
                                               bool write_lock) -> bool {

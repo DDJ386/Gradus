@@ -1057,9 +1057,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    void setupHandlers(TransactionType &txn)
-
-        override {
+    void setupHandlers(TransactionType &txn) override {
         txn.lock_request_handler = [this, &txn](std::size_t table_id, std::size_t partition_id, std::size_t granule_id,
                                                 uint32_t key_offset, const void *key, void *value,
                                                 bool local_index_read, bool write_lock, bool &success, bool &remote) {
