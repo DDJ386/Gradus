@@ -46,7 +46,7 @@ if [ $2 = "--sriov" ]; then
         --shmem_dir_numa $shmem_dir_numa
 else
         sudo python3 $SCRIPT_DIR/vm_lib/start_vm.py start_vm --num_vms $num_vms \
-        --num_cpus $num_cpus --mem_size_mb 8192 \
+        --num_cpus $num_cpus --mem_size_mb 7168 \
         --shmem_dir /mnt/cxl_mem --shmem_size_mb 35840 --vmdir $SCRIPT_DIR/vms \
         --add_user_ssh --use-ivshmem-doorbell --host_id $host_id \
         --shmem_dir_numa $shmem_dir_numa
