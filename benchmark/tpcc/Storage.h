@@ -22,8 +22,8 @@ struct Storage {
     customer::key customer_key[DISTRICT_PER_WAREHOUSE];
     customer::value customer_value[DISTRICT_PER_WAREHOUSE];
 
-    item::key item_keys[15];
-    item::value item_values[15];
+    item::key item_keys[MAX_ORDER_LINE_PER_ORDER];
+    item::value item_values[MAX_ORDER_LINE_PER_ORDER];
 
     stock::key stock_keys[MAX_ORDER_LINE_PER_ORDER * 20];
     stock::value stock_values[MAX_ORDER_LINE_PER_ORDER * 20];
@@ -43,8 +43,8 @@ struct Storage {
     order_customer::key max_order_customer_key;
     std::vector<ITable::row_entity> order_customer_scan_results;
 
-    order_line::key order_line_keys[DISTRICT_PER_WAREHOUSE][15];
-    order_line::value order_line_values[DISTRICT_PER_WAREHOUSE][15];
+    order_line::key order_line_keys[DISTRICT_PER_WAREHOUSE][MAX_ORDER_LINE_PER_ORDER];
+    order_line::value order_line_values[DISTRICT_PER_WAREHOUSE][MAX_ORDER_LINE_PER_ORDER];
     order_line::key min_order_line_key[DISTRICT_PER_WAREHOUSE];
     order_line::key max_order_line_key[DISTRICT_PER_WAREHOUSE];
     std::vector<ITable::row_entity> order_line_scan_results[DISTRICT_PER_WAREHOUSE];
