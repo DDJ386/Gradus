@@ -4,12 +4,12 @@
 
 #pragma once
 
-#include <atomic>
-
-#include "core/Context.h"
-
 #include "cxlalloc.h"
+
+#include <atomic>
+#include <cstddef>
 #include <glog/logging.h>
+#include <type_traits>
 
 namespace star {
 
@@ -43,8 +43,6 @@ class CXLMemory {
     static constexpr uint64_t cxl_lru_trackers_root_index = 2;
     static constexpr uint64_t cxl_global_epoch_root_index = 3;
     static constexpr uint64_t cxl_global_ebr_meta_root_index = 4;
-
-    void init(Context context) { this->context = context; }
 
     void init_cxlalloc_for_given_thread(uint64_t threads_num_per_host, uint64_t thread_id, uint64_t hosts_num,
                                         uint64_t host_id) {
@@ -115,17 +113,10 @@ class CXLMemory {
             size_index_usage.fetch_add(size);
             break;
         case METADATA_ALLOCATION:
-            if (context.migration_policy == "LRU") {
-                size_total_hw_cc_usage.fetch_add(size + 24);
-            } else {
-                size_total_hw_cc_usage.fetch_add(size);
-            }
+            size_total_hw_cc_usage.fetch_add(size);
             size_metadata_usage.fetch_add(size);
             break;
         case DATA_ALLOCATION:
-            if (context.enable_scc == false) {
-                size_total_hw_cc_usage.fetch_add(size);
-            }
             size_data_usage.fetch_add(size);
             break;
         case TRANSPORT_ALLOCATION:
@@ -150,17 +141,10 @@ class CXLMemory {
             size_index_usage.fetch_sub(size);
             break;
         case METADATA_FREE:
-            if (context.migration_policy == "LRU") {
-                size_total_hw_cc_usage.fetch_sub(size + 24);
-            } else {
-                size_total_hw_cc_usage.fetch_sub(size);
-            }
+            size_total_hw_cc_usage.fetch_sub(size);
             size_metadata_usage.fetch_sub(size);
             break;
         case DATA_FREE:
-            if (context.enable_scc == false) {
-                size_total_hw_cc_usage.fetch_sub(size);
-            }
             size_data_usage.fetch_sub(size);
             break;
         case TRANSPORT_FREE:
@@ -224,8 +208,6 @@ class CXLMemory {
     }
 
   private:
-    Context context;
-
     std::atomic<uint64_t> size_index_usage{0};
     std::atomic<uint64_t> size_metadata_usage{0};
     std::atomic<uint64_t> size_data_usage{0};

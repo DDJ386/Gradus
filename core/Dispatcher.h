@@ -11,6 +11,7 @@
 #include "common/Message.h"
 #include "common/Percentile.h"
 #include "common/Socket.h"
+#include "core/Context.h"
 #include "core/ControlMessage.h"
 #include "core/Worker.h"
 #include <atomic>

@@ -4,11 +4,12 @@
 
 #pragma once
 
-#include "stdint.h"
-#include <boost/interprocess/offset_ptr.hpp>
-#include <glog/logging.h>
-
 #include "common/CXLMemory.h"
+#include "common/Percentile.h"
+
+#include <boost/interprocess/offset_ptr.hpp>
+#include <cstdint>
+#include <glog/logging.h>
 
 namespace star {
 

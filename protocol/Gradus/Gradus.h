@@ -8,8 +8,6 @@
 
 #include <glog/logging.h>
 
-// HACK: include boost stacktrace for debugging
-#include <boost/stacktrace.hpp>
 #include <thread>
 #include <chrono>
 

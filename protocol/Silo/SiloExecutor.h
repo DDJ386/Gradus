@@ -36,9 +36,7 @@ class SiloExecutor : public Executor<Workload, Silo<typename Workload::DatabaseT
 
         SiloExecutor() = default;
 
-    void setupHandlers(TransactionType &txn)
-
-        override {
+    void setupHandlers(TransactionType &txn) override {
         txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                               const void *key, void *value, bool local_index_read) -> uint64_t {
             bool local_read = false;

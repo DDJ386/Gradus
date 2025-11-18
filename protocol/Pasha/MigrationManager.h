@@ -5,7 +5,7 @@
 #pragma once
 
 #include "core/Table.h"
-#include "stdint.h"
+#include <cstdint>
 
 namespace star {
 
