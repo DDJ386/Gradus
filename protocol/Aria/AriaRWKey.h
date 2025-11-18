@@ -18,7 +18,9 @@ class AriaRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
+    void clear_local_index_read_bit() {
+        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
+    }
 
     uint32_t get_local_index_read_bit() const {
         return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
@@ -33,7 +35,9 @@ class AriaRWKey {
 
     void clear_read_request_bit() { bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET); }
 
-    uint32_t get_read_request_bit() const { return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK; }
+    uint32_t get_read_request_bit() const {
+        return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK;
+    }
 
     // table id
 
@@ -56,21 +60,23 @@ class AriaRWKey {
 
     void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint32_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
+    uint32_t get_partition_id() const {
+        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
+    }
 
     // key
-    void set_key(const void *key) { this->key = key; }
+    void set_key(const void* key) { this->key = key; }
 
-    const void *get_key() const { return key; }
+    const void* get_key() const { return key; }
 
     // value
-    void set_value(void *value) { this->value = value; }
+    void set_value(void* value) { this->value = value; }
 
-    void *get_value() const { return value; }
+    void* get_value() const { return value; }
 
-    void set_tid(std::atomic<uint64_t> *tid) { this->tid = tid; };
+    void set_tid(std::atomic<uint64_t>* tid) { this->tid = tid; };
 
-    std::atomic<uint64_t> *get_tid() const { return tid; };
+    std::atomic<uint64_t>* get_tid() const { return tid; };
 
   private:
     /*
@@ -83,9 +89,9 @@ class AriaRWKey {
      */
 
     uint32_t bitvec = 0;
-    const void *key = nullptr;
-    void *value = nullptr;
-    std::atomic<uint64_t> *tid = nullptr;
+    const void* key = nullptr;
+    void* value = nullptr;
+    std::atomic<uint64_t>* tid = nullptr;
 
   public:
     static constexpr uint32_t TABLE_ID_MASK = 0x1f;

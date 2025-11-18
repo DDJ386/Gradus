@@ -13,22 +13,25 @@
 namespace star {
 class BufferedReader {
   public:
-    BufferedReader(Socket &socket)
-        : use_cxl_transport(false), socket(&socket), cxl_ringbuffer(nullptr), bytes_read(0), bytes_total(0) {}
+    BufferedReader(Socket& socket)
+        : use_cxl_transport(false), socket(&socket), cxl_ringbuffer(nullptr), bytes_read(0),
+          bytes_total(0) {}
 
-    BufferedReader(MPSCRingBuffer &cxl_ringbuffer)
-        : use_cxl_transport(true), socket(nullptr), cxl_ringbuffer(&cxl_ringbuffer), bytes_read(0), bytes_total(0) {}
+    BufferedReader(MPSCRingBuffer& cxl_ringbuffer)
+        : use_cxl_transport(true), socket(nullptr), cxl_ringbuffer(&cxl_ringbuffer), bytes_read(0),
+          bytes_total(0) {}
 
     // BufferedReader is not copyable
-    BufferedReader(const BufferedReader &) = delete;
+    BufferedReader(const BufferedReader&) = delete;
 
-    BufferedReader &operator=(const BufferedReader &) = delete;
+    BufferedReader& operator=(const BufferedReader&) = delete;
 
     // BufferedReader is movable
 
-    BufferedReader(BufferedReader &&that)
-        : use_cxl_transport(that.use_cxl_transport), socket(that.socket), cxl_ringbuffer(that.cxl_ringbuffer),
-          bytes_read(that.bytes_read), bytes_total(that.bytes_total) {
+    BufferedReader(BufferedReader&& that)
+        : use_cxl_transport(that.use_cxl_transport), socket(that.socket),
+          cxl_ringbuffer(that.cxl_ringbuffer), bytes_read(that.bytes_read),
+          bytes_total(that.bytes_total) {
         that.use_cxl_transport = false;
         that.socket = nullptr;
         that.cxl_ringbuffer = nullptr;
@@ -36,7 +39,7 @@ class BufferedReader {
         that.bytes_total = 0;
     }
 
-    BufferedReader &operator=(BufferedReader &&that) {
+    BufferedReader& operator=(BufferedReader&& that) {
         use_cxl_transport = that.use_cxl_transport;
         socket = that.socket;
         cxl_ringbuffer = that.cxl_ringbuffer;
@@ -61,8 +64,9 @@ class BufferedReader {
         }
 
         // read header and deadbeef;
-        auto header = *reinterpret_cast<Message::header_type *>(buffer + bytes_read);
-        auto deadbeef = *reinterpret_cast<Message::deadbeef_type *>(buffer + bytes_read + sizeof(header));
+        auto header = *reinterpret_cast<Message::header_type*>(buffer + bytes_read);
+        auto deadbeef =
+            *reinterpret_cast<Message::deadbeef_type*>(buffer + bytes_read + sizeof(header));
 
         // check deadbeaf
         DCHECK(deadbeef == Message::DEADBEEF);
@@ -128,8 +132,9 @@ class BufferedReader {
         }
 
         // read header and deadbeef;
-        auto header = *reinterpret_cast<Message::header_type *>(buffer + bytes_read);
-        auto deadbeef = *reinterpret_cast<Message::deadbeef_type *>(buffer + bytes_read + sizeof(header));
+        auto header = *reinterpret_cast<Message::header_type*>(buffer + bytes_read);
+        auto deadbeef =
+            *reinterpret_cast<Message::deadbeef_type*>(buffer + bytes_read + sizeof(header));
 
         // check deadbeaf
         DCHECK(deadbeef == Message::DEADBEEF);
@@ -143,8 +148,8 @@ class BufferedReader {
 
   private:
     bool use_cxl_transport;
-    Socket *socket;
-    MPSCRingBuffer *cxl_ringbuffer;
+    Socket* socket;
+    MPSCRingBuffer* cxl_ringbuffer;
     char buffer[BUFFER_SIZE];
     std::size_t bytes_read, bytes_total;
     std::size_t read_calls = 0;

@@ -15,7 +15,10 @@ class StarManager : public star::Manager {
   public:
     using base_type = star::Manager;
 
-    StarManager(std::size_t coordinator_id, std::size_t id, const Context &context, std::atomic<bool> &stopFlag)
+    StarManager(std::size_t coordinator_id,
+                std::size_t id,
+                const Context& context,
+                std::atomic<bool>& stopFlag)
         : base_type(coordinator_id, id, context, stopFlag) {
         LOG(INFO) << "batch_size " << context.batch_size;
         batch_size = context.batch_size;
@@ -85,7 +88,8 @@ class StarManager : public star::Manager {
 
             {
                 auto now = std::chrono::steady_clock::now();
-                c_percentile.add(std::chrono::duration_cast<std::chrono::microseconds>(now - c_start).count());
+                c_percentile.add(
+                    std::chrono::duration_cast<std::chrono::microseconds>(now - c_start).count());
             }
 
             auto s_start = std::chrono::steady_clock::now();
@@ -107,9 +111,11 @@ class StarManager : public star::Manager {
             {
                 auto now = std::chrono::steady_clock::now();
 
-                s_percentile.add(std::chrono::duration_cast<std::chrono::microseconds>(now - s_start).count());
+                s_percentile.add(
+                    std::chrono::duration_cast<std::chrono::microseconds>(now - s_start).count());
 
-                auto all_time = std::chrono::duration_cast<std::chrono::microseconds>(now - c_start).count();
+                auto all_time =
+                    std::chrono::duration_cast<std::chrono::microseconds>(now - c_start).count();
 
                 all_percentile.add(all_time);
                 if (context.star_dynamic_batch_size) {
@@ -120,8 +126,9 @@ class StarManager : public star::Manager {
 
         signal_worker(ExecutorStatus::EXIT);
 
-        LOG(INFO) << "Average phase switch length " << all_percentile.nth(50) << " us, average c phase length "
-                  << c_percentile.nth(50) << " us, average s phase length " << s_percentile.nth(50)
+        LOG(INFO) << "Average phase switch length " << all_percentile.nth(50)
+                  << " us, average c phase length " << c_percentile.nth(50)
+                  << " us, average s phase length " << s_percentile.nth(50)
                   << " us, average batch size " << batch_size_percentile.nth(50) << " .";
     }
 

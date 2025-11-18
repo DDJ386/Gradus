@@ -17,20 +17,22 @@
 
 namespace star {
 namespace tatp {
-static thread_local std::vector<Storage *> storage_cache;
+static thread_local std::vector<Storage*> storage_cache;
 
-inline Storage *get_storage() {
+inline Storage* get_storage() {
     if (storage_cache.empty()) {
         for (size_t i = 0; i < 10; ++i) {
             storage_cache.push_back(new Storage());
         }
     }
-    Storage *last = storage_cache.back();
+    Storage* last = storage_cache.back();
     storage_cache.pop_back();
     return last;
 }
 
-inline void put_storage(Storage *s) { storage_cache.push_back(s); }
+inline void put_storage(Storage* s) {
+    storage_cache.push_back(s);
+}
 
 template <class Transaction> class GetSubsciberData : public Transaction {
   public:
@@ -39,11 +41,16 @@ template <class Transaction> class GetSubsciberData : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    GetSubsciberData(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
-                     const ContextType &context, RandomType &random, Partitioner &partitioner,
+    GetSubsciberData(std::size_t coordinator_id,
+                     std::size_t partition_id,
+                     std::size_t granule_id,
+                     DatabaseType& db,
+                     const ContextType& context,
+                     RandomType& random,
+                     Partitioner& partitioner,
                      std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
-          partition_id(partition_id), granule_id(granule_id),
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
+          context(context), random(random), partition_id(partition_id), granule_id(granule_id),
           query(makeGetSubsciberDataQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
@@ -55,21 +62,25 @@ template <class Transaction> class GetSubsciberData : public Transaction {
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
+    virtual int32_t get_partition(int ith_partition) override {
+        return query.get_part(ith_partition);
+    }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
+    virtual int32_t get_granule(int ith_partition, int j) override {
+        return query.get_granule(ith_partition, j);
+    }
 
     virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
-                << partition_id << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica
+                << this->txn_random_seed_start << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -94,8 +105,11 @@ template <class Transaction> class GetSubsciberData : public Transaction {
 
         int subscriberTableID = subscriber::tableID;
         storage->subscriber_key.S_ID = subscriber_id;
-        this->search_for_read(subscriberTableID, context.getPartitionID(subscriber_id), storage->subscriber_key,
-                              storage->subscriber_value, 0);
+        this->search_for_read(subscriberTableID,
+                              context.getPartitionID(subscriber_id),
+                              storage->subscriber_key,
+                              storage->subscriber_value,
+                              0);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -108,13 +122,15 @@ template <class Transaction> class GetSubsciberData : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override { query = makeGetSubsciberDataQuery()(context, partition_id, granule_id, random); }
+    void reset_query() override {
+        query = makeGetSubsciberDataQuery()(context, partition_id, granule_id, random);
+    }
 
   private:
-    DatabaseType &db;
-    const ContextType &context;
+    DatabaseType& db;
+    const ContextType& context;
     RandomType random;
-    Storage *storage = nullptr;
+    Storage* storage = nullptr;
     std::size_t partition_id, granule_id;
     GetSubsciberDataQuery query;
 };
@@ -126,10 +142,16 @@ template <class Transaction> class GetAccessData : public Transaction {
     using RandomType = typename DatabaseType::RandomType;
     using StorageType = Storage;
 
-    GetAccessData(std::size_t coordinator_id, std::size_t partition_id, std::size_t granule_id, DatabaseType &db,
-                  const ContextType &context, RandomType &random, Partitioner &partitioner, std::size_t ith_replica = 0)
-        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db), context(context), random(random),
-          partition_id(partition_id), granule_id(granule_id),
+    GetAccessData(std::size_t coordinator_id,
+                  std::size_t partition_id,
+                  std::size_t granule_id,
+                  DatabaseType& db,
+                  const ContextType& context,
+                  RandomType& random,
+                  Partitioner& partitioner,
+                  std::size_t ith_replica = 0)
+        : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
+          context(context), random(random), partition_id(partition_id), granule_id(granule_id),
           query(makeGetAccessDataQuery()(context, partition_id, granule_id, random)) {
         storage = get_storage();
     }
@@ -141,21 +163,25 @@ template <class Transaction> class GetAccessData : public Transaction {
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
-    virtual int32_t get_partition(int ith_partition) override { return query.get_part(ith_partition); }
+    virtual int32_t get_partition(int ith_partition) override {
+        return query.get_part(ith_partition);
+    }
 
     virtual int32_t get_partition_granule_count(int ith_partition) override {
         return query.get_part_granule_count(ith_partition);
     }
 
-    virtual int32_t get_granule(int ith_partition, int j) override { return query.get_granule(ith_partition, j); }
+    virtual int32_t get_granule(int ith_partition, int j) override {
+        return query.get_granule(ith_partition, j);
+    }
 
     virtual bool is_single_partition() override { return query.cross_partition == false; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
-        encoder << this->transaction_id << this->straggler_wait_time << ith_replica << this->txn_random_seed_start
-                << partition_id << granule_id;
+        encoder << this->transaction_id << this->straggler_wait_time << ith_replica
+                << this->txn_random_seed_start << partition_id << granule_id;
         encoder << get_partition_count();
         // int granules_count = 0;
         // for (int32_t i = 0; i < get_partition_count(); ++i)
@@ -182,8 +208,11 @@ template <class Transaction> class GetAccessData : public Transaction {
         int accessInfoTableID = access_info::tableID;
         storage->access_info_key.S_ID = subscriber_id;
         storage->access_info_key.AI_TYPE = ai_type;
-        this->search_for_read(accessInfoTableID, context.getPartitionID(subscriber_id), storage->access_info_key,
-                              storage->access_info_value, 0);
+        this->search_for_read(accessInfoTableID,
+                              context.getPartitionID(subscriber_id),
+                              storage->access_info_key,
+                              storage->access_info_value,
+                              0);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -196,13 +225,15 @@ template <class Transaction> class GetAccessData : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override { query = makeGetAccessDataQuery()(context, partition_id, granule_id, random); }
+    void reset_query() override {
+        query = makeGetAccessDataQuery()(context, partition_id, granule_id, random);
+    }
 
   private:
-    DatabaseType &db;
-    const ContextType &context;
+    DatabaseType& db;
+    const ContextType& context;
     RandomType random;
-    Storage *storage = nullptr;
+    Storage* storage = nullptr;
     std::size_t partition_id, granule_id;
     GetAccessDataQuery query;
 };

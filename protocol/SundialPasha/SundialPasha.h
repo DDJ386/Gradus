@@ -29,17 +29,17 @@ template <class Database> class SundialPasha {
     using MessageFactoryType = SundialPashaMessageFactory;
     using MessageHandlerType = SundialPashaMessageHandler;
 
-    SundialPasha(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
+    SundialPasha(DatabaseType& db, const ContextType& context, Partitioner& partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    void abort(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &writeSet = txn.writeSet;
-        auto &readSet = txn.readSet;
-        auto &insertSet = txn.insertSet;
-        auto &deleteSet = txn.deleteSet;
+    void abort(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+        auto& writeSet = txn.writeSet;
+        auto& readSet = txn.readSet;
+        auto& insertSet = txn.insertSet;
+        auto& deleteSet = txn.deleteSet;
 
-        auto isKeyInWriteSet = [](const std::vector<SundialPashaRWKey> &writeSet, const void *key) {
-            for (auto &writeKey : writeSet) {
+        auto isKeyInWriteSet = [](const std::vector<SundialPashaRWKey>& writeSet, const void* key) {
+            for (auto& writeKey : writeSet) {
                 if (writeKey.get_key() == key) {
                     return true;
                 }
@@ -47,7 +47,7 @@ template <class Database> class SundialPasha {
             return false;
         };
         for (auto i = 0u; i < readSet.size(); ++i) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             if (readKey.get_write_lock_bit()) {
                 DCHECK(isKeyInWriteSet(writeSet, readKey.get_key()));
             }
@@ -55,7 +55,7 @@ template <class Database> class SundialPasha {
 
         // rollback inserts
         for (auto i = 0u; i < insertSet.size(); i++) {
-            auto &insertKey = insertSet[i];
+            auto& insertKey = insertSet[i];
 
             if (insertKey.get_processed() == false)
                 continue;
@@ -75,7 +75,7 @@ template <class Database> class SundialPasha {
 
         // rollback deletes - just release the write locks
         for (auto i = 0u; i < deleteSet.size(); i++) {
-            auto &deleteKey = deleteSet[i];
+            auto& deleteKey = deleteSet[i];
 
             if (deleteKey.get_processed() == false)
                 continue;
@@ -95,11 +95,11 @@ template <class Database> class SundialPasha {
 
         // unlock locked records
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             // only unlock locked records
             auto read_set_pos = writeKey.get_read_set_pos();
-            if (!writeKey.get_write_lock_bit() &&
-                (read_set_pos == -1 || readSet[read_set_pos].get_write_lock_bit() == false))
+            if (!writeKey.get_write_lock_bit()
+                && (read_set_pos == -1 || readSet[read_set_pos].get_write_lock_bit() == false))
                 continue;
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
@@ -110,7 +110,8 @@ template <class Database> class SundialPasha {
                 SundialPashaHelper::unlock(row, txn.transaction_id);
             } else {
                 auto key = writeKey.get_key();
-                char *migrated_row = sundial_pasha_global_helper->get_migrated_row(tableId, partitionId, key, false);
+                char* migrated_row =
+                    sundial_pasha_global_helper->get_migrated_row(tableId, partitionId, key, false);
                 CHECK(migrated_row != nullptr);
                 SundialPashaHelper::remote_unlock(migrated_row, txn.transaction_id);
             }
@@ -123,12 +124,13 @@ template <class Database> class SundialPasha {
         if (migration_manager->when_to_move_out == MigrationManager::Reactive) {
             // send out data move out hints
             for (auto remote_host_id : txn.remote_hosts_involved) {
-                txn.network_size += MessageFactoryType::new_data_move_out_hint_message(*messages[remote_host_id]);
+                txn.network_size +=
+                    MessageFactoryType::new_data_move_out_hint_message(*messages[remote_host_id]);
             }
         }
     }
 
-    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_prepare_time(us); });
             // lock write set
@@ -157,22 +159,24 @@ template <class Database> class SundialPasha {
 
         {
             // don't write commit log record for read-only transactions
-            if (txn.writeSet.size() != 0 || txn.insertSet.size() != 0 || txn.deleteSet.size() != 0) {
+            if (txn.writeSet.size() != 0 || txn.insertSet.size() != 0
+                || txn.deleteSet.size() != 0) {
                 ScopedTimer t([&, this](uint64_t us) { txn.record_commit_persistence_time(us); });
                 // Passed validation, persist commit record
                 if (txn.get_logger()) {
                     std::ostringstream ss;
                     ss << commit_tid << true;
                     auto output = ss.str();
-                    auto lsn = txn.get_logger()->write(output.c_str(), output.size(), true, txn.startTime);
+                    auto lsn =
+                        txn.get_logger()->write(output.c_str(), output.size(), true, txn.startTime);
                 }
             }
         }
 
         // commit inserts
-        auto &insertSet = txn.insertSet;
+        auto& insertSet = txn.insertSet;
         for (auto i = 0u; i < insertSet.size(); i++) {
-            auto &insertKey = insertSet[i];
+            auto& insertKey = insertSet[i];
             CHECK(insertKey.get_processed() == true);
 
             auto tableId = insertKey.get_table_id();
@@ -189,9 +193,9 @@ template <class Database> class SundialPasha {
         }
 
         // commit deletes
-        auto &deleteSet = txn.deleteSet;
+        auto& deleteSet = txn.deleteSet;
         for (auto i = 0u; i < deleteSet.size(); i++) {
-            auto &deleteKey = deleteSet[i];
+            auto& deleteKey = deleteSet[i];
             CHECK(deleteKey.get_processed() == true);
 
             auto tableId = deleteKey.get_table_id();
@@ -226,7 +230,8 @@ template <class Database> class SundialPasha {
         if (migration_manager->when_to_move_out == MigrationManager::Reactive) {
             // send out data move out hints
             for (auto remote_host_id : txn.remote_hosts_involved) {
-                txn.network_size += MessageFactoryType::new_data_move_out_hint_message(*messages[remote_host_id]);
+                txn.network_size +=
+                    MessageFactoryType::new_data_move_out_hint_message(*messages[remote_host_id]);
             }
         }
 
@@ -234,12 +239,12 @@ template <class Database> class SundialPasha {
     }
 
   private:
-    bool lock_write_set(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    bool lock_write_set(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -247,7 +252,8 @@ template <class Database> class SundialPasha {
                 auto read_set_pos = writeKey.get_read_set_pos();
                 if (txn.readSet[read_set_pos].get_write_lock_bit()) {
                     writeKey.set_write_lock_bit(); // Already locked
-                    txn.commit_ts = std::max(txn.commit_ts, txn.readSet[read_set_pos].get_rts() + 1);
+                    txn.commit_ts =
+                        std::max(txn.commit_ts, txn.readSet[read_set_pos].get_rts() + 1);
                     continue;
                 }
             }
@@ -260,13 +266,14 @@ template <class Database> class SundialPasha {
         return txn.abort_lock;
     }
 
-    bool validate_read_set_and_redo(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    bool validate_read_set_and_redo(TransactionType& txn,
+                                    std::vector<std::unique_ptr<Message>>& messages) {
         DCHECK(txn.get_logger());
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
-        auto isKeyInWriteSet = [](const std::vector<SundialPashaRWKey> &writeSet, const void *key) {
-            for (auto &writeKey : writeSet) {
+        auto isKeyInWriteSet = [](const std::vector<SundialPashaRWKey>& writeSet, const void* key) {
+            for (auto& writeKey : writeSet) {
                 if (writeKey.get_key() == key) {
                     return true;
                 }
@@ -276,7 +283,7 @@ template <class Database> class SundialPasha {
 
         if (txn.is_single_partition()) {
             for (auto i = 0u; i < readSet.size(); i++) {
-                auto &readKey = readSet[i];
+                auto& readKey = readSet[i];
 
                 if (readKey.get_local_index_read_bit()) {
                     continue; // read only index does not need to validate
@@ -313,7 +320,7 @@ template <class Database> class SundialPasha {
             if (txn.abort_read_validation == false && txn.abort_lock == false) {
                 // Redo logging for writes
                 for (size_t i = 0; i < writeSet.size(); ++i) {
-                    auto &writeKey = writeSet[i];
+                    auto& writeKey = writeSet[i];
                     auto tableId = writeKey.get_table_id();
                     auto partitionId = writeKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -324,16 +331,16 @@ template <class Database> class SundialPasha {
 
                     std::ostringstream ss;
                     int log_type = 0; // 0 stands for write
-                    ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                       << std::string((char *)value, value_size);
+                    ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                       << std::string((char*)value, value_size);
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
                 }
 
                 // Redo logging for inserts
-                auto &insertSet = txn.insertSet;
+                auto& insertSet = txn.insertSet;
                 for (size_t i = 0; i < insertSet.size(); ++i) {
-                    auto &insertKey = insertSet[i];
+                    auto& insertKey = insertSet[i];
                     auto tableId = insertKey.get_table_id();
                     auto partitionId = insertKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -346,16 +353,16 @@ template <class Database> class SundialPasha {
                     std::ostringstream ss;
 
                     int log_type = 1; // 1 stands for insert
-                    ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                       << std::string((char *)value, value_size);
+                    ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                       << std::string((char*)value, value_size);
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
                 }
 
                 // Redo logging for deletes
-                auto &deleteSet = txn.deleteSet;
+                auto& deleteSet = txn.deleteSet;
                 for (size_t i = 0; i < deleteSet.size(); ++i) {
-                    auto &deleteKey = deleteSet[i];
+                    auto& deleteKey = deleteSet[i];
                     auto tableId = deleteKey.get_table_id();
                     auto partitionId = deleteKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -369,18 +376,20 @@ template <class Database> class SundialPasha {
 
                     int log_type = 2; // 2 stands for delete
                     ss << log_type << tableId << partitionId
-                       << std::string((char *)key,
+                       << std::string((char*)key,
                                       key_size); // do not need to log value for deletes
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
                 }
             }
         } else {
-            std::vector<std::vector<SundialPashaRWKey>> readSetGroupByCoordinator(context.coordinator_num);
-            std::vector<std::vector<SundialPashaRWKey>> writeSetGroupByCoordinator(context.coordinator_num);
+            std::vector<std::vector<SundialPashaRWKey>> readSetGroupByCoordinator(
+                context.coordinator_num);
+            std::vector<std::vector<SundialPashaRWKey>> writeSetGroupByCoordinator(
+                context.coordinator_num);
 
             for (auto i = 0u; i < readSet.size(); ++i) {
-                auto &readKey = readSet[i];
+                auto& readKey = readSet[i];
                 if (readKey.get_local_index_read_bit()) {
                     continue; // read only index does not need to validate
                 }
@@ -398,19 +407,20 @@ template <class Database> class SundialPasha {
             }
 
             for (auto i = 0u; i < writeSet.size(); ++i) {
-                auto &writeKey = writeSet[i];
+                auto& writeKey = writeSet[i];
                 auto partitionId = writeKey.get_partition_id();
                 auto coordinatorId = partitioner.master_coordinator(partitionId);
                 writeSetGroupByCoordinator[coordinatorId].push_back(writeKey);
             }
 
-            for (size_t i = 0; i < context.coordinator_num && txn.abort_read_validation == false; ++i) {
-                auto &readSet = readSetGroupByCoordinator[i];
-                auto &writeSet = writeSetGroupByCoordinator[i];
+            for (size_t i = 0; i < context.coordinator_num && txn.abort_read_validation == false;
+                 ++i) {
+                auto& readSet = readSetGroupByCoordinator[i];
+                auto& writeSet = writeSetGroupByCoordinator[i];
                 if (i == partitioner.get_coordinator_id()) {
                     // I am the owner of the data
                     for (size_t j = 0; j < readSet.size(); ++j) {
-                        auto &readKey = readSet[j];
+                        auto& readKey = readSet[j];
                         if (readKey.get_local_index_read_bit()) {
                             continue; // read only index does not need to
                                       // validate
@@ -442,7 +452,7 @@ template <class Database> class SundialPasha {
                 } else {
                     // I am not the owner of the data
                     for (size_t j = 0; j < readSet.size(); ++j) {
-                        auto &readKey = readSet[j];
+                        auto& readKey = readSet[j];
                         if (readKey.get_local_index_read_bit()) {
                             continue; // read only index does not need to
                                       // validate
@@ -462,10 +472,11 @@ template <class Database> class SundialPasha {
                         auto wts = readKey.get_wts();
                         auto commit_ts = txn.commit_ts;
 
-                        char *migrated_row =
-                            sundial_pasha_global_helper->get_migrated_row(tableId, partitionId, key, false);
+                        char* migrated_row = sundial_pasha_global_helper->get_migrated_row(
+                            tableId, partitionId, key, false);
                         CHECK(migrated_row != nullptr);
-                        bool success = sundial_pasha_global_helper->remote_renew_lease(migrated_row, wts, commit_ts);
+                        bool success = sundial_pasha_global_helper->remote_renew_lease(
+                            migrated_row, wts, commit_ts);
 
                         if (success == false) { // renew_lease failed
                             txn.abort_read_validation = true;
@@ -477,7 +488,7 @@ template <class Database> class SundialPasha {
                 if (txn.abort_read_validation == false) {
                     // Redo logging for writes
                     for (size_t j = 0; j < writeSet.size(); ++j) {
-                        auto &writeKey = writeSet[j];
+                        auto& writeKey = writeSet[j];
                         auto tableId = writeKey.get_table_id();
                         auto partitionId = writeKey.get_partition_id();
                         auto table = db.find_table(tableId, partitionId);
@@ -488,16 +499,18 @@ template <class Database> class SundialPasha {
 
                         std::ostringstream ss;
                         int log_type = 0; // 0 stands for write
-                        ss << log_type << tableId << partitionId << key_size << std::string((char *)key, key_size)
-                           << value_size << std::string((char *)value, value_size);
+                        ss << log_type << tableId << partitionId << key_size
+                           << std::string((char*)key, key_size) << value_size
+                           << std::string((char*)value, value_size);
                         auto output = ss.str();
-                        txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
+                        txn.get_logger()->write(
+                            output.c_str(), output.size(), false, txn.startTime);
                     }
 
                     // Redo logging for inserts
-                    auto &insertSet = txn.insertSet;
+                    auto& insertSet = txn.insertSet;
                     for (size_t j = 0; j < insertSet.size(); ++j) {
-                        auto &insertKey = insertSet[j];
+                        auto& insertKey = insertSet[j];
                         auto tableId = insertKey.get_table_id();
                         auto partitionId = insertKey.get_partition_id();
                         auto table = db.find_table(tableId, partitionId);
@@ -510,16 +523,18 @@ template <class Database> class SundialPasha {
                         std::ostringstream ss;
 
                         int log_type = 1; // 1 stands for insert
-                        ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                           << std::string((char *)value, value_size);
+                        ss << log_type << tableId << partitionId
+                           << std::string((char*)key, key_size)
+                           << std::string((char*)value, value_size);
                         auto output = ss.str();
-                        txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
+                        txn.get_logger()->write(
+                            output.c_str(), output.size(), false, txn.startTime);
                     }
 
                     // Redo logging for deletes
-                    auto &deleteSet = txn.deleteSet;
+                    auto& deleteSet = txn.deleteSet;
                     for (size_t j = 0; j < deleteSet.size(); ++j) {
-                        auto &deleteKey = deleteSet[j];
+                        auto& deleteKey = deleteSet[j];
                         auto tableId = deleteKey.get_table_id();
                         auto partitionId = deleteKey.get_partition_id();
                         auto table = db.find_table(tableId, partitionId);
@@ -533,11 +548,12 @@ template <class Database> class SundialPasha {
 
                         int log_type = 2; // 2 stands for delete
                         ss << log_type << tableId << partitionId
-                           << std::string((char *)key,
+                           << std::string((char*)key,
                                           key_size); // do not need to log value
                                                      // for deletes
                         auto output = ss.str();
-                        txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
+                        txn.get_logger()->write(
+                            output.c_str(), output.size(), false, txn.startTime);
                     }
                 }
             }
@@ -550,9 +566,9 @@ template <class Database> class SundialPasha {
         return !txn.abort_read_validation;
     }
 
-    uint64_t generate_tid(TransactionType &txn) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    uint64_t generate_tid(TransactionType& txn) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
         uint64_t next_tid = 0;
 
@@ -588,15 +604,16 @@ template <class Database> class SundialPasha {
         return next_tid;
     }
 
-    void write_and_replicate(TransactionType &txn, uint64_t commit_tid,
-                             std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    void write_and_replicate(TransactionType& txn,
+                             uint64_t commit_tid,
+                             std::vector<std::unique_ptr<Message>>& messages) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
         auto logger = txn.get_logger();
         std::vector<bool> persist_commit_record(writeSet.size(), false);
         std::vector<bool> coordinator_covered(this->context.coordinator_num, false);
-        std::vector<std::vector<bool>> persist_replication(writeSet.size(),
-                                                           std::vector<bool>(this->context.coordinator_num, false));
+        std::vector<std::vector<bool>> persist_replication(
+            writeSet.size(), std::vector<bool>(this->context.coordinator_num, false));
         std::vector<bool> coordinator_covered_for_replication(this->context.coordinator_num, false);
 
         if (txn.get_logger()) {
@@ -604,7 +621,7 @@ template <class Database> class SundialPasha {
             // to the coordinator We traverse backwards and set the sync flag
             // for the first write whose coordinator_covered is not true
             for (auto i = (int)writeSet.size() - 1; i >= 0; i--) {
-                auto &writeKey = writeSet[i];
+                auto& writeKey = writeSet[i];
                 auto tableId = writeKey.get_table_id();
                 auto partitionId = writeKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -634,7 +651,8 @@ template <class Database> class SundialPasha {
                     }
 
                     // remote replication
-                    if (k != txn.coordinator_id && coordinator_covered_for_replication[k] == false) {
+                    if (k != txn.coordinator_id
+                        && coordinator_covered_for_replication[k] == false) {
                         coordinator_covered_for_replication[k] = true;
                         persist_replication[i][k] = true;
                     }
@@ -643,7 +661,7 @@ template <class Database> class SundialPasha {
         }
 
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -660,16 +678,18 @@ template <class Database> class SundialPasha {
                 auto value = writeKey.get_value();
                 auto value_size = table->value_size();
                 auto row = table->search(key);
-                sundial_pasha_global_helper->update(row, value, value_size, txn.commit_ts, txn.transaction_id);
+                sundial_pasha_global_helper->update(
+                    row, value, value_size, txn.commit_ts, txn.transaction_id);
             } else {
                 // I am not the owner of the data
                 auto key = writeKey.get_key();
                 auto value = writeKey.get_value();
                 auto value_size = table->value_size();
-                char *migrated_row = sundial_pasha_global_helper->get_migrated_row(tableId, partitionId, key, false);
+                char* migrated_row =
+                    sundial_pasha_global_helper->get_migrated_row(tableId, partitionId, key, false);
                 CHECK(migrated_row != nullptr);
-                sundial_pasha_global_helper->remote_update(migrated_row, value, value_size, txn.commit_ts,
-                                                           txn.transaction_id);
+                sundial_pasha_global_helper->remote_update(
+                    migrated_row, value, value_size, txn.commit_ts, txn.transaction_id);
             }
 
             // value replicate
@@ -698,14 +718,19 @@ template <class Database> class SundialPasha {
                     auto value = writeKey.get_value();
                     auto row = table->search(key);
 
-                    SundialPashaHelper::replica_update(row, value, table->value_size(), txn.commit_ts);
+                    SundialPashaHelper::replica_update(
+                        row, value, table->value_size(), txn.commit_ts);
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = k;
                     messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                    txn.network_size += MessageFactoryType::new_replication_message(
-                        *messages[coordinatorID], *table, writeKey.get_key(), writeKey.get_value(), txn.commit_ts,
-                        persist_replication[i][k]);
+                    txn.network_size +=
+                        MessageFactoryType::new_replication_message(*messages[coordinatorID],
+                                                                    *table,
+                                                                    writeKey.get_key(),
+                                                                    writeKey.get_value(),
+                                                                    txn.commit_ts,
+                                                                    persist_replication[i][k]);
                 }
             }
 
@@ -713,11 +738,13 @@ template <class Database> class SundialPasha {
         }
     }
 
-    void release_lock(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
-        auto isKeyInWriteSet = [](const std::vector<SundialPashaRWKey> &writeSet, const void *key) {
-            for (auto &writeKey : writeSet) {
+    void release_lock(TransactionType& txn,
+                      uint64_t commit_tid,
+                      std::vector<std::unique_ptr<Message>>& messages) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
+        auto isKeyInWriteSet = [](const std::vector<SundialPashaRWKey>& writeSet, const void* key) {
+            for (auto& writeKey : writeSet) {
                 if (writeKey.get_key() == key) {
                     return true;
                 }
@@ -725,13 +752,13 @@ template <class Database> class SundialPasha {
             return false;
         };
         for (auto i = 0u; i < readSet.size(); ++i) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             if (readKey.get_write_lock_bit()) {
                 DCHECK(isKeyInWriteSet(writeSet, readKey.get_key()));
             }
         }
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -747,19 +774,20 @@ template <class Database> class SundialPasha {
                 // I am not the owner of the data
                 auto key = writeKey.get_key();
                 auto value = writeKey.get_value();
-                char *migrated_row = sundial_pasha_global_helper->get_migrated_row(tableId, partitionId, key, false);
+                char* migrated_row =
+                    sundial_pasha_global_helper->get_migrated_row(tableId, partitionId, key, false);
                 CHECK(migrated_row != nullptr);
                 SundialPashaHelper::remote_unlock(migrated_row, txn.transaction_id);
             }
         }
     }
 
-    void release_migrated_rows(TransactionType &txn) {
-        auto &readSet = txn.readSet;
+    void release_migrated_rows(TransactionType& txn) {
+        auto& readSet = txn.readSet;
 
         // release rows that are read but not written
         for (auto i = 0u; i < readSet.size(); ++i) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             auto tableId = readKey.get_table_id();
             auto partitionId = readKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -772,7 +800,7 @@ template <class Database> class SundialPasha {
         }
     }
 
-    void sync_messages(TransactionType &txn, bool wait_response = true) {
+    void sync_messages(TransactionType& txn, bool wait_response = true) {
         txn.message_flusher();
         if (wait_response) {
             while (txn.pendingResponses > 0) {
@@ -782,9 +810,9 @@ template <class Database> class SundialPasha {
     }
 
   private:
-    DatabaseType &db;
-    const ContextType &context;
-    Partitioner &partitioner;
+    DatabaseType& db;
+    const ContextType& context;
+    Partitioner& partitioner;
     uint64_t max_tid = 0;
 };
 

@@ -4,11 +4,11 @@
 
 #pragma once
 
+#include "protocol/TwoPL/TwoPLMetadata.h"
 #include <atomic>
 #include <cstring>
 #include <glog/logging.h>
 #include <tuple>
-#include "protocol/TwoPL/TwoPLMetadata.h"
 
 namespace star {
 
@@ -16,14 +16,15 @@ class TwoPLHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    static uint64_t read(const std::tuple<MetaDataType *, void *> &row, void *dest, std::size_t size) {
-        MetaDataType &meta = *std::get<0>(row);
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static uint64_t
+    read(const std::tuple<MetaDataType*, void*>& row, void* dest, std::size_t size) {
+        MetaDataType& meta = *std::get<0>(row);
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t tid_ = 0;
 
         lmeta->lock();
         CHECK(lmeta->is_valid == true);
-        void *src = std::get<1>(row);
+        void* src = std::get<1>(row);
         std::memcpy(dest, src, size);
         tid_ = lmeta->tid;
         lmeta->unlock();
@@ -31,13 +32,14 @@ class TwoPLHelper {
         return remove_lock_bit(tid_);
     }
 
-    static void update(const std::tuple<MetaDataType *, void *> &row, const void *value, std::size_t value_size) {
-        MetaDataType &meta = *std::get<0>(row);
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static void
+    update(const std::tuple<MetaDataType*, void*>& row, const void* value, std::size_t value_size) {
+        MetaDataType& meta = *std::get<0>(row);
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
 
         lmeta->lock();
         CHECK(lmeta->is_valid == true);
-        void *data_ptr = std::get<1>(row);
+        void* data_ptr = std::get<1>(row);
         std::memcpy(data_ptr, value, value_size);
         lmeta->unlock();
     }
@@ -48,16 +50,22 @@ class TwoPLHelper {
      *
      */
 
-    static bool is_read_locked(uint64_t value) { return value & (READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
+    static bool is_read_locked(uint64_t value) {
+        return value & (READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);
+    }
 
-    static bool is_write_locked(uint64_t value) { return value & (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
+    static bool is_write_locked(uint64_t value) {
+        return value & (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
+    }
 
-    static uint64_t read_lock_num(uint64_t value) { return (value >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
+    static uint64_t read_lock_num(uint64_t value) {
+        return (value >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK;
+    }
 
     static uint64_t read_lock_max() { return READ_LOCK_BIT_MASK; }
 
-    static uint64_t read_lock(std::atomic<uint64_t> &meta, bool &success) {
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static uint64_t read_lock(std::atomic<uint64_t>& meta, bool& success) {
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
         lmeta->lock();
@@ -84,8 +92,8 @@ class TwoPLHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t write_lock(std::atomic<uint64_t> &meta, bool &success) {
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static uint64_t write_lock(std::atomic<uint64_t>& meta, bool& success) {
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
         lmeta->lock();
@@ -112,11 +120,13 @@ class TwoPLHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t take_read_lock_and_read(const std::tuple<MetaDataType *, void *> &row, void *dest, std::size_t size,
-                                            bool &success) {
-        MetaDataType &meta = *std::get<0>(row);
-        void *src = std::get<1>(row);
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static uint64_t take_read_lock_and_read(const std::tuple<MetaDataType*, void*>& row,
+                                            void* dest,
+                                            std::size_t size,
+                                            bool& success) {
+        MetaDataType& meta = *std::get<0>(row);
+        void* src = std::get<1>(row);
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
         lmeta->lock();
@@ -146,11 +156,13 @@ class TwoPLHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t take_write_lock_and_read(const std::tuple<MetaDataType *, void *> &row, void *dest,
-                                             std::size_t size, bool &success) {
-        MetaDataType &meta = *std::get<0>(row);
-        void *src = std::get<1>(row);
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static uint64_t take_write_lock_and_read(const std::tuple<MetaDataType*, void*>& row,
+                                             void* dest,
+                                             std::size_t size,
+                                             bool& success) {
+        MetaDataType& meta = *std::get<0>(row);
+        void* src = std::get<1>(row);
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
         lmeta->lock();
@@ -180,7 +192,7 @@ class TwoPLHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t write_lock(std::atomic<uint64_t> &meta) {
+    static uint64_t write_lock(std::atomic<uint64_t>& meta) {
         uint64_t ret = 0;
         bool success = false;
 
@@ -194,8 +206,8 @@ class TwoPLHelper {
         return ret;
     }
 
-    static void read_lock_release(std::atomic<uint64_t> &meta) {
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static void read_lock_release(std::atomic<uint64_t>& meta) {
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
         lmeta->lock();
@@ -208,8 +220,8 @@ class TwoPLHelper {
         lmeta->unlock();
     }
 
-    static void write_lock_release(std::atomic<uint64_t> &meta) {
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static void write_lock_release(std::atomic<uint64_t>& meta) {
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
         lmeta->lock();
@@ -222,8 +234,8 @@ class TwoPLHelper {
         lmeta->unlock();
     }
 
-    static void write_lock_release(std::atomic<uint64_t> &meta, uint64_t new_value) {
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static void write_lock_release(std::atomic<uint64_t>& meta, uint64_t new_value) {
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
         uint64_t old_value = 0;
 
         lmeta->lock();
@@ -238,8 +250,8 @@ class TwoPLHelper {
         lmeta->unlock();
     }
 
-    static void mark_tuple_as_valid(std::atomic<uint64_t> &meta) {
-        TwoPLMetadata *lmeta = reinterpret_cast<TwoPLMetadata *>(meta.load());
+    static void mark_tuple_as_valid(std::atomic<uint64_t>& meta) {
+        TwoPLMetadata* lmeta = reinterpret_cast<TwoPLMetadata*>(meta.load());
 
         lmeta->lock();
         CHECK(lmeta->is_valid == false);
@@ -247,7 +259,9 @@ class TwoPLHelper {
         lmeta->unlock();
     }
 
-    static uint64_t remove_lock_bit(uint64_t value) { return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET); }
+    static uint64_t remove_lock_bit(uint64_t value) {
+        return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET);
+    }
 
     static uint64_t remove_read_lock_bit(uint64_t value) {
         return value & ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);

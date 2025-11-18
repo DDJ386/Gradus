@@ -23,25 +23,29 @@ class SundialPashaTransaction {
     using MetaDataType = std::atomic<uint64_t>;
 
     using DatabaseType = std::atomic<uint64_t>;
-    SundialPashaTransaction(std::size_t coordinator_id, std::size_t partition_id, Partitioner &partitioner,
+    SundialPashaTransaction(std::size_t coordinator_id,
+                            std::size_t partition_id,
+                            Partitioner& partitioner,
                             std::size_t ith_replica)
-        : coordinator_id(coordinator_id), partition_id(partition_id), startTime(std::chrono::steady_clock::now()),
-          partitioner(partitioner), ith_replica(ith_replica) {
+        : coordinator_id(coordinator_id), partition_id(partition_id),
+          startTime(std::chrono::steady_clock::now()), partitioner(partitioner),
+          ith_replica(ith_replica) {
         reset();
     }
 
     virtual ~SundialPashaTransaction() = default;
 
-    void set_logger(WALLogger *logger) { this->logger = logger; }
+    void set_logger(WALLogger* logger) { this->logger = logger; }
 
-    WALLogger *get_logger() { return this->logger; }
+    WALLogger* get_logger() { return this->logger; }
 
     std::size_t commit_unlock_time_us = 0;
     std::size_t commit_work_time_us = 0;
     std::size_t commit_write_back_time_us = 0;
     std::size_t remote_work_time_us = 0;
     std::size_t local_work_time_us = 0;
-    std::size_t stall_time_us = 0; // Waiting for locks (partition-level or row-level) due to conflicts
+    std::size_t stall_time_us =
+        0; // Waiting for locks (partition-level or row-level) due to conflicts
 
     std::size_t commit_prepare_time_us = 0;
     std::size_t commit_persistence_time_us = 0;
@@ -81,9 +85,9 @@ class SundialPashaTransaction {
 
     virtual size_t get_stall_time() { return stall_time_us; }
 
-    virtual void deserialize_lock_status(Decoder &dec) {}
+    virtual void deserialize_lock_status(Decoder& dec) {}
 
-    virtual void serialize_lock_status(Encoder &enc) {}
+    virtual void serialize_lock_status(Encoder& enc) {}
 
     virtual int32_t get_partition_count() = 0;
 
@@ -97,7 +101,9 @@ class SundialPashaTransaction {
 
     virtual const std::string serialize(std::size_t ith_replica = 0) = 0;
 
-    virtual ITable *getTable(size_t tableId, size_t partitionId) { return get_table(tableId, partitionId); }
+    virtual ITable* getTable(size_t tableId, size_t partitionId) {
+        return get_table(tableId, partitionId);
+    }
 
     void reset() {
         pendingResponses = 0;
@@ -118,15 +124,21 @@ class SundialPashaTransaction {
         deleteSet.clear();
     }
 
-    bool should_abort() { return abort_lock || abort_read_validation || abort_insert || abort_delete; }
+    bool should_abort() {
+        return abort_lock || abort_read_validation || abort_insert || abort_delete;
+    }
 
     virtual TransactionResult execute(std::size_t worker_id) = 0;
 
     virtual void reset_query() = 0;
 
     template <class KeyType, class ValueType>
-    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
-                            bool readonly, std::size_t granule_id = 0) {
+    void search_local_index(std::size_t table_id,
+                            std::size_t partition_id,
+                            const KeyType& key,
+                            ValueType& value,
+                            bool readonly,
+                            std::size_t granule_id = 0) {
         SundialPashaRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -142,7 +154,10 @@ class SundialPashaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void search_for_read(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& key,
+                         ValueType& value,
                          std::size_t granule_id = 0) {
         SundialPashaRWKey readKey;
 
@@ -158,7 +173,10 @@ class SundialPashaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void search_for_update(std::size_t table_id,
+                           std::size_t partition_id,
+                           const KeyType& key,
+                           ValueType& value,
                            std::size_t granule_id = 0) {
         SundialPashaRWKey readKey;
 
@@ -175,7 +193,10 @@ class SundialPashaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
+    void update(std::size_t table_id,
+                std::size_t partition_id,
+                const KeyType& key,
+                const ValueType& value,
                 std::size_t granule_id = 0) {
         SundialPashaRWKey writeKey;
 
@@ -184,7 +205,7 @@ class SundialPashaTransaction {
 
         writeKey.set_key(&key);
         // the object pointed by value will not be updated
-        writeKey.set_value(const_cast<ValueType *>(&value));
+        writeKey.set_value(const_cast<ValueType*>(&value));
 
         auto read_set_pos = get_read_key_pos(&key);
         DCHECK(read_set_pos != -1);
@@ -195,8 +216,13 @@ class SundialPashaTransaction {
     }
 
     template <class KeyType>
-    void scan_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                       uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_read(std::size_t table_id,
+                       std::size_t partition_id,
+                       const KeyType& min_key,
+                       const KeyType& max_key,
+                       uint64_t limit,
+                       void* results,
+                       std::size_t granule_id = 0) {
         SundialPashaRWKey scanKey;
 
         scanKey.set_table_id(table_id);
@@ -208,46 +234,67 @@ class SundialPashaTransaction {
     }
 
     template <class KeyType>
-    void scan_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_update(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {
         SundialPashaRWKey scanKey;
 
         scanKey.set_table_id(table_id);
         scanKey.set_partition_id(partition_id);
 
-        scanKey.set_scan_args(&min_key, &max_key, limit, results, SundialPashaRWKey::SCAN_FOR_UPDATE);
+        scanKey.set_scan_args(
+            &min_key, &max_key, limit, results, SundialPashaRWKey::SCAN_FOR_UPDATE);
 
         add_to_scan_set(scanKey);
     }
 
     template <class KeyType>
-    void scan_for_insert(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_insert(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {
         SundialPashaRWKey scanKey;
 
         scanKey.set_table_id(table_id);
         scanKey.set_partition_id(partition_id);
 
-        scanKey.set_scan_args(&min_key, &max_key, limit, results, SundialPashaRWKey::SCAN_FOR_INSERT);
+        scanKey.set_scan_args(
+            &min_key, &max_key, limit, results, SundialPashaRWKey::SCAN_FOR_INSERT);
 
         add_to_scan_set(scanKey);
     }
 
     template <class KeyType>
-    void scan_for_delete(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_delete(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {
         SundialPashaRWKey scanKey;
 
         scanKey.set_table_id(table_id);
         scanKey.set_partition_id(partition_id);
 
-        scanKey.set_scan_args(&min_key, &max_key, limit, results, SundialPashaRWKey::SCAN_FOR_DELETE);
+        scanKey.set_scan_args(
+            &min_key, &max_key, limit, results, SundialPashaRWKey::SCAN_FOR_DELETE);
 
         add_to_scan_set(scanKey);
     }
 
     template <class KeyType, class ValueType>
-    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void insert_row(std::size_t table_id,
+                    std::size_t partition_id,
+                    const KeyType& key,
+                    ValueType& value,
                     std::size_t granule_id = 0) {
         SundialPashaRWKey insertKey;
 
@@ -261,7 +308,10 @@ class SundialPashaTransaction {
     }
 
     template <class KeyType>
-    void delete_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, std::size_t granule_id = 0) {
+    void delete_row(std::size_t table_id,
+                    std::size_t partition_id,
+                    const KeyType& key,
+                    std::size_t granule_id = 0) {
         SundialPashaRWKey deleteKey;
 
         deleteKey.set_table_id(table_id);
@@ -283,9 +333,13 @@ class SundialPashaTransaction {
                 break;
             }
 
-            const SundialPashaRWKey &readKey = readSet[i];
-            bool success = readRequestHandler(readKey.get_table_id(), readKey.get_partition_id(), i, readKey.get_key(),
-                                              readKey.get_value(), readKey.get_local_index_read_bit(),
+            const SundialPashaRWKey& readKey = readSet[i];
+            bool success = readRequestHandler(readKey.get_table_id(),
+                                              readKey.get_partition_id(),
+                                              i,
+                                              readKey.get_key(),
+                                              readKey.get_value(),
+                                              readKey.get_local_index_read_bit(),
                                               readKey.get_write_request_bit());
             if (success == false) {
                 this->abort_lock = true;
@@ -302,10 +356,14 @@ class SundialPashaTransaction {
                 break;
             }
 
-            const SundialPashaRWKey &scanKey = scanSet[i];
-            bool success =
-                scanRequestHandler(scanKey.get_table_id(), scanKey.get_partition_id(), i, scanKey.get_scan_min_key(),
-                                   scanKey.get_scan_max_key(), scanKey.get_scan_limit(), scanKey.get_scan_res_vec());
+            const SundialPashaRWKey& scanKey = scanSet[i];
+            bool success = scanRequestHandler(scanKey.get_table_id(),
+                                              scanKey.get_partition_id(),
+                                              i,
+                                              scanKey.get_scan_min_key(),
+                                              scanKey.get_scan_max_key(),
+                                              scanKey.get_scan_limit(),
+                                              scanKey.get_scan_res_vec());
             if (success == false) {
                 this->abort_lock = true;
                 ret = true;
@@ -321,9 +379,12 @@ class SundialPashaTransaction {
                 break;
             }
 
-            const SundialPashaRWKey &insertKey = insertSet[i];
-            bool success = insertRequestHandler(insertKey.get_table_id(), insertKey.get_partition_id(), i,
-                                                insertKey.get_key(), insertKey.get_value());
+            const SundialPashaRWKey& insertKey = insertSet[i];
+            bool success = insertRequestHandler(insertKey.get_table_id(),
+                                                insertKey.get_partition_id(),
+                                                i,
+                                                insertKey.get_key(),
+                                                insertKey.get_value());
             if (success == false) {
                 this->abort_insert = true;
                 ret = true;
@@ -339,9 +400,9 @@ class SundialPashaTransaction {
                 break;
             }
 
-            const SundialPashaRWKey &deleteKey = deleteSet[i];
-            bool success =
-                deleteRequestHandler(deleteKey.get_table_id(), deleteKey.get_partition_id(), i, deleteKey.get_key());
+            const SundialPashaRWKey& deleteKey = deleteSet[i];
+            bool success = deleteRequestHandler(
+                deleteKey.get_table_id(), deleteKey.get_partition_id(), i, deleteKey.get_key());
             if (success == false) {
                 this->abort_delete = true;
                 ret = true;
@@ -353,7 +414,8 @@ class SundialPashaTransaction {
     process_net_req_and_ret:
         t_local_work.end();
         if (pendingResponses > 0) {
-            ScopedTimer t_remote_work([&, this](uint64_t us) { this->record_remote_work_time(us); });
+            ScopedTimer t_remote_work(
+                [&, this](uint64_t us) { this->record_remote_work_time(us); });
             message_flusher();
             while (pendingResponses > 0) {
                 remote_request_handler(0);
@@ -368,7 +430,7 @@ class SundialPashaTransaction {
         return ret;
     }
 
-    SundialPashaRWKey *get_read_key(const void *key) {
+    SundialPashaRWKey* get_read_key(const void* key) {
         for (auto i = 0u; i < readSet.size(); i++) {
             if (readSet[i].get_key() == key) {
                 return &readSet[i];
@@ -378,7 +440,7 @@ class SundialPashaTransaction {
         return nullptr;
     }
 
-    int get_read_key_pos(const void *key) {
+    int get_read_key_pos(const void* key) {
         for (auto i = 0u; i < readSet.size(); i++) {
             if (readSet[i].get_key() == key) {
                 return i;
@@ -388,27 +450,27 @@ class SundialPashaTransaction {
         return -1;
     }
 
-    std::size_t add_to_read_set(const SundialPashaRWKey &key) {
+    std::size_t add_to_read_set(const SundialPashaRWKey& key) {
         readSet.push_back(key);
         return readSet.size() - 1;
     }
 
-    std::size_t add_to_write_set(const SundialPashaRWKey &key) {
+    std::size_t add_to_write_set(const SundialPashaRWKey& key) {
         writeSet.push_back(key);
         return writeSet.size() - 1;
     }
 
-    std::size_t add_to_scan_set(const SundialPashaRWKey &key) {
+    std::size_t add_to_scan_set(const SundialPashaRWKey& key) {
         scanSet.push_back(key);
         return scanSet.size() - 1;
     }
 
-    std::size_t add_to_insert_set(const SundialPashaRWKey &key) {
+    std::size_t add_to_insert_set(const SundialPashaRWKey& key) {
         insertSet.push_back(key);
         return insertSet.size() - 1;
     }
 
-    std::size_t add_to_delete_set(const SundialPashaRWKey &key) {
+    std::size_t add_to_delete_set(const SundialPashaRWKey& key) {
         deleteSet.push_back(key);
         return deleteSet.size() - 1;
     }
@@ -418,29 +480,33 @@ class SundialPashaTransaction {
     std::chrono::steady_clock::time_point startTime;
     std::size_t pendingResponses;
     std::size_t network_size;
-    bool abort_lock, abort_read_validation, abort_insert, abort_delete, local_validated, si_in_serializable;
+    bool abort_lock, abort_read_validation, abort_insert, abort_delete, local_validated,
+        si_in_serializable;
     bool distributed_transaction;
     bool execution_phase;
     // table id, partition id, key_offset, key, value, local index read?, write_lock?
-    std::function<bool(std::size_t, std::size_t, uint32_t, const void *, void *, bool, bool)> readRequestHandler;
+    std::function<bool(std::size_t, std::size_t, uint32_t, const void*, void*, bool, bool)>
+        readRequestHandler;
     // table id, partition id, key_offset, min_key, max_key, results
-    std::function<bool(std::size_t, std::size_t, uint32_t, const void *, const void *, uint64_t, void *)>
+    std::function<bool(
+        std::size_t, std::size_t, uint32_t, const void*, const void*, uint64_t, void*)>
         scanRequestHandler;
     // table id, partition id, key_offset, key, value
-    std::function<bool(std::size_t, std::size_t, uint32_t, const void *, void *)> insertRequestHandler;
+    std::function<bool(std::size_t, std::size_t, uint32_t, const void*, void*)>
+        insertRequestHandler;
     // table id, partition id, key_offset, key
-    std::function<bool(std::size_t, std::size_t, uint32_t, const void *)> deleteRequestHandler;
+    std::function<bool(std::size_t, std::size_t, uint32_t, const void*)> deleteRequestHandler;
     // processed a request?
     std::function<std::size_t(std::size_t)> remote_request_handler;
 
     std::function<void()> message_flusher;
-    std::function<ITable *(std::size_t, std::size_t)> get_table;
+    std::function<ITable*(std::size_t, std::size_t)> get_table;
 
-    Partitioner &partitioner;
+    Partitioner& partitioner;
     std::size_t ith_replica;
     Operation operation;
     std::vector<SundialPashaRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;
-    WALLogger *logger = nullptr;
+    WALLogger* logger = nullptr;
     uint64_t txn_random_seed_start = 0;
     uint64_t transaction_id = 0;
     uint64_t straggler_wait_time = 0;

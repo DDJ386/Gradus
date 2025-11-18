@@ -27,7 +27,7 @@ class LockfreeQueue : public boost::lockfree::spsc_queue<T, boost::lockfree::cap
     using element_type = T;
     using base_type = boost::lockfree::spsc_queue<T, boost::lockfree::capacity<N>>;
 
-    void push(const T &value) {
+    void push(const T& value) {
         while (base_type::write_available() == 0) {
             std::this_thread::yield();
         }

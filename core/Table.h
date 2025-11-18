@@ -22,7 +22,8 @@ class ITable {
     class row_entity {
       public:
         row_entity() = default;
-        row_entity(const void *key, uint64_t key_size, MetaDataType *meta, void *data, uint64_t row_size)
+        row_entity(
+            const void* key, uint64_t key_size, MetaDataType* meta, void* data, uint64_t row_size)
             : key_size(key_size), meta(meta), data(data), row_size(row_size) {
             memcpy(this->key, key, key_size);
         }
@@ -30,62 +31,83 @@ class ITable {
         static constexpr uint64_t max_key_size = 64;
         char key[max_key_size];
         uint64_t key_size;
-        MetaDataType *meta{nullptr};
-        void *data{nullptr};
+        MetaDataType* meta{nullptr};
+        void* data{nullptr};
         uint64_t row_size;
     };
 
     virtual ~ITable() = default;
 
-    virtual uint64_t get_plain_key(const void *key) = 0;
+    virtual uint64_t get_plain_key(const void* key) = 0;
 
-    virtual int compare_key(const void *a, const void *b) = 0;
+    virtual int compare_key(const void* a, const void* b) = 0;
 
-    virtual std::tuple<MetaDataType *, void *> search(const void *key) = 0;
+    virtual std::tuple<MetaDataType*, void*> search(const void* key) = 0;
 
-    virtual bool contains(const void *key) { return true; }
+    virtual bool contains(const void* key) { return true; }
 
-    virtual void *search_value(const void *key) = 0;
+    virtual void* search_value(const void* key) = 0;
 
-    virtual MetaDataType *search_metadata(const void *key) = 0;
+    virtual MetaDataType* search_metadata(const void* key) = 0;
 
-    virtual void scan(const void *min_key,
-                      std::function<bool(const void *, MetaDataType *, void *, bool)> scan_processor) = 0;
+    virtual void
+    scan(const void* min_key,
+         std::function<bool(const void*, MetaDataType*, void*, bool)> scan_processor) = 0;
 
-    virtual bool insert(const void *key, const void *value, bool is_placeholder = false) = 0;
+    virtual bool insert(const void* key, const void* value, bool is_placeholder = false) = 0;
 
-    virtual bool insert_lock_next_key(const void *key, const void *value,
-                                      std::function<bool(const void *, MetaDataType *, void *)> next_key_processor,
-                                      bool is_placeholder = false) = 0;
+    virtual bool
+    insert_lock_next_key(const void* key,
+                         const void* value,
+                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         bool is_placeholder = false) = 0;
 
-    virtual bool insert_and_process_adjacent_tuples(
-        const void *key, const void *value,
-        std::function<bool(const void *prev_key, MetaDataType *prev_meta, void *prev_data, const void *next_key,
-                           MetaDataType *next_meta, void *next_data)>
-            update_processor,
-        bool is_placeholder = false) = 0;
+    virtual bool
+    insert_and_process_adjacent_tuples(const void* key,
+                                       const void* value,
+                                       std::function<bool(const void* prev_key,
+                                                          MetaDataType* prev_meta,
+                                                          void* prev_data,
+                                                          const void* next_key,
+                                                          MetaDataType* next_meta,
+                                                          void* next_data)> update_processor,
+                                       bool is_placeholder = false) = 0;
 
-    virtual bool remove(const void *key) = 0;
+    virtual bool remove(const void* key) = 0;
 
-    virtual bool remove_and_process_adjacent_tuples(
-        const void *key,
-        std::function<bool(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            processor) = 0;
+    virtual bool
+    remove_and_process_adjacent_tuples(const void* key,
+                                       std::function<bool(const void* prev_key,
+                                                          void* prev_meta,
+                                                          void* prev_data,
+                                                          const void* cur_key,
+                                                          void* cur_meta,
+                                                          void* cur_data,
+                                                          const void* next_key,
+                                                          void* next_meta,
+                                                          void* next_data)> processor) = 0;
 
     virtual void update(
-        const void *key, const void *value,
-        std::function<void(const void *, const void *)> on_update = [](const void *, const void *) {}) = 0;
+        const void* key,
+        const void* value,
+        std::function<void(const void*, const void*)> on_update = [](const void*, const void*) {
+        }) = 0;
 
-    virtual bool search_and_update_next_key_info(
-        const void *key,
-        std::function<void(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            update_processor) = 0;
+    virtual bool
+    search_and_update_next_key_info(const void* key,
+                                    std::function<void(const void* prev_key,
+                                                       void* prev_meta,
+                                                       void* prev_data,
+                                                       const void* cur_key,
+                                                       void* cur_meta,
+                                                       void* cur_data,
+                                                       const void* next_key,
+                                                       void* next_meta,
+                                                       void* next_data)> update_processor) = 0;
 
-    virtual void deserialize_value(const void *key, StringPiece stringPiece) = 0;
+    virtual void deserialize_value(const void* key, StringPiece stringPiece) = 0;
 
-    virtual void serialize_value(Encoder &enc, const void *value) = 0;
+    virtual void serialize_value(Encoder& enc, const void* value) = 0;
 
     virtual std::size_t key_size() = 0;
 
@@ -101,7 +123,7 @@ class ITable {
 
     virtual void turn_on_cow() {}
 
-    virtual void dump_copy(std::function<void(const void *, const void *)> dump_processor,
+    virtual void dump_copy(std::function<void(const void*, const void*)> dump_processor,
                            std::function<void()> unlock_processor) {}
 
     virtual bool cow_dump_finished() { return true; }
@@ -111,7 +133,8 @@ class ITable {
     }
 
     virtual void move_all_into_cxl(
-        std::function<bool(ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)> move_in_func) {
+        std::function<bool(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)>
+            move_in_func) {
         CHECK(0);
     }
 };
@@ -121,7 +144,11 @@ class MetaInitFuncNothing {
     uint64_t operator()(bool is_tuple_valid = true) { return 0; }
 };
 
-template <std::size_t N, class KeyType, class ValueType, class KeyComparator, class ValueComparator,
+template <std::size_t N,
+          class KeyType,
+          class ValueType,
+          class KeyComparator,
+          class ValueComparator,
           class MetaInitFunc = MetaInitFuncNothing>
 class TableHashMap : public ITable {
   public:
@@ -129,112 +156,132 @@ class TableHashMap : public ITable {
 
     virtual ~TableHashMap() override = default;
 
-    TableHashMap(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
+    TableHashMap(std::size_t tableID, std::size_t partitionID)
+        : tableID_(tableID), partitionID_(partitionID) {}
 
-    uint64_t get_plain_key(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    uint64_t get_plain_key(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return k.get_plain_key();
     }
 
-    int compare_key(const void *a, const void *b) override {
-        const auto &k_a = *static_cast<const KeyType *>(a);
-        const auto &k_b = *static_cast<const KeyType *>(b);
+    int compare_key(const void* a, const void* b) override {
+        const auto& k_a = *static_cast<const KeyType*>(a);
+        const auto& k_b = *static_cast<const KeyType*>(b);
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType *, void *> search(const void *key) override {
+    std::tuple<MetaDataType*, void*> search(const void* key) override {
         CHECK(contains(key) == true);
-        const auto &k = *static_cast<const KeyType *>(key);
+        const auto& k = *static_cast<const KeyType*>(key);
         CHECK(map_.contains(k) == true);
-        auto &v = map_[k];
+        auto& v = map_[k];
         return std::make_tuple(&std::get<0>(v), &std::get<1>(v));
     }
 
-    void *search_value(const void *key) override {
+    void* search_value(const void* key) override {
         CHECK(contains(key) == true);
-        const auto &k = *static_cast<const KeyType *>(key);
+        const auto& k = *static_cast<const KeyType*>(key);
         return &std::get<1>(map_[k]);
     }
 
-    MetaDataType *search_metadata(const void *key) override {
+    MetaDataType* search_metadata(const void* key) override {
         CHECK(contains(key) == true);
-        const auto &k = *static_cast<const KeyType *>(key);
+        const auto& k = *static_cast<const KeyType*>(key);
         return &std::get<0>(map_[k]);
     }
 
-    bool contains(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    bool contains(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return map_.contains(k);
     }
 
-    void scan(const void *min_key,
-              std::function<bool(const void *key, MetaDataType *meta, void *data, bool)> scan_processor) override {
+    void scan(const void* min_key,
+              std::function<bool(const void* key, MetaDataType* meta, void* data, bool)>
+                  scan_processor) override {
         // hash table does not support scan
         CHECK(0);
     }
 
-    bool insert(const void *key, const void *value, bool is_placeholder = false) override {
+    bool insert(const void* key, const void* value, bool is_placeholder = false) override {
         // hash table does not handle concurrent inserts, so it will always
         // succeed
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
         bool ok = map_.contains(k);
         DCHECK(ok == false);
-        auto &row = map_[k];
+        auto& row = map_[k];
         std::get<0>(row).store(MetaInitFunc()());
         std::get<1>(row) = v;
 
         return true;
     }
 
-    bool insert_lock_next_key(const void *key, const void *value,
-                              std::function<bool(const void *, MetaDataType *, void *)> next_key_processor,
-                              bool is_placeholder = false) override {
+    bool
+    insert_lock_next_key(const void* key,
+                         const void* value,
+                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         bool is_placeholder = false) override {
         CHECK(0);
     }
 
-    bool insert_and_process_adjacent_tuples(
-        const void *key, const void *value,
-        std::function<bool(const void *prev_key, MetaDataType *prev_meta, void *prev_data, const void *next_key,
-                           MetaDataType *next_meta, void *next_data)>
-            update_processor,
-        bool is_placeholder = false) override {
+    bool insert_and_process_adjacent_tuples(const void* key,
+                                            const void* value,
+                                            std::function<bool(const void* prev_key,
+                                                               MetaDataType* prev_meta,
+                                                               void* prev_data,
+                                                               const void* next_key,
+                                                               MetaDataType* next_meta,
+                                                               void* next_data)> update_processor,
+                                            bool is_placeholder = false) override {
         CHECK(0);
     }
 
-    bool remove(const void *key) override { CHECK(0); }
+    bool remove(const void* key) override { CHECK(0); }
 
-    bool remove_and_process_adjacent_tuples(
-        const void *key,
-        std::function<bool(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            processor) override {
+    bool
+    remove_and_process_adjacent_tuples(const void* key,
+                                       std::function<bool(const void* prev_key,
+                                                          void* prev_meta,
+                                                          void* prev_data,
+                                                          const void* cur_key,
+                                                          void* cur_meta,
+                                                          void* cur_data,
+                                                          const void* next_key,
+                                                          void* next_meta,
+                                                          void* next_data)> processor) override {
         CHECK(0);
     }
 
-    void update(const void *key, const void *value,
-                std::function<void(const void *, const void *)> on_update) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
-        auto &row = map_[k];
+    void update(const void* key,
+                const void* value,
+                std::function<void(const void*, const void*)> on_update) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
+        auto& row = map_[k];
         on_update(key, &std::get<1>(row));
         std::get<1>(row) = v;
     }
 
     bool search_and_update_next_key_info(
-        const void *key,
-        std::function<void(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            update_processor) override {
+        const void* key,
+        std::function<void(const void* prev_key,
+                           void* prev_meta,
+                           void* prev_data,
+                           const void* cur_key,
+                           void* cur_meta,
+                           void* cur_data,
+                           const void* next_key,
+                           void* next_meta,
+                           void* next_data)> update_processor) override {
         // no need to maintain next-key information for unordered tables
         return true;
     }
 
-    void deserialize_value(const void *key, StringPiece stringPiece) override {
+    void deserialize_value(const void* key, StringPiece stringPiece) override {
         std::size_t size = stringPiece.size();
-        const auto &k = *static_cast<const KeyType *>(key);
-        auto &row = map_[k];
-        auto &v = std::get<1>(row);
+        const auto& k = *static_cast<const KeyType*>(key);
+        auto& row = map_[k];
+        auto& v = std::get<1>(row);
 
         Decoder dec(stringPiece);
         dec >> v;
@@ -242,42 +289,33 @@ class TableHashMap : public ITable {
         DCHECK(size - dec.size() == ClassOf<ValueType>::size());
     }
 
-    void serialize_value(Encoder &enc, const void *value) override {
+    void serialize_value(Encoder& enc, const void* value) override {
         std::size_t size = enc.size();
-        const auto &v = *static_cast<const ValueType *>(value);
+        const auto& v = *static_cast<const ValueType*>(value);
         enc << v;
 
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
     }
 
-    std::size_t key_size() override {
-        return sizeof(KeyType);
-    }
+    std::size_t key_size() override { return sizeof(KeyType); }
 
-    std::size_t value_size() override {
-        return sizeof(ValueType);
-    }
+    std::size_t value_size() override { return sizeof(ValueType); }
 
-    std::size_t field_size() override {
-        return ClassOf<ValueType>::size();
-    }
+    std::size_t field_size() override { return ClassOf<ValueType>::size(); }
 
-    std::size_t tableID() override {
-        return tableID_;
-    }
+    std::size_t tableID() override { return tableID_; }
 
-    std::size_t partitionID() override {
-        return partitionID_;
-    }
+    std::size_t partitionID() override { return partitionID_; }
 
     int tableType() override { return HASHMAP; }
 
     void move_all_into_cxl(
-        std::function<bool(ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)> move_in_func) override {
-        auto processor = [&](const KeyType &key, std::tuple<MetaDataType, ValueType> &row) {
-            MetaDataType *meta_ptr = &std::get<0>(row);
-            ValueType *data_ptr = &std::get<1>(row);
-            std::tuple<MetaDataType *, void *> row_tuple(meta_ptr, data_ptr);
+        std::function<bool(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)>
+            move_in_func) override {
+        auto processor = [&](const KeyType& key, std::tuple<MetaDataType, ValueType>& row) {
+            MetaDataType* meta_ptr = &std::get<0>(row);
+            ValueType* data_ptr = &std::get<1>(row);
+            std::tuple<MetaDataType*, void*> row_tuple(meta_ptr, data_ptr);
             bool ret = move_in_func(this, &key, row_tuple, false);
         };
 
@@ -290,7 +328,10 @@ class TableHashMap : public ITable {
     std::size_t partitionID_;
 };
 
-template <class KeyType, class ValueType, class KeyComparator, class ValueComparator,
+template <class KeyType,
+          class ValueType,
+          class KeyComparator,
+          class ValueComparator,
           class MetaInitFunc = MetaInitFuncNothing>
 class TableBTreeOLC : public ITable {
   public:
@@ -310,18 +351,18 @@ class TableBTreeOLC : public ITable {
     struct BTreeOLCValue {
         BTreeOLCValue() = default;
 
-        BTreeOLCValue(const BTreeOLCValue &value) { this->row = value.row; }
+        BTreeOLCValue(const BTreeOLCValue& value) { this->row = value.row; }
 
-        BTreeOLCValue &operator=(const BTreeOLCValue &value) {
+        BTreeOLCValue& operator=(const BTreeOLCValue& value) {
             this->row = value.row;
             return *this;
         }
 
-        ValueStruct *row{nullptr};
+        ValueStruct* row{nullptr};
     };
 
     struct BTreeOLCValueComparator {
-        int operator()(const BTreeOLCValue &a, const BTreeOLCValue &b) const {
+        int operator()(const BTreeOLCValue& a, const BTreeOLCValue& b) const {
             if (a.row == b.row)
                 return 0;
             else
@@ -329,40 +370,46 @@ class TableBTreeOLC : public ITable {
         }
     };
 
-    using BTree = btreeolc::BPlusTree<KeyType, BTreeOLCValue, KeyComparator, BTreeOLCValueComparator, update_threshold,
-                                      leaf_page_size, inner_page_size>;
+    using BTree = btreeolc::BPlusTree<KeyType,
+                                      BTreeOLCValue,
+                                      KeyComparator,
+                                      BTreeOLCValueComparator,
+                                      update_threshold,
+                                      leaf_page_size,
+                                      inner_page_size>;
 
     virtual ~TableBTreeOLC() override = default;
 
-    TableBTreeOLC(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
+    TableBTreeOLC(std::size_t tableID, std::size_t partitionID)
+        : tableID_(tableID), partitionID_(partitionID) {}
 
-    uint64_t get_plain_key(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    uint64_t get_plain_key(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return k.get_plain_key();
     }
 
-    int compare_key(const void *a, const void *b) override {
-        const auto &k_a = *static_cast<const KeyType *>(a);
-        const auto &k_b = *static_cast<const KeyType *>(b);
+    int compare_key(const void* a, const void* b) override {
+        const auto& k_a = *static_cast<const KeyType*>(a);
+        const auto& k_b = *static_cast<const KeyType*>(b);
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType *, void *> search(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    std::tuple<MetaDataType*, void*> search(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            MetaDataType *meta_ptr = reinterpret_cast<MetaDataType *>(&value.row->meta);
+            MetaDataType* meta_ptr = reinterpret_cast<MetaDataType*>(&value.row->meta);
             return std::make_tuple(meta_ptr, &value.row->data);
         } else {
             return std::make_tuple(nullptr, nullptr);
         }
     }
 
-    void *search_value(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    void* search_value(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         bool success = btree.lookup(k, value);
@@ -374,8 +421,8 @@ class TableBTreeOLC : public ITable {
         }
     }
 
-    MetaDataType *search_metadata(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    MetaDataType* search_metadata(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         bool success = btree.lookup(k, value);
@@ -387,8 +434,8 @@ class TableBTreeOLC : public ITable {
         }
     }
 
-    bool contains(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    bool contains(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         bool success = btree.lookup(k, value);
@@ -400,13 +447,14 @@ class TableBTreeOLC : public ITable {
         }
     }
 
-    void scan(const void *min_key,
-              std::function<bool(const void *, MetaDataType *, void *, bool)> scan_processor) override {
-        const auto &min_k = *static_cast<const KeyType *>(min_key);
+    void
+    scan(const void* min_key,
+         std::function<bool(const void*, MetaDataType*, void*, bool)> scan_processor) override {
+        const auto& min_k = *static_cast<const KeyType*>(min_key);
 
-        auto processor = [&](const KeyType &key, BTreeOLCValue &value, bool is_last_tuple) -> bool {
-            MetaDataType *meta_ptr = &value.row->meta;
-            ValueType *data_ptr = &value.row->data;
+        auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool is_last_tuple) -> bool {
+            MetaDataType* meta_ptr = &value.row->meta;
+            ValueType* data_ptr = &value.row->data;
 
             bool should_end = scan_processor(&key, meta_ptr, data_ptr, is_last_tuple);
 
@@ -422,14 +470,14 @@ class TableBTreeOLC : public ITable {
     }
 
     // used by other baselines
-    bool insert(const void *key, const void *value, bool is_placeholder = false) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
+    bool insert(const void* key, const void* value, bool is_placeholder = false) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
 
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct *row = new ValueStruct;
+        ValueStruct* row = new ValueStruct;
         CHECK(row != nullptr);
         row->meta = MetaInitFunc()(is_tuple_valid);
         row->data = v;
@@ -445,17 +493,19 @@ class TableBTreeOLC : public ITable {
     }
 
     // used by TwoPL
-    bool insert_lock_next_key(const void *key, const void *value,
-                              std::function<bool(const void *, MetaDataType *, void *)> next_key_processor,
-                              bool is_placeholder = false) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
+    bool
+    insert_lock_next_key(const void* key,
+                         const void* value,
+                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         bool is_placeholder = false) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
 
         CHECK(is_placeholder == true);
 
-        auto processor = [&](const KeyType *key, BTreeOLCValue *value) -> bool {
-            MetaDataType *meta_ptr = &value->row->meta;
-            ValueType *data_ptr = &value->row->data;
+        auto processor = [&](const KeyType* key, BTreeOLCValue* value) -> bool {
+            MetaDataType* meta_ptr = &value->row->meta;
+            ValueType* data_ptr = &value->row->data;
 
             return next_key_processor(key, meta_ptr, data_ptr);
         };
@@ -463,7 +513,7 @@ class TableBTreeOLC : public ITable {
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct *row = new ValueStruct;
+        ValueStruct* row = new ValueStruct;
         CHECK(row != nullptr);
         row->meta = MetaInitFunc()(is_tuple_valid);
         row->data = v;
@@ -479,21 +529,24 @@ class TableBTreeOLC : public ITable {
     }
 
     // used by Pasha
-    bool insert_and_process_adjacent_tuples(
-        const void *key, const void *value,
-        std::function<bool(const void *prev_key, MetaDataType *prev_meta, void *prev_data, const void *next_key,
-                           MetaDataType *next_meta, void *next_data)>
-            processor,
-        bool is_placeholder = false) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
+    bool insert_and_process_adjacent_tuples(const void* key,
+                                            const void* value,
+                                            std::function<bool(const void* prev_key,
+                                                               MetaDataType* prev_meta,
+                                                               void* prev_data,
+                                                               const void* next_key,
+                                                               MetaDataType* next_meta,
+                                                               void* next_data)> processor,
+                                            bool is_placeholder = false) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
 
         CHECK(is_placeholder == true);
 
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct *row = new ValueStruct;
+        ValueStruct* row = new ValueStruct;
         CHECK(row != nullptr);
         row->meta = MetaInitFunc()(is_tuple_valid);
         row->data = v;
@@ -503,8 +556,10 @@ class TableBTreeOLC : public ITable {
         BTreeOLCValue btree_value;
         btree_value.row = row;
 
-        auto adjacent_tuples_processor = [&](const KeyType *prev_key, BTreeOLCValue *prev_value,
-                                             const KeyType *next_key, BTreeOLCValue *next_value) -> bool {
+        auto adjacent_tuples_processor = [&](const KeyType* prev_key,
+                                             BTreeOLCValue* prev_value,
+                                             const KeyType* next_key,
+                                             BTreeOLCValue* next_value) -> bool {
             MetaDataType *prev_meta_ptr = nullptr, *next_meta_ptr = nullptr;
             void *prev_data = nullptr, *next_data = nullptr;
 
@@ -517,16 +572,18 @@ class TableBTreeOLC : public ITable {
                 next_data = &next_value->row->data;
             }
 
-            return processor(prev_key, prev_meta_ptr, prev_data, next_key, next_meta_ptr, next_data);
+            return processor(
+                prev_key, prev_meta_ptr, prev_data, next_key, next_meta_ptr, next_data);
         };
 
         // insert BTreeOLCValue to BTreeOLC
-        bool success = btree.insert_and_process_adjacent_tuples(k, btree_value, adjacent_tuples_processor);
+        bool success =
+            btree.insert_and_process_adjacent_tuples(k, btree_value, adjacent_tuples_processor);
         return success;
     }
 
-    bool remove(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    bool remove(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         bool success = btree.remove(k);
         CHECK(success == true);
@@ -534,33 +591,49 @@ class TableBTreeOLC : public ITable {
         return success;
     }
 
-    bool remove_and_process_adjacent_tuples(
-        const void *key,
-        std::function<bool(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            processor) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    bool
+    remove_and_process_adjacent_tuples(const void* key,
+                                       std::function<bool(const void* prev_key,
+                                                          void* prev_meta,
+                                                          void* prev_data,
+                                                          const void* cur_key,
+                                                          void* cur_meta,
+                                                          void* cur_data,
+                                                          const void* next_key,
+                                                          void* next_meta,
+                                                          void* next_data)> processor) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
-        auto adjacent_tuples_processor = [&](const KeyType *prev_key, BTreeOLCValue *prev_value, const KeyType *cur_key,
-                                             BTreeOLCValue *cur_value, const KeyType *next_key,
-                                             BTreeOLCValue *next_value) -> bool {
+        auto adjacent_tuples_processor = [&](const KeyType* prev_key,
+                                             BTreeOLCValue* prev_value,
+                                             const KeyType* cur_key,
+                                             BTreeOLCValue* cur_value,
+                                             const KeyType* next_key,
+                                             BTreeOLCValue* next_value) -> bool {
             void *prev_meta = nullptr, *cur_meta = nullptr, *next_meta = nullptr;
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta = reinterpret_cast<void *>(prev_value->row->meta.load());
+                prev_meta = reinterpret_cast<void*>(prev_value->row->meta.load());
                 prev_data = &prev_value->row->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = reinterpret_cast<void *>(cur_value->row->meta.load());
+                cur_meta = reinterpret_cast<void*>(cur_value->row->meta.load());
                 cur_data = &cur_value->row->data;
             }
             if (next_value != nullptr) {
-                next_meta = reinterpret_cast<void *>(next_value->row->meta.load());
+                next_meta = reinterpret_cast<void*>(next_value->row->meta.load());
                 next_data = &next_value->row->data;
             }
 
-            return processor(prev_key, prev_meta, prev_data, cur_key, cur_meta, cur_value, next_key, next_meta,
+            return processor(prev_key,
+                             prev_meta,
+                             prev_data,
+                             cur_key,
+                             cur_meta,
+                             cur_value,
+                             next_key,
+                             next_meta,
                              next_data);
         };
 
@@ -570,10 +643,11 @@ class TableBTreeOLC : public ITable {
         return success;
     }
 
-    void update(const void *key, const void *value,
-                std::function<void(const void *, const void *)> on_update) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
+    void update(const void* key,
+                const void* value,
+                std::function<void(const void*, const void*)> on_update) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
 
         BTreeOLCValue btree_value;
         bool success = btree.lookup(k, btree_value);
@@ -584,43 +658,60 @@ class TableBTreeOLC : public ITable {
     }
 
     bool search_and_update_next_key_info(
-        const void *key,
-        std::function<void(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            update_processor) override {
-        auto processor = [&](const KeyType *prev_key, BTreeOLCValue *prev_value, const KeyType *cur_key,
-                             BTreeOLCValue *cur_value, const KeyType *next_key, BTreeOLCValue *next_value) {
+        const void* key,
+        std::function<void(const void* prev_key,
+                           void* prev_meta,
+                           void* prev_data,
+                           const void* cur_key,
+                           void* cur_meta,
+                           void* cur_data,
+                           const void* next_key,
+                           void* next_meta,
+                           void* next_data)> update_processor) override {
+        auto processor = [&](const KeyType* prev_key,
+                             BTreeOLCValue* prev_value,
+                             const KeyType* cur_key,
+                             BTreeOLCValue* cur_value,
+                             const KeyType* next_key,
+                             BTreeOLCValue* next_value) {
             void *prev_meta = nullptr, *cur_meta = nullptr, *next_meta = nullptr;
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
             if (prev_value != nullptr) {
-                prev_meta = reinterpret_cast<void *>(prev_value->row->meta.load());
+                prev_meta = reinterpret_cast<void*>(prev_value->row->meta.load());
                 prev_data = &prev_value->row->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = reinterpret_cast<void *>(cur_value->row->meta.load());
+                cur_meta = reinterpret_cast<void*>(cur_value->row->meta.load());
                 cur_data = &cur_value->row->data;
             }
             if (next_value != nullptr) {
-                next_meta = reinterpret_cast<void *>(next_value->row->meta.load());
+                next_meta = reinterpret_cast<void*>(next_value->row->meta.load());
                 next_data = &next_value->row->data;
             }
-            update_processor(prev_key, prev_meta, prev_data, cur_key, cur_meta, cur_data, next_key, next_meta,
+            update_processor(prev_key,
+                             prev_meta,
+                             prev_data,
+                             cur_key,
+                             cur_meta,
+                             cur_data,
+                             next_key,
+                             next_meta,
                              next_data);
         };
 
-        const auto &k = *static_cast<const KeyType *>(key);
+        const auto& k = *static_cast<const KeyType*>(key);
         return btree.lookupForNextKeyUpdate(k, processor);
     }
 
-    void deserialize_value(const void *key, StringPiece stringPiece) override {
+    void deserialize_value(const void* key, StringPiece stringPiece) override {
         std::size_t size = stringPiece.size();
-        const auto &k = *static_cast<const KeyType *>(key);
+        const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         bool success = btree.lookup(k, value);
         CHECK(success == true);
 
-        auto &v = value.row->data;
+        auto& v = value.row->data;
 
         Decoder dec(stringPiece);
         dec >> v;
@@ -628,42 +719,33 @@ class TableBTreeOLC : public ITable {
         DCHECK(size - dec.size() == ClassOf<ValueType>::size());
     }
 
-    void serialize_value(Encoder &enc, const void *value) override {
+    void serialize_value(Encoder& enc, const void* value) override {
         std::size_t size = enc.size();
-        const auto &v = *static_cast<const ValueType *>(value);
+        const auto& v = *static_cast<const ValueType*>(value);
         enc << v;
 
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
     }
 
-    std::size_t key_size() override {
-        return sizeof(KeyType);
-    }
+    std::size_t key_size() override { return sizeof(KeyType); }
 
-    std::size_t value_size() override {
-        return sizeof(ValueType);
-    }
+    std::size_t value_size() override { return sizeof(ValueType); }
 
-    std::size_t field_size() override {
-        return ClassOf<ValueType>::size();
-    }
+    std::size_t field_size() override { return ClassOf<ValueType>::size(); }
 
-    std::size_t tableID() override {
-        return tableID_;
-    }
+    std::size_t tableID() override { return tableID_; }
 
-    std::size_t partitionID() override {
-        return partitionID_;
-    }
+    std::size_t partitionID() override { return partitionID_; }
 
     int tableType() override { return BTREE; }
 
     void move_all_into_cxl(
-        std::function<bool(ITable *, const void *, std::tuple<MetaDataType *, void *> &, bool)> move_in_func) override {
-        auto processor = [&](const KeyType &key, BTreeOLCValue &value, bool) -> bool {
-            MetaDataType *meta_ptr = &value.row->meta;
-            ValueType *data_ptr = &value.row->data;
-            std::tuple<MetaDataType *, void *> row_tuple(meta_ptr, data_ptr);
+        std::function<bool(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)>
+            move_in_func) override {
+        auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool) -> bool {
+            MetaDataType* meta_ptr = &value.row->meta;
+            ValueType* data_ptr = &value.row->data;
+            std::tuple<MetaDataType*, void*> row_tuple(meta_ptr, data_ptr);
             bool ret = move_in_func(this, &key, row_tuple, false);
             return false;
         };
@@ -687,107 +769,127 @@ class HStoreTable : public ITable {
 
     virtual ~HStoreTable() override = default;
 
-    HStoreTable(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
+    HStoreTable(std::size_t tableID, std::size_t partitionID)
+        : tableID_(tableID), partitionID_(partitionID) {}
 
-    uint64_t get_plain_key(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    uint64_t get_plain_key(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return k.get_plain_key();
     }
 
-    int compare_key(const void *a, const void *b) override {
-        const auto &k_a = *static_cast<const KeyType *>(a);
-        const auto &k_b = *static_cast<const KeyType *>(b);
+    int compare_key(const void* a, const void* b) override {
+        const auto& k_a = *static_cast<const KeyType*>(a);
+        const auto& k_b = *static_cast<const KeyType*>(b);
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType *, void *> search(const void *key) override {
+    std::tuple<MetaDataType*, void*> search(const void* key) override {
         CHECK(contains(key) == true);
-        const auto &k = *static_cast<const KeyType *>(key);
-        auto &v = map_[k];
+        const auto& k = *static_cast<const KeyType*>(key);
+        auto& v = map_[k];
         return std::make_tuple(nullptr, &(v));
     }
 
-    void *search_value(const void *key) override {
+    void* search_value(const void* key) override {
         CHECK(contains(key) == true);
-        const auto &k = *static_cast<const KeyType *>(key);
+        const auto& k = *static_cast<const KeyType*>(key);
         return &map_[k];
     }
 
-    MetaDataType *search_metadata(const void *key) override {
+    MetaDataType* search_metadata(const void* key) override {
         static MetaDataType v;
         return &v;
     }
 
-    bool contains(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    bool contains(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return map_.contains(k);
     }
 
-    void scan(const void *min_key,
-              std::function<bool(const void *key, MetaDataType *meta, void *data, bool)> scan_processor) override {
+    void scan(const void* min_key,
+              std::function<bool(const void* key, MetaDataType* meta, void* data, bool)>
+                  scan_processor) override {
         // hash table does not support scan
         CHECK(0);
     }
 
-    bool insert(const void *key, const void *value, bool is_placeholder = false) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
+    bool insert(const void* key, const void* value, bool is_placeholder = false) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
         bool ok = map_.contains(k);
         DCHECK(ok == false);
-        auto &row = map_[k];
+        auto& row = map_[k];
         row = v;
 
         return true;
     }
 
-    bool insert_lock_next_key(const void *key, const void *value,
-                              std::function<bool(const void *, MetaDataType *, void *)> next_key_processor,
-                              bool is_placeholder = false) override {
+    bool
+    insert_lock_next_key(const void* key,
+                         const void* value,
+                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         bool is_placeholder = false) override {
         CHECK(0);
     }
 
-    bool insert_and_process_adjacent_tuples(
-        const void *key, const void *value,
-        std::function<bool(const void *prev_key, MetaDataType *prev_meta, void *prev_data, const void *next_key,
-                           MetaDataType *next_meta, void *next_data)>
-            update_processor,
-        bool is_placeholder = false) override {
+    bool insert_and_process_adjacent_tuples(const void* key,
+                                            const void* value,
+                                            std::function<bool(const void* prev_key,
+                                                               MetaDataType* prev_meta,
+                                                               void* prev_data,
+                                                               const void* next_key,
+                                                               MetaDataType* next_meta,
+                                                               void* next_data)> update_processor,
+                                            bool is_placeholder = false) override {
         CHECK(0);
     }
 
-    bool remove(const void *key) override { CHECK(0); }
+    bool remove(const void* key) override { CHECK(0); }
 
-    bool remove_and_process_adjacent_tuples(
-        const void *key,
-        std::function<bool(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            processor) override {
+    bool
+    remove_and_process_adjacent_tuples(const void* key,
+                                       std::function<bool(const void* prev_key,
+                                                          void* prev_meta,
+                                                          void* prev_data,
+                                                          const void* cur_key,
+                                                          void* cur_meta,
+                                                          void* cur_data,
+                                                          const void* next_key,
+                                                          void* next_meta,
+                                                          void* next_data)> processor) override {
         CHECK(0);
     }
 
-    void update(const void *key, const void *value,
-                std::function<void(const void *, const void *)> on_update) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
-        auto &row = map_[k];
+    void update(const void* key,
+                const void* value,
+                std::function<void(const void*, const void*)> on_update) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
+        auto& row = map_[k];
         on_update(key, &row);
         row = v;
     }
 
     bool search_and_update_next_key_info(
-        const void *key,
-        std::function<void(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            update_processor) override {
+        const void* key,
+        std::function<void(const void* prev_key,
+                           void* prev_meta,
+                           void* prev_data,
+                           const void* cur_key,
+                           void* cur_meta,
+                           void* cur_data,
+                           const void* next_key,
+                           void* next_meta,
+                           void* next_data)> update_processor) override {
         // no need to maintain next-key information for unordered tables
         return true;
     }
 
-    void deserialize_value(const void *key, StringPiece stringPiece) override {
+    void deserialize_value(const void* key, StringPiece stringPiece) override {
         std::size_t size = stringPiece.size();
-        const auto &k = *static_cast<const KeyType *>(key);
-        auto &row = map_[k];
-        auto &v = row;
+        const auto& k = *static_cast<const KeyType*>(key);
+        auto& row = map_[k];
+        auto& v = row;
 
         Decoder dec(stringPiece);
         dec >> v;
@@ -795,9 +897,9 @@ class HStoreTable : public ITable {
         DCHECK(size - dec.size() == ClassOf<ValueType>::size());
     }
 
-    void serialize_value(Encoder &enc, const void *value) override {
+    void serialize_value(Encoder& enc, const void* value) override {
         std::size_t size = enc.size();
-        const auto &v = *static_cast<const ValueType *>(value);
+        const auto& v = *static_cast<const ValueType*>(value);
         enc << v;
 
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
@@ -828,92 +930,106 @@ class HStoreCOWTable : public ITable {
 
     virtual ~HStoreCOWTable() override = default;
 
-    HStoreCOWTable(std::size_t tableID, std::size_t partitionID) : tableID_(tableID), partitionID_(partitionID) {}
+    HStoreCOWTable(std::size_t tableID, std::size_t partitionID)
+        : tableID_(tableID), partitionID_(partitionID) {}
 
-    uint64_t get_plain_key(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    uint64_t get_plain_key(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return k.get_plain_key();
     }
 
-    int compare_key(const void *a, const void *b) override {
-        const auto &k_a = *static_cast<const KeyType *>(a);
-        const auto &k_b = *static_cast<const KeyType *>(b);
+    int compare_key(const void* a, const void* b) override {
+        const auto& k_a = *static_cast<const KeyType*>(a);
+        const auto& k_b = *static_cast<const KeyType*>(b);
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType *, void *> search(const void *key) override {
+    std::tuple<MetaDataType*, void*> search(const void* key) override {
         CHECK(contains(key) == true);
-        const auto &k = *static_cast<const KeyType *>(key);
-        auto &v = map_[k];
+        const auto& k = *static_cast<const KeyType*>(key);
+        auto& v = map_[k];
         return std::make_tuple(nullptr, &(v));
     }
 
-    void *search_value(const void *key) override {
+    void* search_value(const void* key) override {
         CHECK(contains(key) == true);
-        const auto &k = *static_cast<const KeyType *>(key);
+        const auto& k = *static_cast<const KeyType*>(key);
         return &map_[k];
     }
 
-    MetaDataType *search_metadata(const void *key) override {
+    MetaDataType* search_metadata(const void* key) override {
         static MetaDataType v;
         return &v;
     }
 
-    bool contains(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    bool contains(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return map_.contains(k);
     }
 
-    void scan(const void *min_key,
-              std::function<bool(const void *key, MetaDataType *meta, void *data, bool)> scan_processor) override {
+    void scan(const void* min_key,
+              std::function<bool(const void* key, MetaDataType* meta, void* data, bool)>
+                  scan_processor) override {
         // hash table does not support scan
         CHECK(0);
     }
 
-    bool insert(const void *key, const void *value, bool is_placeholder = false) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
+    bool insert(const void* key, const void* value, bool is_placeholder = false) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
         bool ok = map_.contains(k);
         DCHECK(ok == false);
-        auto &row = map_[k];
+        auto& row = map_[k];
         std::get<1>(row) = v;
 
         return true;
     }
 
-    bool insert_lock_next_key(const void *key, const void *value,
-                              std::function<bool(const void *, MetaDataType *, void *)> next_key_processor,
-                              bool is_placeholder = false) override {
+    bool
+    insert_lock_next_key(const void* key,
+                         const void* value,
+                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         bool is_placeholder = false) override {
         CHECK(0);
     }
 
-    bool insert_and_process_adjacent_tuples(
-        const void *key, const void *value,
-        std::function<bool(const void *prev_key, MetaDataType *prev_meta, void *prev_data, const void *next_key,
-                           MetaDataType *next_meta, void *next_data)>
-            update_processor,
-        bool is_placeholder = false) override {
+    bool insert_and_process_adjacent_tuples(const void* key,
+                                            const void* value,
+                                            std::function<bool(const void* prev_key,
+                                                               MetaDataType* prev_meta,
+                                                               void* prev_data,
+                                                               const void* next_key,
+                                                               MetaDataType* next_meta,
+                                                               void* next_data)> update_processor,
+                                            bool is_placeholder = false) override {
         CHECK(0);
     }
 
-    bool remove(const void *key) override { CHECK(0); }
+    bool remove(const void* key) override { CHECK(0); }
 
-    bool remove_and_process_adjacent_tuples(
-        const void *key,
-        std::function<bool(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            processor) override {
+    bool
+    remove_and_process_adjacent_tuples(const void* key,
+                                       std::function<bool(const void* prev_key,
+                                                          void* prev_meta,
+                                                          void* prev_data,
+                                                          const void* cur_key,
+                                                          void* cur_meta,
+                                                          void* cur_data,
+                                                          const void* next_key,
+                                                          void* next_meta,
+                                                          void* next_data)> processor) override {
         CHECK(0);
     }
 
-    void update(const void *key, const void *value,
-                std::function<void(const void *, const void *)> on_update) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        const auto &v = *static_cast<const ValueType *>(value);
-        auto &row = map_[k];
+    void update(const void* key,
+                const void* value,
+                std::function<void(const void*, const void*)> on_update) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
+        auto& row = map_[k];
         if (dump_finished == false) {
             if (shadow_map_->contains(k) == false) { // Only store the first version
-                auto &shadow_row = (*shadow_map_)[k];
+                auto& shadow_row = (*shadow_map_)[k];
                 std::get<1>(shadow_row) = std::get<1>(row);
             }
         }
@@ -922,22 +1038,28 @@ class HStoreCOWTable : public ITable {
     }
 
     bool search_and_update_next_key_info(
-        const void *key,
-        std::function<void(const void *prev_key, void *prev_meta, void *prev_data, const void *cur_key, void *cur_meta,
-                           void *cur_data, const void *next_key, void *next_meta, void *next_data)>
-            update_processor) override {
+        const void* key,
+        std::function<void(const void* prev_key,
+                           void* prev_meta,
+                           void* prev_data,
+                           const void* cur_key,
+                           void* cur_meta,
+                           void* cur_data,
+                           const void* next_key,
+                           void* next_meta,
+                           void* next_data)> update_processor) override {
         // no need to maintain next-key information for unordered tables
         return true;
     }
 
-    void deserialize_value(const void *key, StringPiece stringPiece) override {
+    void deserialize_value(const void* key, StringPiece stringPiece) override {
         std::size_t size = stringPiece.size();
-        const auto &k = *static_cast<const KeyType *>(key);
-        auto &row = map_[k];
-        auto &v = std::get<1>(row);
+        const auto& k = *static_cast<const KeyType*>(key);
+        auto& row = map_[k];
+        auto& v = std::get<1>(row);
         if (dump_finished == false) {
             if (shadow_map_->contains(k) == false) {
-                auto &shadow_row = (*shadow_map_)[k];
+                auto& shadow_row = (*shadow_map_)[k];
                 std::get<1>(shadow_row) = std::get<1>(row);
             }
         }
@@ -947,9 +1069,9 @@ class HStoreCOWTable : public ITable {
         DCHECK(size - dec.size() == ClassOf<ValueType>::size());
     }
 
-    void serialize_value(Encoder &enc, const void *value) override {
+    void serialize_value(Encoder& enc, const void* value) override {
         std::size_t size = enc.size();
-        const auto &v = *static_cast<const ValueType *>(value);
+        const auto& v = *static_cast<const ValueType*>(value);
         enc << v;
 
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
@@ -975,20 +1097,21 @@ class HStoreCOWTable : public ITable {
         cow.store(true);
     }
 
-    virtual void dump_copy(std::function<void(const void *, const void *)> dump_processor,
+    virtual void dump_copy(std::function<void(const void*, const void*)> dump_processor,
                            std::function<void()> dump_unlock) override {
         CHECK(cow == true);
         CHECK(dump_finished == false);
         CHECK(shadow_map_ != nullptr);
-        auto processor = [&](const KeyType &key, const std::tuple<MetaDataType, ValueType> &row) {
-            const auto &v = std::get<1>(row);
-            dump_processor((const void *)&key, (const void *)&v);
+        auto processor = [&](const KeyType& key, const std::tuple<MetaDataType, ValueType>& row) {
+            const auto& v = std::get<1>(row);
+            dump_processor((const void*)&key, (const void*)&v);
         };
         map_.iterate(processor, dump_unlock);
         shadow_map_->iterate(processor, dump_unlock);
         dump_finished = true;
-        auto clear_COW_status_bits_processor = [&](const KeyType &key, std::tuple<MetaDataType, ValueType> &row) {
-            auto &meta = std::get<0>(row);
+        auto clear_COW_status_bits_processor = [&](const KeyType& key,
+                                                   std::tuple<MetaDataType, ValueType>& row) {
+            auto& meta = std::get<0>(row);
             meta.store(0);
         };
         map_.iterate_non_const(clear_COW_status_bits_processor, []() {});
@@ -1007,7 +1130,7 @@ class HStoreCOWTable : public ITable {
 
   private:
     HashMap<N, KeyType, std::tuple<MetaDataType, ValueType>> map_;
-    HashMap<N, KeyType, std::tuple<MetaDataType, ValueType>> *shadow_map_ = nullptr;
+    HashMap<N, KeyType, std::tuple<MetaDataType, ValueType>>* shadow_map_ = nullptr;
     std::size_t tableID_;
     std::size_t partitionID_;
     std::atomic<bool> dump_finished{true};

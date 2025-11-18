@@ -21,7 +21,8 @@ class GradusMessageHandler {
     using Transaction = GradusTransaction;
 
   public:
-    static std::vector<std::function<void(MessagePiece, Message &, ITable &, Transaction *)>> get_message_handlers(){
+    static std::vector<std::function<void(MessagePiece, Message&, ITable&, Transaction*)>>
+    get_message_handlers() {
         LOG(INFO) << "Getting message handlers for GradusMessageHandler";
         return {};
     }

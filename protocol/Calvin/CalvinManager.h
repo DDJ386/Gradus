@@ -30,10 +30,15 @@ template <class Workload> class CalvinManager : public star::Manager {
     using ContextType = typename DatabaseType::ContextType;
     using RandomType = typename DatabaseType::RandomType;
 
-    CalvinManager(std::size_t coordinator_id, std::size_t id, DatabaseType &db, const ContextType &context,
-                  std::atomic<bool> &stopFlag)
+    CalvinManager(std::size_t coordinator_id,
+                  std::size_t id,
+                  DatabaseType& db,
+                  const ContextType& context,
+                  std::atomic<bool>& stopFlag)
         : base_type(coordinator_id, id, context, stopFlag), db(db),
-          partitioner(coordinator_id, context.coordinator_num, CalvinHelper::string_to_vint(context.replica_group)) {
+          partitioner(coordinator_id,
+                      context.coordinator_num,
+                      CalvinHelper::string_to_vint(context.replica_group)) {
         storages.resize(context.batch_size);
         transactions.resize(context.batch_size);
     }
@@ -162,7 +167,7 @@ template <class Workload> class CalvinManager : public star::Manager {
 
     void add_worker(const std::shared_ptr<CalvinExecutor<WorkloadType>>
 
-                        &w) {
+                        & w) {
         workers.push_back(w);
     }
 
@@ -170,7 +175,7 @@ template <class Workload> class CalvinManager : public star::Manager {
 
   public:
     RandomType random;
-    DatabaseType &db;
+    DatabaseType& db;
     CalvinPartitioner partitioner;
     std::atomic<uint32_t> lock_manager_status;
     std::vector<std::shared_ptr<CalvinExecutor<WorkloadType>>> workers;

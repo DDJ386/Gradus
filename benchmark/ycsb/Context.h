@@ -29,7 +29,7 @@ class Context : public star::Context {
         }
     }
     static bool tested;
-    static void unit_testing(Context *ctx) {
+    static void unit_testing(Context* ctx) {
         for (std::size_t i = 0; i < ctx->partition_num; ++i) {
             for (std::size_t k = 0; k < ctx->keysPerGranule; ++k) {
                 auto complete_key = ctx->getGlobalKeyID(k, i);
@@ -50,9 +50,10 @@ class Context : public star::Context {
         }
     }
 
-    std::size_t getGlobalKeyID(std::size_t key, std::size_t partitionID, std::size_t granuleID) const {
-        DCHECK(key >= 0 && key < keysPerGranule && partitionID >= 0 && partitionID < partition_num && granuleID >= 0 &&
-               granuleID < granules_per_partition);
+    std::size_t
+    getGlobalKeyID(std::size_t key, std::size_t partitionID, std::size_t granuleID) const {
+        DCHECK(key >= 0 && key < keysPerGranule && partitionID >= 0 && partitionID < partition_num
+               && granuleID >= 0 && granuleID < granules_per_partition);
         std::size_t ret_key;
         if (strategy == PartitionStrategy::ROUND_ROBIN) {
             ret_key = (key * granules_per_partition + granuleID) * partition_num + partitionID;
@@ -64,7 +65,8 @@ class Context : public star::Context {
     }
 
     std::size_t getGlobalKeyID(std::size_t key, std::size_t partitionID) const {
-        DCHECK(key >= 0 && key < keysPerPartition && partitionID >= 0 && partitionID < partition_num);
+        DCHECK(key >= 0 && key < keysPerPartition && partitionID >= 0
+               && partitionID < partition_num);
         std::size_t ret_key;
         if (strategy == PartitionStrategy::ROUND_ROBIN) {
             ret_key = key * partition_num + partitionID;

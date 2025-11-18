@@ -32,33 +32,35 @@ template <class Database> class Star {
     using MessageFactoryType = StarMessageFactory;
     using MessageHandlerType = StarMessageHandler<DatabaseType>;
 
-    Star(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
+    Star(DatabaseType& db, const ContextType& context, Partitioner& partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    uint64_t search(std::size_t table_id, std::size_t partition_id, const void *key, void *value) const {
-        ITable *table = db.find_table(table_id, partition_id);
+    uint64_t
+    search(std::size_t table_id, std::size_t partition_id, const void* key, void* value) const {
+        ITable* table = db.find_table(table_id, partition_id);
         auto value_bytes = table->value_size();
         auto row = table->search(key);
         return SiloHelper::read(row, value, value_bytes);
     }
 
-    void abort(TransactionType &txn) {
-        auto &writeSet = txn.writeSet;
+    void abort(TransactionType& txn) {
+        auto& writeSet = txn.writeSet;
         // unlock locked records
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
 
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
             auto key = writeKey.get_key();
-            std::atomic<uint64_t> &tid = *table->search_metadata(key);
+            std::atomic<uint64_t>& tid = *table->search_metadata(key);
             SiloHelper::unlock(tid);
         }
     }
 
-    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &syncMessages,
-                std::vector<std::unique_ptr<Message>> &asyncMessages) {
+    bool commit(TransactionType& txn,
+                std::vector<std::unique_ptr<Message>>& syncMessages,
+                std::vector<std::unique_ptr<Message>>& asyncMessages) {
         // lock write set
         if (lock_write_set(txn)) {
             abort(txn);
@@ -80,18 +82,18 @@ template <class Database> class Star {
     }
 
   private:
-    bool lock_write_set(TransactionType &txn) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    bool lock_write_set(TransactionType& txn) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
 
             auto key = writeKey.get_key();
-            std::atomic<uint64_t> &tid = *table->search_metadata(key);
+            std::atomic<uint64_t>& tid = *table->search_metadata(key);
 
             bool success;
             uint64_t latestTid = SiloHelper::lock(tid, success);
@@ -118,12 +120,12 @@ template <class Database> class Star {
         return txn.abort_lock;
     }
 
-    bool validate_read_set(TransactionType &txn) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    bool validate_read_set(TransactionType& txn) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
-        auto isKeyInWriteSet = [&writeSet](const void *key) {
-            for (auto &writeKey : writeSet) {
+        auto isKeyInWriteSet = [&writeSet](const void* key) {
+            for (auto& writeKey : writeSet) {
                 if (writeKey.get_key() == key) {
                     return true;
                 }
@@ -131,7 +133,7 @@ template <class Database> class Star {
             return false;
         };
 
-        for (auto &readKey : readSet) {
+        for (auto& readKey : readSet) {
             bool in_write_set = isKeyInWriteSet(readKey.get_key());
             if (in_write_set)
                 continue; // already validated in lock write set
@@ -155,9 +157,9 @@ template <class Database> class Star {
         return true;
     }
 
-    uint64_t generateTid(TransactionType &txn) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    uint64_t generateTid(TransactionType& txn) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
         uint64_t next_tid = 0;
 
@@ -193,18 +195,19 @@ template <class Database> class Star {
         return next_tid;
     }
 
-    void write_and_replicate(TransactionType &txn, uint64_t commit_tid,
-                             std::vector<std::unique_ptr<Message>> &syncMessages,
-                             std::vector<std::unique_ptr<Message>> &asyncMessages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    void write_and_replicate(TransactionType& txn,
+                             uint64_t commit_tid,
+                             std::vector<std::unique_ptr<Message>>& syncMessages,
+                             std::vector<std::unique_ptr<Message>>& asyncMessages) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
-        std::vector<std::atomic<uint64_t> *> tids;
+        std::vector<std::atomic<uint64_t>*> tids;
 
         // write to local db
 
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -212,7 +215,7 @@ template <class Database> class Star {
             auto key = writeKey.get_key();
             auto value = writeKey.get_value();
 
-            std::atomic<uint64_t> &tid = *table->search_metadata(key);
+            std::atomic<uint64_t>& tid = *table->search_metadata(key);
             tids.push_back(&tid);
             table->update(key, value);
         }
@@ -234,13 +237,13 @@ template <class Database> class Star {
                     continue;
                 }
 
-                txn.network_size +=
-                    MessageFactoryType::new_operation_replication_message(*asyncMessages[k], txn.operation);
+                txn.network_size += MessageFactoryType::new_operation_replication_message(
+                    *asyncMessages[k], txn.operation);
             }
         } else {
             // value replication
             for (auto i = 0u; i < writeSet.size(); i++) {
-                auto &writeKey = writeSet[i];
+                auto& writeKey = writeSet[i];
                 auto tableId = writeKey.get_table_id();
                 auto partitionId = writeKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -280,7 +283,7 @@ template <class Database> class Star {
         }
     }
 
-    void sync_messages(TransactionType &txn, bool wait_response = true) {
+    void sync_messages(TransactionType& txn, bool wait_response = true) {
         txn.message_flusher();
         if (wait_response) {
             while (txn.pendingResponses > 0) {
@@ -290,9 +293,9 @@ template <class Database> class Star {
     }
 
   private:
-    DatabaseType &db;
-    const ContextType &context;
-    Partitioner &partitioner;
+    DatabaseType& db;
+    const ContextType& context;
+    Partitioner& partitioner;
     uint64_t max_tid = 0;
 };
 

@@ -23,17 +23,17 @@ template <class Database> class Aria {
     using MessageFactoryType = AriaMessageFactory;
     using MessageHandlerType = AriaMessageHandler;
 
-    Aria(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
+    Aria(DatabaseType& db, const ContextType& context, Partitioner& partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    void abort(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    void abort(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         // nothing needs to be done
     }
 
-    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &writeSet = txn.writeSet;
+    bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+        auto& writeSet = txn.writeSet;
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -44,8 +44,8 @@ template <class Database> class Aria {
                 table->update(key, value);
             } else {
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                txn.network_size += MessageFactoryType::new_write_message(*messages[coordinatorID], *table,
-                                                                          writeKey.get_key(), writeKey.get_value());
+                txn.network_size += MessageFactoryType::new_write_message(
+                    *messages[coordinatorID], *table, writeKey.get_key(), writeKey.get_value());
             }
         }
 
@@ -53,8 +53,8 @@ template <class Database> class Aria {
     }
 
   private:
-    DatabaseType &db;
-    const ContextType &context;
-    Partitioner &partitioner;
+    DatabaseType& db;
+    const ContextType& context;
+    Partitioner& partitioner;
 };
 } // namespace star

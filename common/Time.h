@@ -30,8 +30,9 @@ class ScopedTimer {
         ended = false;
     }
     void end() {
-        auto us =
-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - startTime).count();
+        auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                      std::chrono::steady_clock::now() - startTime)
+                      .count();
         call_on_destructor(us);
         ended = true;
     }

@@ -181,7 +181,9 @@ class CalvinRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
+    void clear_local_index_read_bit() {
+        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
+    }
 
     uint64_t get_local_index_read_bit() const {
         return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
@@ -196,7 +198,9 @@ class CalvinRWKey {
 
     void clear_read_lock_bit() { bitvec &= ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
 
-    uint64_t get_read_lock_bit() const { return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
+    uint64_t get_read_lock_bit() const {
+        return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK;
+    }
 
     // write lock bit
 
@@ -207,7 +211,9 @@ class CalvinRWKey {
 
     void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    uint64_t get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
+    uint64_t get_write_lock_bit() const {
+        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
+    }
 
     // read lock request bit
 
@@ -216,7 +222,9 @@ class CalvinRWKey {
         bitvec |= READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_read_lock_request_bit() { bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET); }
+    void clear_read_lock_request_bit() {
+        bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET);
+    }
 
     uint64_t get_read_lock_request_bit() const {
         return (bitvec >> READ_LOCK_REQUEST_BIT_OFFSET) & READ_LOCK_REQUEST_BIT_MASK;
@@ -229,7 +237,9 @@ class CalvinRWKey {
         bitvec |= WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_write_lock_request_bit() { bitvec &= ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET); }
+    void clear_write_lock_request_bit() {
+        bitvec &= ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET);
+    }
 
     uint64_t get_write_lock_request_bit() const {
         return (bitvec >> WRITE_LOCK_REQUEST_BIT_OFFSET) & WRITE_LOCK_REQUEST_BIT_MASK;
@@ -242,7 +252,9 @@ class CalvinRWKey {
         bitvec |= PREPARE_PROCESSED_BIT_MASK << PREPARE_PROCESSED_BIT_OFFSET;
     }
 
-    void clear_prepare_processed_bit() { bitvec &= ~(PREPARE_PROCESSED_BIT_MASK << PREPARE_PROCESSED_BIT_OFFSET); }
+    void clear_prepare_processed_bit() {
+        bitvec &= ~(PREPARE_PROCESSED_BIT_MASK << PREPARE_PROCESSED_BIT_OFFSET);
+    }
 
     uint64_t get_prepare_processed_bit() const {
         return (bitvec >> PREPARE_PROCESSED_BIT_OFFSET) & PREPARE_PROCESSED_BIT_MASK;
@@ -283,7 +295,9 @@ class CalvinRWKey {
 
     void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
+    uint64_t get_partition_id() const {
+        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
+    }
 
     // tid
     uint64_t get_tid() const { return tid; }
@@ -291,14 +305,14 @@ class CalvinRWKey {
     void set_tid(uint64_t tid) { this->tid = tid; }
 
     // key
-    void set_key(const void *key) { this->key = key; }
+    void set_key(const void* key) { this->key = key; }
 
-    const void *get_key() const { return key; }
+    const void* get_key() const { return key; }
 
     // value
-    void set_value(void *value) { this->value = value; }
+    void set_value(void* value) { this->value = value; }
 
-    void *get_value() const { return value; }
+    void* get_value() const { return value; }
 
   private:
     /*
@@ -316,8 +330,8 @@ class CalvinRWKey {
      * read lock request bit is set when a read lock request is needed.
      *
      */
-    const void *key = nullptr;
-    void *value = nullptr;
+    const void* key = nullptr;
+    void* value = nullptr;
     uint64_t bitvec = 0;
     uint64_t tid = 0;
 

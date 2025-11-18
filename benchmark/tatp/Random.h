@@ -16,7 +16,7 @@ class Random : public star::Random {
     using star::Random::Random;
 
     std::string rand_str(std::size_t length) {
-        auto &characters_ = characters();
+        auto& characters_ = characters();
         auto characters_len = characters_.length();
         std::string result;
         for (auto i = 0u; i < length; i++) {
@@ -27,8 +27,9 @@ class Random : public star::Random {
     }
 
   private:
-    static const std::string &characters() {
-        static std::string characters_ = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static const std::string& characters() {
+        static std::string characters_ =
+            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
         return characters_;
     };
 };

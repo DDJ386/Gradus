@@ -30,4 +30,4 @@ class MetaInitFuncTwoPL {
   public:
     uint64_t operator()(bool is_tuple_valid = true) { return TwoPLMetadataInit(is_tuple_valid); }
 };
-}
+} // namespace star

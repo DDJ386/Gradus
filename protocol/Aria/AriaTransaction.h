@@ -21,10 +21,13 @@ class AriaTransaction {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    AriaTransaction(std::size_t coordinator_id, std::size_t partition_id, Partitioner &partitioner,
+    AriaTransaction(std::size_t coordinator_id,
+                    std::size_t partition_id,
+                    Partitioner& partitioner,
                     std::size_t ith_replica)
-        : coordinator_id(coordinator_id), partition_id(partition_id), startTime(std::chrono::steady_clock::now()),
-          partitioner(partitioner), ith_replica(ith_replica) {
+        : coordinator_id(coordinator_id), partition_id(partition_id),
+          startTime(std::chrono::steady_clock::now()), partitioner(partitioner),
+          ith_replica(ith_replica) {
         reset();
     }
 
@@ -42,16 +45,17 @@ class AriaTransaction {
 
     virtual const std::string serialize(std::size_t ith_replica = 0) = 0;
 
-    void set_logger(WALLogger *logger) { this->logger = logger; }
+    void set_logger(WALLogger* logger) { this->logger = logger; }
 
-    WALLogger *get_logger() { return this->logger; }
+    WALLogger* get_logger() { return this->logger; }
 
     std::size_t commit_unlock_time_us = 0;
     std::size_t commit_work_time_us = 0;
     std::size_t commit_write_back_time_us = 0;
     std::size_t remote_work_time_us = 0;
     std::size_t local_work_time_us = 0;
-    std::size_t stall_time_us = 0; // Waiting for locks (partition-level or row-level) due to conflicts
+    std::size_t stall_time_us =
+        0; // Waiting for locks (partition-level or row-level) due to conflicts
 
     std::size_t commit_prepare_time_us = 0;
     std::size_t commit_persistence_time_us = 0;
@@ -91,9 +95,9 @@ class AriaTransaction {
 
     virtual size_t get_stall_time() { return stall_time_us; }
 
-    virtual void deserialize_lock_status(Decoder &dec) {}
+    virtual void deserialize_lock_status(Decoder& dec) {}
 
-    virtual void serialize_lock_status(Encoder &enc) {}
+    virtual void serialize_lock_status(Encoder& enc) {}
 
     void reset() {
         abort_lock = false;
@@ -116,8 +120,12 @@ class AriaTransaction {
     virtual void reset_query() = 0;
 
     template <class KeyType, class ValueType>
-    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
-                            bool readonly, std::size_t granule_id = 0) {
+    void search_local_index(std::size_t table_id,
+                            std::size_t partition_id,
+                            const KeyType& key,
+                            ValueType& value,
+                            bool readonly,
+                            std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
         }
@@ -137,7 +145,10 @@ class AriaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void search_for_read(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& key,
+                         ValueType& value,
                          std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -156,7 +167,10 @@ class AriaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void search_for_update(std::size_t table_id,
+                           std::size_t partition_id,
+                           const KeyType& key,
+                           ValueType& value,
                            std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -175,7 +189,10 @@ class AriaTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
+    void update(std::size_t table_id,
+                std::size_t partition_id,
+                const KeyType& key,
+                const ValueType& value,
                 std::size_t granule_id = 0) {
         if (execution_phase) {
             return;
@@ -187,52 +204,78 @@ class AriaTransaction {
 
         writeKey.set_key(&key);
         // the object pointed by value will not be updated
-        writeKey.set_value(const_cast<ValueType *>(&value));
+        writeKey.set_value(const_cast<ValueType*>(&value));
 
         add_to_write_set(writeKey);
     }
 
     template <class KeyType>
-    void scan_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                       uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_read(std::size_t table_id,
+                       std::size_t partition_id,
+                       const KeyType& min_key,
+                       const KeyType& max_key,
+                       uint64_t limit,
+                       void* results,
+                       std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_update(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_insert(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_insert(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void scan_for_delete(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {
+    void scan_for_delete(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType, class ValueType>
-    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, const ValueType &value,
+    void insert_row(std::size_t table_id,
+                    std::size_t partition_id,
+                    const KeyType& key,
+                    const ValueType& value,
                     std::size_t granule_id = 0) {
         CHECK(0);
     }
 
     template <class KeyType>
-    void delete_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, std::size_t granule_id = 0) {
+    void delete_row(std::size_t table_id,
+                    std::size_t partition_id,
+                    const KeyType& key,
+                    std::size_t granule_id = 0) {
         CHECK(0);
     }
 
-    std::size_t add_to_read_set(const AriaRWKey &key) {
+    std::size_t add_to_read_set(const AriaRWKey& key) {
         readSet.push_back(key);
         return readSet.size() - 1;
     }
 
-    std::size_t add_to_write_set(const AriaRWKey &key) {
+    std::size_t add_to_write_set(const AriaRWKey& key) {
         writeSet.push_back(key);
         return writeSet.size() - 1;
     }
@@ -252,7 +295,7 @@ class AriaTransaction {
                 break;
             }
 
-            AriaRWKey &readKey = readSet[i];
+            AriaRWKey& readKey = readSet[i];
             readRequestHandler(readKey, id, i);
             readSet[i].clear_read_request_bit();
         }
@@ -275,17 +318,17 @@ class AriaTransaction {
     bool waw, war, raw;
 
     // read_key, id, key_offset
-    std::function<void(AriaRWKey &, std::size_t, std::size_t)> readRequestHandler;
+    std::function<void(AriaRWKey&, std::size_t, std::size_t)> readRequestHandler;
 
     // processed a request?
     std::function<std::size_t(std::size_t)> remote_request_handler;
 
     std::function<void()> message_flusher;
 
-    Partitioner &partitioner;
+    Partitioner& partitioner;
     Operation operation; // never used
     std::vector<AriaRWKey> readSet, writeSet;
-    WALLogger *logger = nullptr;
+    WALLogger* logger = nullptr;
     uint64_t txn_random_seed_start = 0;
     uint64_t transaction_id = 0;
     std::size_t ith_replica;

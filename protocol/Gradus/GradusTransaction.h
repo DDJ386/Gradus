@@ -16,18 +16,21 @@ class GradusTransaction {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    GradusTransaction(std::size_t coordinator_id, std::size_t partition_id, Partitioner &partitioner,
+    GradusTransaction(std::size_t coordinator_id,
+                      std::size_t partition_id,
+                      Partitioner& partitioner,
                       std::size_t ith_replica)
-        : coordinator_id(coordinator_id), partition_id(partition_id), startTime(std::chrono::steady_clock::now()),
-          partitioner(partitioner), ith_replica(ith_replica) {
+        : coordinator_id(coordinator_id), partition_id(partition_id),
+          startTime(std::chrono::steady_clock::now()), partitioner(partitioner),
+          ith_replica(ith_replica) {
         reset();
     }
 
     virtual ~GradusTransaction() = default;
 
-    void set_logger(WALLogger *logger) { this->logger = logger; }
+    void set_logger(WALLogger* logger) { this->logger = logger; }
 
-    WALLogger *get_logger() { return this->logger; }
+    WALLogger* get_logger() { return this->logger; }
 
     virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
@@ -64,9 +67,9 @@ class GradusTransaction {
 
     virtual size_t get_stall_time() { return stall_time_us; }
 
-    virtual void deserialize_lock_status(Decoder &dec) {}
+    virtual void deserialize_lock_status(Decoder& dec) {}
 
-    virtual void serialize_lock_status(Encoder &enc) {}
+    virtual void serialize_lock_status(Encoder& enc) {}
 
     virtual int32_t get_partition_count() = 0;
 
@@ -80,7 +83,8 @@ class GradusTransaction {
 
     virtual const std::string serialize(std::size_t ith_replica = 0) = 0;
 
-    // virtual ITable *getTable(size_t tableId, size_t partitionId) { return get_table(tableId, partitionId); }
+    // virtual ITable *getTable(size_t tableId, size_t partitionId) { return get_table(tableId,
+    // partitionId); }
 
     void reset() {}
 
@@ -89,45 +93,86 @@ class GradusTransaction {
     virtual TransactionResult execute(std::size_t worker_id) = 0;
 
     template <class KeyType, class ValueType>
-    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
-                            bool readonly, std::size_t granule_id = 0) {}
+    void search_local_index(std::size_t table_id,
+                            std::size_t partition_id,
+                            const KeyType& key,
+                            ValueType& value,
+                            bool readonly,
+                            std::size_t granule_id = 0) {}
 
     template <class KeyType, class ValueType>
-    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void search_for_read(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& key,
+                         ValueType& value,
                          std::size_t granule_id = 0) {}
 
     template <class KeyType, class ValueType>
-    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void search_for_update(std::size_t table_id,
+                           std::size_t partition_id,
+                           const KeyType& key,
+                           ValueType& value,
                            std::size_t granule_id = 0) {}
 
     template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void update(std::size_t table_id,
+                std::size_t partition_id,
+                const KeyType& key,
+                ValueType& value,
                 std::size_t granule_id = 0) {}
 
     template <class KeyType>
-    void scan_for_read(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                       uint64_t limit, void *results, std::size_t granule_id = 0) {}
+    void scan_for_read(std::size_t table_id,
+                       std::size_t partition_id,
+                       const KeyType& min_key,
+                       const KeyType& max_key,
+                       uint64_t limit,
+                       void* results,
+                       std::size_t granule_id = 0) {}
 
     template <class KeyType>
-    void scan_for_update(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {}
+    void scan_for_update(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {}
 
     template <class KeyType>
-    void scan_for_insert(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {}
+    void scan_for_insert(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {}
 
     template <class KeyType>
-    void scan_for_delete(std::size_t table_id, std::size_t partition_id, const KeyType &min_key, const KeyType &max_key,
-                         uint64_t limit, void *results, std::size_t granule_id = 0) {}
+    void scan_for_delete(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& min_key,
+                         const KeyType& max_key,
+                         uint64_t limit,
+                         void* results,
+                         std::size_t granule_id = 0) {}
 
     template <class KeyType, class ValueType>
-    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, ValueType &value,
+    void insert_row(std::size_t table_id,
+                    std::size_t partition_id,
+                    const KeyType& key,
+                    ValueType& value,
                     std::size_t granule_id = 0) {}
 
     template <class KeyType>
-    void delete_row(std::size_t table_id, std::size_t partition_id, const KeyType &key, std::size_t granule_id = 0) {}
+    void delete_row(std::size_t table_id,
+                    std::size_t partition_id,
+                    const KeyType& key,
+                    std::size_t granule_id = 0) {}
 
-    bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) { return true; }
+    bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
+        return true;
+    }
 
   public:
     size_t coordinator_id, partition_id, id;
@@ -136,9 +181,10 @@ class GradusTransaction {
     uint64_t straggler_wait_time = 0;
     std::chrono::steady_clock::time_point startTime;
     std::atomic<int32_t> network_size;
-    Partitioner &partitioner;
+    Partitioner& partitioner;
     size_t ith_replica;
-    bool abort_lock, abort_read_validation, abort_insert, abort_delete, local_validated, si_in_serializable;
+    bool abort_lock, abort_read_validation, abort_insert, abort_delete, local_validated,
+        si_in_serializable;
     bool distributed_transaction;
     bool execution_phase;
     Operation operation;
@@ -157,7 +203,7 @@ class GradusTransaction {
     size_t commit_persistence_time_us = 0;
     size_t commit_replication_time_us = 0;
 
-    WALLogger *logger = nullptr;
+    WALLogger* logger = nullptr;
 };
 
 } // namespace star

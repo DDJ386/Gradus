@@ -24,11 +24,11 @@ template <std::size_t N> class FixedString {
 
     FixedString() { assign(""); }
 
-    FixedString(const char *str) { assign(std::string(str)); }
+    FixedString(const char* str) { assign(std::string(str)); }
 
-    FixedString(const std::string &str) { assign(str); }
+    FixedString(const std::string& str) { assign(str); }
 
-    int compare(const FixedString &that) const {
+    int compare(const FixedString& that) const {
         for (auto i = 0u; i < N; i++) {
             if (data_[i] < that.data_[i]) {
                 return -1;
@@ -41,21 +41,21 @@ template <std::size_t N> class FixedString {
         return 0;
     }
 
-    bool operator<(const FixedString &that) const { return compare(that) < 0; }
+    bool operator<(const FixedString& that) const { return compare(that) < 0; }
 
-    bool operator<=(const FixedString &that) const { return compare(that) <= 0; }
+    bool operator<=(const FixedString& that) const { return compare(that) <= 0; }
 
-    bool operator>(const FixedString &that) const { return compare(that) > 0; }
+    bool operator>(const FixedString& that) const { return compare(that) > 0; }
 
-    bool operator>=(const FixedString &that) const { return compare(that) >= 0; }
+    bool operator>=(const FixedString& that) const { return compare(that) >= 0; }
 
-    bool operator==(const FixedString &that) const { return compare(that) == 0; }
+    bool operator==(const FixedString& that) const { return compare(that) == 0; }
 
-    bool operator!=(const FixedString &that) const { return compare(that) != 0; }
+    bool operator!=(const FixedString& that) const { return compare(that) != 0; }
 
-    FixedString &assign(const std::string &str) { return assign(str, str.length()); }
+    FixedString& assign(const std::string& str) { return assign(str, str.length()); }
 
-    FixedString &assign(const std::string &str, size_type length) {
+    FixedString& assign(const std::string& str, size_type length) {
         DCHECK(length <= str.length());
         DCHECK(length <= N);
         std::copy(str.begin(), str.begin() + length, data_.begin());
@@ -65,7 +65,7 @@ template <std::size_t N> class FixedString {
         return *this;
     }
 
-    const char *c_str() const { return &data_[0]; }
+    const char* c_str() const { return &data_[0]; }
 
     std::size_t hash_code() const {
         std::hash<char> h;
@@ -93,19 +93,19 @@ template <std::size_t N> class FixedString {
 };
 
 template <class C, std::size_t N>
-inline std::basic_ostream<C> &operator<<(std::basic_ostream<C> &os, const FixedString<N> &str) {
+inline std::basic_ostream<C>& operator<<(std::basic_ostream<C>& os, const FixedString<N>& str) {
     os << str.toString();
     return os;
 }
 
 template <std::size_t N> class Serializer<FixedString<N>> {
   public:
-    std::string operator()(const FixedString<N> &v) { return v.toString(); }
+    std::string operator()(const FixedString<N>& v) { return v.toString(); }
 };
 
 template <std::size_t N> class Deserializer<FixedString<N>> {
   public:
-    std::size_t operator()(StringPiece str, FixedString<N> &result) const {
+    std::size_t operator()(StringPiece str, FixedString<N>& result) const {
         result.assign(str.data(), N);
         return N;
     }
@@ -120,6 +120,6 @@ template <std::size_t N> class ClassOf<FixedString<N>> {
 
 namespace std {
 template <std::size_t N> struct hash<star::FixedString<N>> {
-    std::size_t operator()(const star::FixedString<N> &k) const { return k.hash_code(); }
+    std::size_t operator()(const star::FixedString<N>& k) const { return k.hash_code(); }
 };
 } // namespace std

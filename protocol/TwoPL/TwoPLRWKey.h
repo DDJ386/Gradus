@@ -26,7 +26,9 @@ class TwoPLRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
+    void clear_local_index_read_bit() {
+        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
+    }
 
     uint64_t get_local_index_read_bit() const {
         return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
@@ -41,7 +43,9 @@ class TwoPLRWKey {
 
     void clear_read_lock_bit() { bitvec &= ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
 
-    uint64_t get_read_lock_bit() const { return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
+    uint64_t get_read_lock_bit() const {
+        return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK;
+    }
 
     // write lock bit
 
@@ -52,7 +56,9 @@ class TwoPLRWKey {
 
     void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    uint64_t get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
+    uint64_t get_write_lock_bit() const {
+        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
+    }
 
     // read lock request bit
 
@@ -61,7 +67,9 @@ class TwoPLRWKey {
         bitvec |= READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_read_lock_request_bit() { bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET); }
+    void clear_read_lock_request_bit() {
+        bitvec &= ~(READ_LOCK_REQUEST_BIT_MASK << READ_LOCK_REQUEST_BIT_OFFSET);
+    }
 
     uint64_t get_read_lock_request_bit() const {
         return (bitvec >> READ_LOCK_REQUEST_BIT_OFFSET) & READ_LOCK_REQUEST_BIT_MASK;
@@ -74,7 +82,9 @@ class TwoPLRWKey {
         bitvec |= WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET;
     }
 
-    void clear_write_lock_request_bit() { bitvec &= ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET); }
+    void clear_write_lock_request_bit() {
+        bitvec &= ~(WRITE_LOCK_REQUEST_BIT_MASK << WRITE_LOCK_REQUEST_BIT_OFFSET);
+    }
 
     uint64_t get_write_lock_request_bit() const {
         return (bitvec >> WRITE_LOCK_REQUEST_BIT_OFFSET) & WRITE_LOCK_REQUEST_BIT_MASK;
@@ -101,7 +111,9 @@ class TwoPLRWKey {
 
     void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
+    uint64_t get_partition_id() const {
+        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
+    }
 
     // granule
     void set_granule_id(uint64_t granule_id) {
@@ -120,31 +132,32 @@ class TwoPLRWKey {
     void set_tid(uint64_t tid) { this->tid = tid; }
 
     // key
-    void set_key(const void *key) { this->key = key; }
+    void set_key(const void* key) { this->key = key; }
 
-    const void *get_key() const { return key; }
+    const void* get_key() const { return key; }
 
     // value
-    void set_value(void *value) { this->value = value; }
+    void set_value(void* value) { this->value = value; }
 
-    void *get_value() const { return value; }
+    void* get_value() const { return value; }
 
     void set_lock_index(std::uint32_t lock_index) { this->lock_index = lock_index; }
 
     int32_t get_lock_index() { return lock_index; }
 
     // scan
-    const void *get_scan_min_key() const { return this->min_key; }
+    const void* get_scan_min_key() const { return this->min_key; }
 
-    const void *get_scan_max_key() const { return this->max_key; }
+    const void* get_scan_max_key() const { return this->max_key; }
 
     uint64_t get_scan_limit() const { return this->limit; }
 
-    void *get_scan_res_vec() const { return this->scan_results; }
+    void* get_scan_res_vec() const { return this->scan_results; }
 
     int get_request_type() const { return this->type; }
 
-    void set_scan_args(const void *min_key, const void *max_key, uint64_t limit, void *results, int type) {
+    void set_scan_args(
+        const void* min_key, const void* max_key, uint64_t limit, void* results, int type) {
         this->min_key = min_key;
         this->max_key = max_key;
         this->limit = limit;
@@ -154,7 +167,9 @@ class TwoPLRWKey {
 
     // next-tuple
     ITable::row_entity get_next_row_entity() const { return this->next_row_entity; }
-    void set_next_row_entity(ITable::row_entity &next_row_entity) { this->next_row_entity = next_row_entity; }
+    void set_next_row_entity(ITable::row_entity& next_row_entity) {
+        this->next_row_entity = next_row_entity;
+    }
     bool get_next_row_locked() const { return this->is_next_row_locked; }
     void set_next_row_locked() { this->is_next_row_locked = true; }
 
@@ -163,9 +178,11 @@ class TwoPLRWKey {
     void set_require_lock_next_row() { this->require_lock_next_row = true; }
 
     // cached rows
-    std::tuple<star::ITable::MetaDataType *, void *> get_cached_local_row() { return this->cached_local_row; }
+    std::tuple<star::ITable::MetaDataType*, void*> get_cached_local_row() {
+        return this->cached_local_row;
+    }
 
-    void set_cached_local_row(std::tuple<star::ITable::MetaDataType *, void *> cached_local_row) {
+    void set_cached_local_row(std::tuple<star::ITable::MetaDataType*, void*> cached_local_row) {
         this->cached_local_row = cached_local_row;
     }
 
@@ -190,17 +207,17 @@ class TwoPLRWKey {
      * read lock request bit is set when a read lock request is needed.
      *
      */
-    const void *key = nullptr;
-    void *value = nullptr;
+    const void* key = nullptr;
+    void* value = nullptr;
     uint64_t bitvec = 0;
     uint64_t tid = 0;
     int32_t lock_index = -1;
 
     // for range scan
-    const void *min_key = nullptr;
-    const void *max_key = nullptr;
+    const void* min_key = nullptr;
+    const void* max_key = nullptr;
     uint64_t limit = 0;
-    void *scan_results = nullptr;
+    void* scan_results = nullptr;
     int type = 0;
 
     // next-tuple
@@ -209,7 +226,7 @@ class TwoPLRWKey {
     bool is_next_row_locked = false;
 
     // local cache to avoid extra index search
-    std::tuple<star::ITable::MetaDataType *, void *> cached_local_row;
+    std::tuple<star::ITable::MetaDataType*, void*> cached_local_row;
 
     bool processed = false;
 

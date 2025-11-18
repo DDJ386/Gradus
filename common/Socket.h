@@ -26,12 +26,12 @@ class Socket {
     Socket(int fd) : quick_ack(false), fd(fd) {}
 
     // Socket is not copyable
-    Socket(const Socket &) = delete;
+    Socket(const Socket&) = delete;
 
-    Socket &operator=(const Socket &) = delete;
+    Socket& operator=(const Socket&) = delete;
 
     // Socket is movable
-    Socket(Socket &&that) {
+    Socket(Socket&& that) {
         quick_ack = that.quick_ack;
 
         DCHECK(that.fd >= 0);
@@ -39,7 +39,7 @@ class Socket {
         that.fd = -1;
     }
 
-    Socket &operator=(Socket &&that) {
+    Socket& operator=(Socket&& that) {
         quick_ack = that.quick_ack;
 
         DCHECK(that.fd >= 0);
@@ -48,10 +48,10 @@ class Socket {
         return *this;
     }
 
-    int connect(const char *addr, int port) {
+    int connect(const char* addr, int port) {
         DCHECK(fd >= 0);
         sockaddr_in serv = make_endpoint(addr, port);
-        return ::connect(fd, (const sockaddr *)(&serv), sizeof(serv));
+        return ::connect(fd, (const sockaddr*)(&serv), sizeof(serv));
     }
 
     void disable_nagle_algorithm() {
@@ -81,7 +81,7 @@ class Socket {
         return ::close(fd);
     }
 
-    long read_n_bytes(char *buf, long size) {
+    long read_n_bytes(char* buf, long size) {
         DCHECK(fd >= 0);
         long n = 0;
         while (n < size) {
@@ -95,7 +95,7 @@ class Socket {
         return n;
     }
 
-    long read_n_bytes_async(char *buf, long size) {
+    long read_n_bytes_async(char* buf, long size) {
         DCHECK(fd >= 0);
         long n = 0;
         while (n < size) {
@@ -116,7 +116,7 @@ class Socket {
         return n;
     }
 
-    long write_n_bytes(const char *buf, long size) {
+    long write_n_bytes(const char* buf, long size) {
         DCHECK(fd >= 0);
         long n = 0;
         while (n < size) {
@@ -126,22 +126,22 @@ class Socket {
         return n;
     }
 
-    template <class T> long write_number(const T &n) {
+    template <class T> long write_number(const T& n) {
         DCHECK(fd >= 0);
-        return write_n_bytes(reinterpret_cast<const char *>(&n), sizeof(T));
+        return write_n_bytes(reinterpret_cast<const char*>(&n), sizeof(T));
     }
 
-    template <class T> long read_number(T &n) {
+    template <class T> long read_number(T& n) {
         DCHECK(fd >= 0);
-        return read_n_bytes(reinterpret_cast<char *>(&n), sizeof(T));
+        return read_n_bytes(reinterpret_cast<char*>(&n), sizeof(T));
     }
 
-    template <class T> long read_number_async(T &n) {
+    template <class T> long read_number_async(T& n) {
         DCHECK(fd >= 0);
-        return read_n_bytes_async(reinterpret_cast<char *>(&n), sizeof(T));
+        return read_n_bytes_async(reinterpret_cast<char*>(&n), sizeof(T));
     }
 
-    long read(char *buf, long size) {
+    long read(char* buf, long size) {
         DCHECK(fd >= 0);
         if (size > 0) {
             long recv_size = recv(fd, buf, size, 0);
@@ -151,7 +151,7 @@ class Socket {
         return 0;
     }
 
-    long read_async(char *buf, long size) {
+    long read_async(char* buf, long size) {
         DCHECK(fd >= 0);
         if (size > 0) {
             long recv_size = recv(fd, buf, size, MSG_DONTWAIT);
@@ -161,7 +161,7 @@ class Socket {
         return 0;
     }
 
-    long write(const char *buf, long size) {
+    long write(const char* buf, long size) {
         DCHECK(fd >= 0);
         if (size > 0) {
             return send(fd, buf, size, 0);
@@ -169,7 +169,7 @@ class Socket {
         return 0;
     }
 
-    static sockaddr_in make_endpoint(const char *addr, int port) {
+    static sockaddr_in make_endpoint(const char* addr, int port) {
         sockaddr_in serv;
         memset(&serv, 0, sizeof(serv));
 
@@ -186,7 +186,7 @@ class Socket {
 
 class Listener {
   public:
-    Listener(const char *addr, int port, int max_connections) {
+    Listener(const char* addr, int port, int max_connections) {
         fd = socket(AF_INET, SOCK_STREAM, 0);
         CHECK(fd >= 0);
         bind(addr, port);
@@ -202,7 +202,7 @@ class Listener {
     int close() { return ::close(fd); }
 
   private:
-    void bind(const char *addr, int port) {
+    void bind(const char* addr, int port) {
         sockaddr_in serv = Socket::make_endpoint(addr, port);
         int enable = 1;
         int ret = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &enable, sizeof(int));
@@ -210,7 +210,7 @@ class Listener {
             LOG(FATAL) << "setsockopt failed " << strerror(errno);
         }
         CHECK(ret >= 0);
-        ret = ::bind(fd, (sockaddr *)(&serv), sizeof(serv));
+        ret = ::bind(fd, (sockaddr*)(&serv), sizeof(serv));
         if (ret < 0) {
             LOG(FATAL) << "bind " << addr << ":" << port << " failed " << strerror(errno);
         }

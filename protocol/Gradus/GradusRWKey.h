@@ -5,7 +5,6 @@ namespace star {
 
 class GradusRWKey { // TODO
   public:
-
   private:
     /*
      * A bitvec is a 64-bit word.

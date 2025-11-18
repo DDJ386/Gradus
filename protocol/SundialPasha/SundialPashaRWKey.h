@@ -24,7 +24,9 @@ class SundialPashaRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
+    void clear_local_index_read_bit() {
+        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
+    }
 
     uint64_t get_local_index_read_bit() const {
         return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
@@ -39,7 +41,9 @@ class SundialPashaRWKey {
 
     void clear_read_request_bit() { bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET); }
 
-    uint64_t get_read_request_bit() const { return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK; }
+    uint64_t get_read_request_bit() const {
+        return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK;
+    }
 
     // write request bit
 
@@ -48,9 +52,13 @@ class SundialPashaRWKey {
         bitvec |= WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET;
     }
 
-    void clear_write_request_bit() { bitvec &= ~(WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET); }
+    void clear_write_request_bit() {
+        bitvec &= ~(WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET);
+    }
 
-    uint64_t get_write_request_bit() const { return (bitvec >> WRITE_REQUEST_BIT_OFFSET) & WRITE_REQUEST_BIT_MASK; }
+    uint64_t get_write_request_bit() const {
+        return (bitvec >> WRITE_REQUEST_BIT_OFFSET) & WRITE_REQUEST_BIT_MASK;
+    }
 
     // write lock bit
     void set_write_lock_bit() {
@@ -60,7 +68,9 @@ class SundialPashaRWKey {
 
     void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    bool get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
+    bool get_write_lock_bit() const {
+        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
+    }
 
     // table id
 
@@ -83,7 +93,9 @@ class SundialPashaRWKey {
 
     void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
+    uint64_t get_partition_id() const {
+        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
+    }
 
     // tid
     uint64_t get_tid() const { return tid; }
@@ -91,14 +103,14 @@ class SundialPashaRWKey {
     void set_tid(uint64_t tid) { this->tid = tid; }
 
     // key
-    void set_key(const void *key) { this->key = key; }
+    void set_key(const void* key) { this->key = key; }
 
-    const void *get_key() const { return key; }
+    const void* get_key() const { return key; }
 
     // value
-    void set_value(void *value) { this->value = value; }
+    void set_value(void* value) { this->value = value; }
 
-    void *get_value() const { return value; }
+    void* get_value() const { return value; }
 
     uint64_t get_rts() const { return rts; }
 
@@ -116,17 +128,18 @@ class SundialPashaRWKey {
     }
 
     // scan
-    const void *get_scan_min_key() const { return this->min_key; }
+    const void* get_scan_min_key() const { return this->min_key; }
 
-    const void *get_scan_max_key() const { return this->max_key; }
+    const void* get_scan_max_key() const { return this->max_key; }
 
     uint64_t get_scan_limit() const { return this->limit; }
 
-    void *get_scan_res_vec() const { return this->scan_results; }
+    void* get_scan_res_vec() const { return this->scan_results; }
 
     int get_request_type() const { return this->type; }
 
-    void set_scan_args(const void *min_key, const void *max_key, uint64_t limit, void *results, int type) {
+    void set_scan_args(
+        const void* min_key, const void* max_key, uint64_t limit, void* results, int type) {
         this->min_key = min_key;
         this->max_key = max_key;
         this->limit = limit;
@@ -162,17 +175,17 @@ class SundialPashaRWKey {
 
     uint64_t bitvec = 0;
     uint64_t tid = 0;
-    const void *key = nullptr;
-    void *value = nullptr;
+    const void* key = nullptr;
+    void* value = nullptr;
     uint64_t rts = 0;
     uint64_t wts = 0;
     int32_t read_set_pos = -1;
 
     // for range scan
-    const void *min_key = nullptr;
-    const void *max_key = nullptr;
+    const void* min_key = nullptr;
+    const void* max_key = nullptr;
     uint64_t limit = 0;
-    void *scan_results = nullptr;
+    void* scan_results = nullptr;
     int type = 0;
 
     // for move in & out

@@ -15,9 +15,9 @@ namespace star {
 
 class CXLTransport {
   public:
-    CXLTransport(MPSCRingBuffer *cxl_ringbuffers) : cxl_ringbuffers(cxl_ringbuffers) {}
+    CXLTransport(MPSCRingBuffer* cxl_ringbuffers) : cxl_ringbuffers(cxl_ringbuffers) {}
 
-    void send(Message *message) {
+    void send(Message* message) {
         auto dest_node_id = message->get_dest_node_id();
         auto message_length = message->get_message_length();
 
@@ -26,14 +26,14 @@ class CXLTransport {
         CHECK(bytes_sent == message_length);
     }
 
-    uint64_t recv(uint64_t src_node_id, char *buffer, uint64_t buffer_size) {
+    uint64_t recv(uint64_t src_node_id, char* buffer, uint64_t buffer_size) {
         return cxl_ringbuffers[src_node_id].recv(buffer, buffer_size);
     }
 
   private:
-    MPSCRingBuffer *cxl_ringbuffers = nullptr;
+    MPSCRingBuffer* cxl_ringbuffers = nullptr;
 };
 
-inline CXLTransport *cxl_transport;
+inline CXLTransport* cxl_transport;
 
 } // namespace star

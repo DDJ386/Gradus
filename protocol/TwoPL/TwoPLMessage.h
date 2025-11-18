@@ -39,7 +39,8 @@ enum class TwoPLMessage {
 
 class TwoPLMessageFactory {
   public:
-    static std::size_t new_read_lock_message(Message &message, ITable &table, const void *key, uint32_t key_offset) {
+    static std::size_t
+    new_read_lock_message(Message& message, ITable& table, const void* key, uint32_t key_offset) {
         /*
          * The structure of a read lock request: (primary key, key offset)
          */
@@ -48,7 +49,10 @@ class TwoPLMessageFactory {
 
         auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::READ_LOCK_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(TwoPLMessage::READ_LOCK_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -59,7 +63,8 @@ class TwoPLMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_write_lock_message(Message &message, ITable &table, const void *key, uint32_t key_offset) {
+    static std::size_t
+    new_write_lock_message(Message& message, ITable& table, const void* key, uint32_t key_offset) {
         /*
          * The structure of a write lock request: (primary key, key offset)
          */
@@ -67,9 +72,11 @@ class TwoPLMessageFactory {
         auto key_size = table.key_size();
 
         auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_REQUEST),
-                                                         message_size, table.tableID(), table.partitionID());
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -80,7 +87,8 @@ class TwoPLMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_abort_message(Message &message, ITable &table, const void *key, bool write_lock) {
+    static std::size_t
+    new_abort_message(Message& message, ITable& table, const void* key, bool write_lock) {
         /*
          * The structure of an abort request: (primary key, wrtie lock)
          */
@@ -89,7 +97,10 @@ class TwoPLMessageFactory {
 
         auto message_size = MessagePiece::get_header_size() + key_size + sizeof(bool);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::ABORT_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(TwoPLMessage::ABORT_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -101,8 +112,9 @@ class TwoPLMessageFactory {
     }
 
     template <class DatabaseType>
-    static std::size_t new_prepare_and_redo_message(Message &message, const std::vector<TwoPLRWKey> &redoWriteSet,
-                                                    DatabaseType &db) {
+    static std::size_t new_prepare_and_redo_message(Message& message,
+                                                    const std::vector<TwoPLRWKey>& redoWriteSet,
+                                                    DatabaseType& db) {
         auto message_size = MessagePiece::get_header_size();
         auto message_piece_header = MessagePiece::construct_message_piece_header(
             static_cast<uint32_t>(TwoPLMessage::PREPARE_REDO_REQUEST), message_size, 0, 0);
@@ -129,18 +141,22 @@ class TwoPLMessageFactory {
         message_size = encoder.size() - start_off;
         message_piece_header = MessagePiece::construct_message_piece_header(
             static_cast<uint32_t>(TwoPLMessage::PREPARE_REDO_REQUEST), message_size, 0, 0);
-        encoder.replace_bytes_range(start_off, (void *)&message_piece_header, sizeof(message_piece_header));
+        encoder.replace_bytes_range(
+            start_off, (void*)&message_piece_header, sizeof(message_piece_header));
         message.flush();
         return message_size;
     }
 
-    static std::size_t new_prepare_message(Message &message, ITable &table) {
+    static std::size_t new_prepare_message(Message& message, ITable& table) {
         /*
          * The structure of a write request: (primary key, field value)
          */
         auto message_size = MessagePiece::get_header_size();
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::PREPARE_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(TwoPLMessage::PREPARE_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -149,8 +165,12 @@ class TwoPLMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_write_message(Message &message, ITable &table, const void *key, const void *value,
-                                         uint64_t commit_tid, bool persist_commit_record = false) {
+    static std::size_t new_write_message(Message& message,
+                                         ITable& table,
+                                         const void* key,
+                                         const void* value,
+                                         uint64_t commit_tid,
+                                         bool persist_commit_record = false) {
         /*
          * The structure of a write request: (primary key, field value)
          */
@@ -158,10 +178,13 @@ class TwoPLMessageFactory {
         auto key_size = table.key_size();
         auto field_size = table.field_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size + field_size + sizeof(commit_tid) +
-                            sizeof(persist_commit_record);
+        auto message_size = MessagePiece::get_header_size() + key_size + field_size
+                            + sizeof(commit_tid) + sizeof(persist_commit_record);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::WRITE_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(TwoPLMessage::WRITE_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header << commit_tid << persist_commit_record;
@@ -172,8 +195,12 @@ class TwoPLMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_replication_message(Message &message, ITable &table, const void *key, const void *value,
-                                               uint64_t commit_tid, bool sync_redo) {
+    static std::size_t new_replication_message(Message& message,
+                                               ITable& table,
+                                               const void* key,
+                                               const void* value,
+                                               uint64_t commit_tid,
+                                               bool sync_redo) {
         /*
          * The structure of a replication request: (primary key, field value,
          * commit_tid, sync_redo)
@@ -182,28 +209,31 @@ class TwoPLMessageFactory {
         auto key_size = table.key_size();
         auto field_size = table.field_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size + field_size + sizeof(commit_tid) +
-                            sizeof(uint64_t) + sizeof(bool);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(static_cast<uint32_t>(TwoPLMessage::REPLICATION_REQUEST),
-                                                         message_size, table.tableID(), table.partitionID());
+        auto message_size = MessagePiece::get_header_size() + key_size + field_size
+                            + sizeof(commit_tid) + sizeof(uint64_t) + sizeof(bool);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(TwoPLMessage::REPLICATION_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
         encoder.write_n_bytes(key, key_size);
         table.serialize_value(encoder, value);
         encoder << commit_tid << sync_redo;
-        uint64_t current_ts_micro =
-            std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
-                .time_since_epoch()
-                .count();
+        uint64_t current_ts_micro = std::chrono::time_point_cast<std::chrono::microseconds>(
+                                        std::chrono::steady_clock::now())
+                                        .time_since_epoch()
+                                        .count();
         encoder << current_ts_micro;
         message.flush();
         message.set_gen_time(Time::now());
         return message_size;
     }
 
-    static std::size_t new_release_read_lock_message(Message &message, ITable &table, const void *key) {
+    static std::size_t
+    new_release_read_lock_message(Message& message, ITable& table, const void* key) {
         /*
          * The structure of a release read lock request: (primary key)
          */
@@ -211,9 +241,11 @@ class TwoPLMessageFactory {
         auto key_size = table.key_size();
 
         auto message_size = MessagePiece::get_header_size() + key_size;
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_REQUEST),
-                                                         message_size, table.tableID(), table.partitionID());
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -223,7 +255,9 @@ class TwoPLMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_release_write_lock_message(Message &message, ITable &table, const void *key,
+    static std::size_t new_release_write_lock_message(Message& message,
+                                                      ITable& table,
+                                                      const void* key,
                                                       uint64_t commit_tid) {
         /*
          * The structure of a release write lock request: (primary key, commit
@@ -234,7 +268,9 @@ class TwoPLMessageFactory {
 
         auto message_size = MessagePiece::get_header_size() + key_size + sizeof(commit_tid);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_REQUEST), message_size, table.tableID(),
+            static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_REQUEST),
+            message_size,
+            table.tableID(),
             table.partitionID());
 
         Encoder encoder(message.data);
@@ -251,9 +287,12 @@ class TwoPLMessageHandler {
     using Transaction = TwoPLTransaction;
 
   public:
-    static void read_lock_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                          Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::READ_LOCK_REQUEST));
+    static void read_lock_request_handler(MessagePiece inputPiece,
+                                          Message& responseMessage,
+                                          ITable& table,
+                                          Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::READ_LOCK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -270,11 +309,12 @@ class TwoPLMessageHandler {
         auto stringPiece = inputPiece.toStringPiece();
         uint32_t key_offset;
 
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         auto row = table.search(key);
-        std::atomic<uint64_t> *meta = std::get<0>(row);
+        std::atomic<uint64_t>* meta = std::get<0>(row);
         CHECK(meta != nullptr);
 
         stringPiece.remove_prefix(key_size);
@@ -294,7 +334,10 @@ class TwoPLMessageHandler {
         }
 
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::READ_LOCK_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(TwoPLMessage::READ_LOCK_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -303,7 +346,7 @@ class TwoPLMessageHandler {
         if (success) {
             // reserve size for read
             responseMessage.data.append(value_size, 0);
-            void *dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
+            void* dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
             // read to message buffer
             TwoPLHelper::read(row, dest, value_size);
             encoder << latest_tid;
@@ -313,9 +356,12 @@ class TwoPLMessageHandler {
         responseMessage.set_gen_time(Time::now());
     }
 
-    static void read_lock_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                           Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::READ_LOCK_RESPONSE));
+    static void read_lock_response_handler(MessagePiece inputPiece,
+                                           Message& responseMessage,
+                                           ITable& table,
+                                           Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::READ_LOCK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -336,18 +382,19 @@ class TwoPLMessageHandler {
         dec >> success >> key_offset;
 
         if (success) {
-            DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success) +
-                                                          sizeof(key_offset) + value_size + sizeof(uint64_t));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset)
+                          + value_size + sizeof(uint64_t));
 
-            TwoPLRWKey &readKey = txn->readSet[key_offset];
+            TwoPLRWKey& readKey = txn->readSet[key_offset];
             dec.read_n_bytes(readKey.get_value(), value_size);
             uint64_t tid;
             dec >> tid;
             readKey.set_read_lock_bit();
             readKey.set_tid(tid);
         } else {
-            DCHECK(inputPiece.get_message_length() ==
-                   MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
 
             txn->abort_lock = true;
         }
@@ -356,9 +403,12 @@ class TwoPLMessageHandler {
         txn->network_size += inputPiece.get_message_length();
     }
 
-    static void write_lock_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                           Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_REQUEST));
+    static void write_lock_request_handler(MessagePiece inputPiece,
+                                           Message& responseMessage,
+                                           ITable& table,
+                                           Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -375,11 +425,12 @@ class TwoPLMessageHandler {
         auto stringPiece = inputPiece.toStringPiece();
         uint32_t key_offset;
 
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         auto row = table.search(key);
-        std::atomic<uint64_t> *meta = std::get<0>(row);
+        std::atomic<uint64_t>* meta = std::get<0>(row);
         CHECK(meta != nullptr);
 
         stringPiece.remove_prefix(key_size);
@@ -399,7 +450,10 @@ class TwoPLMessageHandler {
         }
 
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -408,7 +462,7 @@ class TwoPLMessageHandler {
         if (success) {
             // reserve size for read
             responseMessage.data.append(value_size, 0);
-            void *dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
+            void* dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
             // read to message buffer
             TwoPLHelper::read(row, dest, value_size);
             encoder << latest_tid;
@@ -417,9 +471,12 @@ class TwoPLMessageHandler {
         responseMessage.flush();
     }
 
-    static void write_lock_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                            Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_RESPONSE));
+    static void write_lock_response_handler(MessagePiece inputPiece,
+                                            Message& responseMessage,
+                                            ITable& table,
+                                            Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::WRITE_LOCK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -440,18 +497,19 @@ class TwoPLMessageHandler {
         dec >> success >> key_offset;
 
         if (success) {
-            DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success) +
-                                                          sizeof(key_offset) + value_size + sizeof(uint64_t));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset)
+                          + value_size + sizeof(uint64_t));
 
-            TwoPLRWKey &readKey = txn->readSet[key_offset];
+            TwoPLRWKey& readKey = txn->readSet[key_offset];
             dec.read_n_bytes(readKey.get_value(), value_size);
             uint64_t tid;
             dec >> tid;
             readKey.set_write_lock_bit();
             readKey.set_tid(tid);
         } else {
-            DCHECK(inputPiece.get_message_length() ==
-                   MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
 
             txn->abort_lock = true;
         }
@@ -460,8 +518,10 @@ class TwoPLMessageHandler {
         txn->network_size += inputPiece.get_message_length();
     }
 
-    static void abort_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                      Transaction *txn) {
+    static void abort_request_handler(MessagePiece inputPiece,
+                                      Message& responseMessage,
+                                      ITable& table,
+                                      Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::ABORT_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
@@ -474,18 +534,19 @@ class TwoPLMessageHandler {
          * The structure of an abort response: null
          */
 
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(bool));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(bool));
 
         auto stringPiece = inputPiece.toStringPiece();
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         stringPiece.remove_prefix(key_size);
 
         bool write_lock;
         Decoder dec(stringPiece);
         dec >> write_lock;
 
-        std::atomic<uint64_t> *meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = table.search_metadata(key);
         CHECK(meta != nullptr);
 
         if (write_lock) {
@@ -495,8 +556,10 @@ class TwoPLMessageHandler {
         }
     }
 
-    static void write_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                      Transaction *txn) {
+    static void write_request_handler(MessagePiece inputPiece,
+                                      Message& responseMessage,
+                                      ITable& table,
+                                      Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::WRITE_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
@@ -510,8 +573,9 @@ class TwoPLMessageHandler {
          * The structure of a write response: ()
          */
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + sizeof(uint64_t) + sizeof(bool) + key_size + field_size);
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(uint64_t) + sizeof(bool) + key_size
+                      + field_size);
 
         Decoder dec(inputPiece.toStringPiece());
         uint64_t commit_tid;
@@ -519,15 +583,18 @@ class TwoPLMessageHandler {
         dec >> commit_tid >> persist_commit_record;
         auto stringPiece = dec.bytes;
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         stringPiece.remove_prefix(key_size);
-        const void *value = stringPiece.data();
+        const void* value = stringPiece.data();
         table.deserialize_value(key, stringPiece);
 
         // prepare response message header
         auto message_size = MessagePiece::get_header_size();
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::WRITE_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(TwoPLMessage::WRITE_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -539,14 +606,18 @@ class TwoPLMessageHandler {
             std::ostringstream ss;
             ss << commit_tid << true;
             auto output = ss.str();
-            auto lsn = txn->get_logger()->write(output.c_str(), output.size(), false, txn->startTime);
+            auto lsn =
+                txn->get_logger()->write(output.c_str(), output.size(), false, txn->startTime);
             // txn->get_logger()->sync(lsn, );
         }
     }
 
-    static void write_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                       Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::WRITE_RESPONSE));
+    static void write_response_handler(MessagePiece inputPiece,
+                                       Message& responseMessage,
+                                       ITable& table,
+                                       Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::WRITE_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -561,9 +632,12 @@ class TwoPLMessageHandler {
         txn->network_size += inputPiece.get_message_length();
     }
 
-    static void prepare_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                        Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::PREPARE_REQUEST));
+    static void prepare_request_handler(MessagePiece inputPiece,
+                                        Message& responseMessage,
+                                        ITable& table,
+                                        Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::PREPARE_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -581,7 +655,10 @@ class TwoPLMessageHandler {
         // prepare response message header
         auto message_size = MessagePiece::get_header_size();
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::PREPARE_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(TwoPLMessage::PREPARE_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -589,9 +666,12 @@ class TwoPLMessageHandler {
         responseMessage.set_gen_time(Time::now());
     }
 
-    static void prepare_and_redo_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                                 Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::PREPARE_REDO_REQUEST));
+    static void prepare_and_redo_request_handler(MessagePiece inputPiece,
+                                                 Message& responseMessage,
+                                                 ITable& table,
+                                                 Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::PREPARE_REDO_REQUEST));
 
         auto stringPiece = inputPiece.toStringPiece();
         Decoder dec(stringPiece);
@@ -613,16 +693,16 @@ class TwoPLMessageHandler {
             uint64_t tid;
             dec >> key_size;
             DCHECK(key_size == table->key_size());
-            const void *key = dec.get_raw_ptr();
+            const void* key = dec.get_raw_ptr();
             dec.remove_prefix(key_size);
             dec >> value_size;
             DCHECK(value_size == table->value_size());
-            const void *value = dec.get_raw_ptr();
+            const void* value = dec.get_raw_ptr();
             dec.remove_prefix(value_size);
 
             std::ostringstream ss;
-            ss << tableId << partitionId << key_size << std::string((char *)key, key_size) << value_size
-               << std::string((char *)value, value_size);
+            ss << tableId << partitionId << key_size << std::string((char*)key, key_size)
+               << value_size << std::string((char*)value, value_size);
             output += ss.str();
             // txn->get_logger()->write(output.c_str(), output.size(), false,
             // txn->startTime);
@@ -655,9 +735,12 @@ class TwoPLMessageHandler {
         }
     }
 
-    static void prepare_and_redo_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                                  Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::PREPARE_REDO_RESPONSE));
+    static void prepare_and_redo_response_handler(MessagePiece inputPiece,
+                                                  Message& responseMessage,
+                                                  ITable& table,
+                                                  Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::PREPARE_REDO_RESPONSE));
 
         bool success;
 
@@ -671,9 +754,12 @@ class TwoPLMessageHandler {
         DCHECK(success);
     }
 
-    static void prepare_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                         Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::PREPARE_RESPONSE));
+    static void prepare_response_handler(MessagePiece inputPiece,
+                                         Message& responseMessage,
+                                         ITable& table,
+                                         Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::PREPARE_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -691,9 +777,12 @@ class TwoPLMessageHandler {
         txn->pendingResponses--;
     }
 
-    static void replication_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                            Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::REPLICATION_REQUEST));
+    static void replication_request_handler(MessagePiece inputPiece,
+                                            Message& responseMessage,
+                                            ITable& table,
+                                            Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::REPLICATION_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -701,10 +790,10 @@ class TwoPLMessageHandler {
         auto key_size = table.key_size();
         auto field_size = table.field_size();
 
-        uint64_t current_ts_micro1 =
-            std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
-                .time_since_epoch()
-                .count();
+        uint64_t current_ts_micro1 = std::chrono::time_point_cast<std::chrono::microseconds>(
+                                         std::chrono::steady_clock::now())
+                                         .time_since_epoch()
+                                         .count();
         /*
          * The structure of a replication request: (primary key, field value,
          * commit tid, sync_redo) The structure of a replication response: ()
@@ -712,7 +801,7 @@ class TwoPLMessageHandler {
 
         auto stringPiece = inputPiece.toStringPiece();
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         stringPiece.remove_prefix(key_size);
         auto valueStringPiece = stringPiece;
         stringPiece.remove_prefix(field_size);
@@ -724,7 +813,7 @@ class TwoPLMessageHandler {
 
         DCHECK(dec.size() == 0);
 
-        std::atomic<uint64_t> *meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = table.search_metadata(key);
         CHECK(meta != nullptr);
 
         uint64_t last_tid = TwoPLHelper::write_lock(*meta);
@@ -748,21 +837,27 @@ class TwoPLMessageHandler {
         // prepare response message header
         auto message_size = MessagePiece::get_header_size() + sizeof(uint64_t) * 3;
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::REPLICATION_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(TwoPLMessage::REPLICATION_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
-        uint64_t current_ts_micro2 =
-            std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
-                .time_since_epoch()
-                .count();
+        uint64_t current_ts_micro2 = std::chrono::time_point_cast<std::chrono::microseconds>(
+                                         std::chrono::steady_clock::now())
+                                         .time_since_epoch()
+                                         .count();
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header << req_timestamp << current_ts_micro1 << current_ts_micro2;
         responseMessage.flush();
         responseMessage.set_gen_time(Time::now());
     }
 
-    static void replication_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                             Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::REPLICATION_RESPONSE));
+    static void replication_response_handler(MessagePiece inputPiece,
+                                             Message& responseMessage,
+                                             ITable& table,
+                                             Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::REPLICATION_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -773,10 +868,10 @@ class TwoPLMessageHandler {
         uint64_t req_ts, req_recv_ts, response_generate_ts;
         Decoder dec(stringPiece);
         dec >> req_ts >> req_recv_ts >> response_generate_ts;
-        uint64_t current_ts_micro =
-            std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
-                .time_since_epoch()
-                .count();
+        uint64_t current_ts_micro = std::chrono::time_point_cast<std::chrono::microseconds>(
+                                        std::chrono::steady_clock::now())
+                                        .time_since_epoch()
+                                        .count();
 
         // LOG(INFO) << "Txn " << (uint64_t)txn << " req_ts " << req_ts
         //           << " resp_recv_ts " << req_recv_ts
@@ -790,9 +885,12 @@ class TwoPLMessageHandler {
         txn->network_size += inputPiece.get_message_length();
     }
 
-    static void release_read_lock_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                                  Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_REQUEST));
+    static void release_read_lock_request_handler(MessagePiece inputPiece,
+                                                  Message& responseMessage,
+                                                  ITable& table,
+                                                  Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -808,10 +906,10 @@ class TwoPLMessageHandler {
 
         auto stringPiece = inputPiece.toStringPiece();
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         stringPiece.remove_prefix(key_size);
 
-        std::atomic<uint64_t> *meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = table.search_metadata(key);
         CHECK(meta != nullptr);
 
         TwoPLHelper::read_lock_release(*meta);
@@ -819,7 +917,10 @@ class TwoPLMessageHandler {
         // prepare response message header
         auto message_size = MessagePiece::get_header_size();
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -827,9 +928,12 @@ class TwoPLMessageHandler {
         responseMessage.set_gen_time(Time::now());
     }
 
-    static void release_read_lock_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                                   Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_RESPONSE));
+    static void release_read_lock_response_handler(MessagePiece inputPiece,
+                                                   Message& responseMessage,
+                                                   ITable& table,
+                                                   Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::RELEASE_READ_LOCK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -844,9 +948,12 @@ class TwoPLMessageHandler {
         txn->network_size += inputPiece.get_message_length();
     }
 
-    static void release_write_lock_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                                   Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_REQUEST));
+    static void release_write_lock_request_handler(MessagePiece inputPiece,
+                                                   Message& responseMessage,
+                                                   ITable& table,
+                                                   Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -857,25 +964,29 @@ class TwoPLMessageHandler {
          * tid) The structure of a release write lock response: ()
          */
 
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(uint64_t));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(uint64_t));
 
         auto stringPiece = inputPiece.toStringPiece();
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         stringPiece.remove_prefix(key_size);
 
         uint64_t commit_tid;
         Decoder dec(stringPiece);
         dec >> commit_tid;
 
-        std::atomic<uint64_t> *meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = table.search_metadata(key);
         CHECK(meta != nullptr);
         TwoPLHelper::write_lock_release(*meta, commit_tid);
 
         // prepare response message header
         auto message_size = MessagePiece::get_header_size();
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -883,9 +994,12 @@ class TwoPLMessageHandler {
         responseMessage.set_gen_time(Time::now());
     }
 
-    static void release_write_lock_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                                    Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_RESPONSE));
+    static void release_write_lock_response_handler(MessagePiece inputPiece,
+                                                    Message& responseMessage,
+                                                    ITable& table,
+                                                    Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(TwoPLMessage::RELEASE_WRITE_LOCK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -901,8 +1015,9 @@ class TwoPLMessageHandler {
     }
 
   public:
-    static std::vector<std::function<void(MessagePiece, Message &, ITable &, Transaction *)>> get_message_handlers() {
-        std::vector<std::function<void(MessagePiece, Message &, ITable &, Transaction *)>> v;
+    static std::vector<std::function<void(MessagePiece, Message&, ITable&, Transaction*)>>
+    get_message_handlers() {
+        std::vector<std::function<void(MessagePiece, Message&, ITable&, Transaction*)>> v;
         v.resize(static_cast<int>(ControlMessage::NFIELDS));
         v.push_back(read_lock_request_handler);
         v.push_back(read_lock_response_handler);

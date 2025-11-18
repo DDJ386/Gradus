@@ -29,19 +29,20 @@ template <class Database> class TwoPL {
     using MessageFactoryType = TwoPLMessageFactory;
     using MessageHandlerType = TwoPLMessageHandler;
 
-    TwoPL(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
+    TwoPL(DatabaseType& db, const ContextType& context, Partitioner& partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    uint64_t search(std::size_t table_id, std::size_t partition_id, const void *key, void *value) const {
-        ITable *table = db.find_table(table_id, partition_id);
+    uint64_t
+    search(std::size_t table_id, std::size_t partition_id, const void* key, void* value) const {
+        ITable* table = db.find_table(table_id, partition_id);
         auto value_bytes = table->value_size();
         auto row = table->search(key);
         return TwoPLHelper::read(row, value, value_bytes);
     }
 
-    uint64_t generate_tid(TransactionType &txn) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    uint64_t generate_tid(TransactionType& txn) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
         uint64_t next_tid = 0;
 
@@ -62,12 +63,12 @@ template <class Database> class TwoPL {
         return next_tid;
     }
 
-    void abort(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    void abort(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         // rollback inserts
-        auto &insertSet = txn.insertSet;
+        auto& insertSet = txn.insertSet;
 
         for (auto i = 0u; i < insertSet.size(); i++) {
-            auto &insertKey = insertSet[i];
+            auto& insertKey = insertSet[i];
 
             if (insertKey.get_processed() == false)
                 continue;
@@ -84,7 +85,7 @@ template <class Database> class TwoPL {
                 // release the read lock for the next row
                 if (insertKey.get_next_row_locked() == true) {
                     auto next_row_entity = insertKey.get_next_row_entity();
-                    std::atomic<uint64_t> *next_key_meta = next_row_entity.meta;
+                    std::atomic<uint64_t>* next_key_meta = next_row_entity.meta;
                     CHECK(next_key_meta != nullptr);
                     TwoPLHelper::write_lock_release(*next_key_meta);
                 }
@@ -98,10 +99,10 @@ template <class Database> class TwoPL {
         // write locks will be released in writeSet and scanSet
 
         // assume all writes are updates
-        auto &readSet = txn.readSet;
+        auto& readSet = txn.readSet;
 
         for (auto i = 0u; i < readSet.size(); i++) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             auto tableId = readKey.get_table_id();
             auto partitionId = readKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -114,8 +115,8 @@ template <class Database> class TwoPL {
                     TwoPLHelper::read_lock_release(*std::get<0>(cached_row));
                 } else {
                     auto coordinatorID = partitioner.master_coordinator(partitionId);
-                    txn.network_size += MessageFactoryType::new_abort_message(*messages[coordinatorID], *table,
-                                                                              readKey.get_key(), false);
+                    txn.network_size += MessageFactoryType::new_abort_message(
+                        *messages[coordinatorID], *table, readKey.get_key(), false);
                 }
             }
 
@@ -128,28 +129,28 @@ template <class Database> class TwoPL {
                     TwoPLHelper::write_lock_release(*std::get<0>(cached_row));
                 } else {
                     auto coordinatorID = partitioner.master_coordinator(partitionId);
-                    txn.network_size += MessageFactoryType::new_abort_message(*messages[coordinatorID], *table,
-                                                                              readKey.get_key(), true);
+                    txn.network_size += MessageFactoryType::new_abort_message(
+                        *messages[coordinatorID], *table, readKey.get_key(), true);
                 }
             }
         }
 
         // release locks in the scan set
-        auto &scanSet = txn.scanSet;
+        auto& scanSet = txn.scanSet;
 
         for (auto i = 0u; i < scanSet.size(); i++) {
-            auto &scanKey = scanSet[i];
+            auto& scanKey = scanSet[i];
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity> &scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity> *>(scanKey.get_scan_res_vec());
+            std::vector<ITable::row_entity>& scan_results =
+                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
 
             // release the next row
             if (scanKey.get_next_row_locked() == true) {
                 auto next_row_entity = scanKey.get_next_row_entity();
-                auto key = reinterpret_cast<const void *>(next_row_entity.key);
-                std::atomic<uint64_t> *meta = next_row_entity.meta;
+                auto key = reinterpret_cast<const void*>(next_row_entity.key);
+                std::atomic<uint64_t>* meta = next_row_entity.meta;
                 CHECK(meta != nullptr);
                 if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_READ) {
                     TwoPLHelper::read_lock_release(*meta);
@@ -168,7 +169,7 @@ template <class Database> class TwoPL {
                 // release read locks
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        std::atomic<uint64_t> *meta = scan_results[i].meta;
+                        std::atomic<uint64_t>* meta = scan_results[i].meta;
                         CHECK(meta != nullptr);
                         TwoPLHelper::read_lock_release(*meta);
                     }
@@ -176,13 +177,13 @@ template <class Database> class TwoPL {
                     // remote scan not supported
                     CHECK(0);
                 }
-            } else if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_UPDATE ||
-                       scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_INSERT ||
-                       scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_DELETE) {
+            } else if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_UPDATE
+                       || scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_INSERT
+                       || scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_DELETE) {
                 // release write locks
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        std::atomic<uint64_t> *meta = scan_results[i].meta;
+                        std::atomic<uint64_t>* meta = scan_results[i].meta;
                         CHECK(meta != nullptr);
                         TwoPLHelper::write_lock_release(*meta);
                     }
@@ -198,7 +199,7 @@ template <class Database> class TwoPL {
         sync_messages(txn, false);
     }
 
-    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         if (txn.abort_lock) {
             abort(txn, messages);
             return false;
@@ -224,14 +225,16 @@ template <class Database> class TwoPL {
 
         {
             // don't write commit log record for read-only transactions
-            if (txn.writeSet.size() != 0 || txn.insertSet.size() != 0 || txn.deleteSet.size() != 0) {
+            if (txn.writeSet.size() != 0 || txn.insertSet.size() != 0
+                || txn.deleteSet.size() != 0) {
                 ScopedTimer t([&, this](uint64_t us) { txn.record_commit_persistence_time(us); });
                 // Persist commit record
                 if (txn.get_logger()) {
                     std::ostringstream ss;
                     ss << commit_tid << true;
                     auto output = ss.str();
-                    auto lsn = txn.get_logger()->write(output.c_str(), output.size(), true, txn.startTime);
+                    auto lsn =
+                        txn.get_logger()->write(output.c_str(), output.size(), true, txn.startTime);
                     // txn.get_logger()->sync(lsn, [&](){
                     // txn.remote_request_handler();
                     // });
@@ -240,9 +243,9 @@ template <class Database> class TwoPL {
         }
 
         // commit inserts
-        auto &insertSet = txn.insertSet;
+        auto& insertSet = txn.insertSet;
         for (auto i = 0u; i < insertSet.size(); i++) {
-            auto &insertKey = insertSet[i];
+            auto& insertKey = insertSet[i];
             CHECK(insertKey.get_processed() == true);
 
             auto tableId = insertKey.get_table_id();
@@ -251,7 +254,8 @@ template <class Database> class TwoPL {
             if (partitioner.has_master_partition(partitionId)) {
                 // make the placeholder as valid
                 auto key = insertKey.get_key();
-                std::atomic<uint64_t> *meta = table->search_metadata(key); // cannot use the cached row
+                std::atomic<uint64_t>* meta =
+                    table->search_metadata(key); // cannot use the cached row
                 CHECK(meta != nullptr);
                 TwoPLHelper::mark_tuple_as_valid(*meta);
             } else {
@@ -261,9 +265,9 @@ template <class Database> class TwoPL {
         }
 
         // commit deletes
-        auto &scanSet = txn.scanSet;
+        auto& scanSet = txn.scanSet;
         for (auto i = 0u; i < scanSet.size(); i++) {
-            auto &scanKey = scanSet[i];
+            auto& scanKey = scanSet[i];
             CHECK(scanKey.get_processed() == true);
 
             if (scanKey.get_request_type() != TwoPLRWKey::SCAN_FOR_DELETE) {
@@ -273,13 +277,13 @@ template <class Database> class TwoPL {
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity> &scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity> *>(scanKey.get_scan_res_vec());
+            std::vector<ITable::row_entity>& scan_results =
+                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
             CHECK(scan_results.size() > 0);
 
             if (partitioner.has_master_partition(partitionId)) {
                 for (auto i = 0u; i < scan_results.size(); i++) {
-                    auto key = reinterpret_cast<const void *>(scan_results[i].key);
+                    auto key = reinterpret_cast<const void*>(scan_results[i].key);
                     bool success = table->remove(key);
                     CHECK(success == true);
                 }
@@ -304,18 +308,19 @@ template <class Database> class TwoPL {
         return true;
     }
 
-    void write_and_replicate(TransactionType &txn, uint64_t commit_tid,
-                             std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
-        auto &scanSet = txn.scanSet;
+    void write_and_replicate(TransactionType& txn,
+                             uint64_t commit_tid,
+                             std::vector<std::unique_ptr<Message>>& messages) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
+        auto& scanSet = txn.scanSet;
 
         auto logger = txn.get_logger();
         bool wrote_local_log = false;
         std::vector<bool> persist_commit_record(writeSet.size(), false);
         std::vector<bool> coordinator_covered(this->context.coordinator_num, false);
-        std::vector<std::vector<bool>> persist_replication(writeSet.size(),
-                                                           std::vector<bool>(this->context.coordinator_num, false));
+        std::vector<std::vector<bool>> persist_replication(
+            writeSet.size(), std::vector<bool>(this->context.coordinator_num, false));
         std::vector<bool> coordinator_covered_for_replication(this->context.coordinator_num, false);
 
         if (txn.get_logger()) {
@@ -324,7 +329,7 @@ template <class Database> class TwoPL {
             // for the first write whose coordinator_covered is not true
             bool has_other_node = false;
             for (auto i = (int)writeSet.size() - 1; i >= 0; i--) {
-                auto &writeKey = writeSet[i];
+                auto& writeKey = writeSet[i];
                 auto tableId = writeKey.get_table_id();
                 auto partitionId = writeKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -351,7 +356,8 @@ template <class Database> class TwoPL {
                     }
 
                     // remote replication
-                    if (k != txn.coordinator_id && coordinator_covered_for_replication[k] == false) {
+                    if (k != txn.coordinator_id
+                        && coordinator_covered_for_replication[k] == false) {
                         coordinator_covered_for_replication[k] = true;
                         persist_replication[i][k] = true;
                     }
@@ -369,7 +375,7 @@ template <class Database> class TwoPL {
         }
 
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -382,9 +388,12 @@ template <class Database> class TwoPL {
             } else {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                txn.network_size +=
-                    MessageFactoryType::new_write_message(*messages[coordinatorID], *table, writeKey.get_key(),
-                                                          writeKey.get_value(), commit_tid, persist_commit_record[i]);
+                txn.network_size += MessageFactoryType::new_write_message(*messages[coordinatorID],
+                                                                          *table,
+                                                                          writeKey.get_key(),
+                                                                          writeKey.get_value(),
+                                                                          commit_tid,
+                                                                          persist_commit_record[i]);
             }
 
             // value replicate
@@ -412,9 +421,13 @@ template <class Database> class TwoPL {
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = k;
-                    txn.network_size += MessageFactoryType::new_replication_message(
-                        *messages[coordinatorID], *table, writeKey.get_key(), writeKey.get_value(), commit_tid,
-                        persist_replication[i][k]);
+                    txn.network_size +=
+                        MessageFactoryType::new_replication_message(*messages[coordinatorID],
+                                                                    *table,
+                                                                    writeKey.get_key(),
+                                                                    writeKey.get_value(),
+                                                                    commit_tid,
+                                                                    persist_replication[i][k]);
                 }
             }
 
@@ -423,21 +436,21 @@ template <class Database> class TwoPL {
 
         // apply writes for "scan for update"
         for (auto i = 0u; i < scanSet.size(); i++) {
-            auto &scanKey = scanSet[i];
+            auto& scanKey = scanSet[i];
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity> &scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity> *>(scanKey.get_scan_res_vec());
+            std::vector<ITable::row_entity>& scan_results =
+                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
 
             // write
             if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_UPDATE) {
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        auto key = reinterpret_cast<const void *>(scan_results[i].key);
+                        auto key = reinterpret_cast<const void*>(scan_results[i].key);
                         auto value = scan_results[i].data;
                         auto value_size = table->value_size();
-                        std::tuple<MetaDataType *, void *> row =
+                        std::tuple<MetaDataType*, void*> row =
                             std::make_tuple(scan_results[i].meta, scan_results[i].data);
                         TwoPLHelper::update(row, value, value_size);
                     }
@@ -451,13 +464,14 @@ template <class Database> class TwoPL {
         sync_messages(txn);
     }
 
-    void prepare_and_redo_for_commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    void prepare_and_redo_for_commit(TransactionType& txn,
+                                     std::vector<std::unique_ptr<Message>>& messages) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
         if (txn.is_single_partition()) {
             // Redo logging for writes
             for (size_t j = 0; j < writeSet.size(); ++j) {
-                auto &writeKey = writeSet[j];
+                auto& writeKey = writeSet[j];
                 auto tableId = writeKey.get_table_id();
                 auto partitionId = writeKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -469,16 +483,16 @@ template <class Database> class TwoPL {
                 DCHECK(value);
                 std::ostringstream ss;
                 int log_type = 0; // 0 stands for write
-                ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                   << std::string((char *)value, value_size);
+                ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                   << std::string((char*)value, value_size);
                 auto output = ss.str();
                 txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
             }
 
             // Redo logging for inserts
-            auto &insertSet = txn.insertSet;
+            auto& insertSet = txn.insertSet;
             for (size_t i = 0; i < insertSet.size(); ++i) {
-                auto &insertKey = insertSet[i];
+                auto& insertKey = insertSet[i];
                 auto tableId = insertKey.get_table_id();
                 auto partitionId = insertKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -491,16 +505,16 @@ template <class Database> class TwoPL {
                 std::ostringstream ss;
 
                 int log_type = 1; // 1 stands for insert
-                ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                   << std::string((char *)value, value_size);
+                ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                   << std::string((char*)value, value_size);
                 auto output = ss.str();
                 txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
             }
 
             // Redo logging for deletes
-            auto &deleteSet = txn.deleteSet;
+            auto& deleteSet = txn.deleteSet;
             for (size_t i = 0; i < deleteSet.size(); ++i) {
-                auto &deleteKey = deleteSet[i];
+                auto& deleteKey = deleteSet[i];
                 auto tableId = deleteKey.get_table_id();
                 auto partitionId = deleteKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -514,16 +528,17 @@ template <class Database> class TwoPL {
 
                 int log_type = 2; // 2 stands for delete
                 ss << log_type << tableId << partitionId
-                   << std::string((char *)key,
+                   << std::string((char*)key,
                                   key_size); // do not need to log value for deletes
                 auto output = ss.str();
                 txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
             }
         } else {
             // Redo logging for writes
-            std::vector<std::vector<TwoPLRWKey>> writeSetGroupByCoordinator(context.coordinator_num);
+            std::vector<std::vector<TwoPLRWKey>> writeSetGroupByCoordinator(
+                context.coordinator_num);
             for (auto i = 0u; i < writeSet.size(); i++) {
-                auto &writeKey = writeSet[i];
+                auto& writeKey = writeSet[i];
                 auto tableId = writeKey.get_table_id();
                 auto partitionId = writeKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -532,13 +547,13 @@ template <class Database> class TwoPL {
             }
 
             for (size_t i = 0; i < context.coordinator_num; ++i) {
-                auto &writeSet = writeSetGroupByCoordinator[i];
+                auto& writeSet = writeSetGroupByCoordinator[i];
                 if (writeSet.empty())
                     continue;
                 if (i == partitioner.get_coordinator_id()) {
                     // Redo logging
                     for (size_t j = 0; j < writeSet.size(); ++j) {
-                        auto &writeKey = writeSet[j];
+                        auto& writeKey = writeSet[j];
                         auto tableId = writeKey.get_table_id();
                         auto partitionId = writeKey.get_partition_id();
                         auto table = db.find_table(tableId, partitionId);
@@ -550,24 +565,26 @@ template <class Database> class TwoPL {
                         DCHECK(value);
                         std::ostringstream ss;
                         int log_type = 0; // 0 stands for write
-                        ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                           << std::string((char *)value, value_size);
+                        ss << log_type << tableId << partitionId
+                           << std::string((char*)key, key_size)
+                           << std::string((char*)value, value_size);
                         auto output = ss.str();
-                        txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
+                        txn.get_logger()->write(
+                            output.c_str(), output.size(), false, txn.startTime);
                     }
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = i;
-                    txn.network_size +=
-                        MessageFactoryType::new_prepare_and_redo_message(*messages[coordinatorID], writeSet, db);
+                    txn.network_size += MessageFactoryType::new_prepare_and_redo_message(
+                        *messages[coordinatorID], writeSet, db);
                 }
             }
             sync_messages(txn);
 
             // Redo logging for inserts
-            auto &insertSet = txn.insertSet;
+            auto& insertSet = txn.insertSet;
             for (size_t i = 0; i < insertSet.size(); ++i) {
-                auto &insertKey = insertSet[i];
+                auto& insertKey = insertSet[i];
                 auto tableId = insertKey.get_table_id();
                 auto partitionId = insertKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -580,16 +597,16 @@ template <class Database> class TwoPL {
                 std::ostringstream ss;
 
                 int log_type = 1; // 1 stands for insert
-                ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                   << std::string((char *)value, value_size);
+                ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                   << std::string((char*)value, value_size);
                 auto output = ss.str();
                 txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
             }
 
             // Redo logging for deletes
-            auto &deleteSet = txn.deleteSet;
+            auto& deleteSet = txn.deleteSet;
             for (size_t i = 0; i < deleteSet.size(); ++i) {
-                auto &deleteKey = deleteSet[i];
+                auto& deleteKey = deleteSet[i];
                 auto tableId = deleteKey.get_table_id();
                 auto partitionId = deleteKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -603,7 +620,7 @@ template <class Database> class TwoPL {
 
                 int log_type = 2; // 2 stands for delete
                 ss << log_type << tableId << partitionId
-                   << std::string((char *)key,
+                   << std::string((char*)key,
                                   key_size); // do not need to log value for deletes
                 auto output = ss.str();
                 txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
@@ -611,12 +628,12 @@ template <class Database> class TwoPL {
         }
     }
 
-    void prepare_for_commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    void prepare_for_commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
         std::unordered_set<int> partitions;
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -627,7 +644,7 @@ template <class Database> class TwoPL {
         }
 
         for (auto i = 0u; i < readSet.size(); i++) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             auto tableId = readKey.get_table_id();
             auto partitionId = readKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -642,17 +659,20 @@ template <class Database> class TwoPL {
             txn.pendingResponses++;
             auto coordinatorID = partitioner.master_coordinator(partitionId);
             auto table = db.find_table(0, partitionId);
-            txn.network_size += MessageFactoryType::new_prepare_message(*messages[coordinatorID], *table);
+            txn.network_size +=
+                MessageFactoryType::new_prepare_message(*messages[coordinatorID], *table);
         }
         sync_messages(txn);
     }
 
-    void release_lock(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
+    void release_lock(TransactionType& txn,
+                      uint64_t commit_tid,
+                      std::vector<std::unique_ptr<Message>>& messages) {
         // release read locks & write locks
-        auto &readSet = txn.readSet;
+        auto& readSet = txn.readSet;
 
         for (auto i = 0u; i < readSet.size(); i++) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             auto tableId = readKey.get_table_id();
             auto partitionId = readKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -664,8 +684,8 @@ template <class Database> class TwoPL {
                 } else {
                     // txn.pendingResponses++;
                     auto coordinatorID = partitioner.master_coordinator(partitionId);
-                    txn.network_size += MessageFactoryType::new_release_read_lock_message(*messages[coordinatorID],
-                                                                                          *table, readKey.get_key());
+                    txn.network_size += MessageFactoryType::new_release_read_lock_message(
+                        *messages[coordinatorID], *table, readKey.get_key());
                 }
             }
 
@@ -684,10 +704,10 @@ template <class Database> class TwoPL {
         }
 
         // release write locks for the next keys of inserts
-        auto &insertSet = txn.insertSet;
+        auto& insertSet = txn.insertSet;
 
         for (auto i = 0u; i < insertSet.size(); i++) {
-            auto &insertKey = insertSet[i];
+            auto& insertKey = insertSet[i];
             auto tableId = insertKey.get_table_id();
             auto partitionId = insertKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -696,7 +716,7 @@ template <class Database> class TwoPL {
             if (insertKey.get_next_row_locked() == true) {
                 if (partitioner.has_master_partition(partitionId)) {
                     auto next_row_entity = insertKey.get_next_row_entity();
-                    std::atomic<uint64_t> *meta = next_row_entity.meta;
+                    std::atomic<uint64_t>* meta = next_row_entity.meta;
                     CHECK(meta != nullptr);
                     TwoPLHelper::write_lock_release(*meta, commit_tid);
                 } else {
@@ -707,22 +727,22 @@ template <class Database> class TwoPL {
         }
 
         // release locks in the scan set
-        auto &scanSet = txn.scanSet;
+        auto& scanSet = txn.scanSet;
 
         for (auto i = 0u; i < scanSet.size(); i++) {
             // release read locks in the scanSet
-            auto &scanKey = scanSet[i];
+            auto& scanKey = scanSet[i];
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity> &scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity> *>(scanKey.get_scan_res_vec());
+            std::vector<ITable::row_entity>& scan_results =
+                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
 
             // release the next row
             CHECK(scanKey.get_next_row_locked() == true);
             if (scanKey.get_next_row_locked() == true) {
                 auto next_row_entity = scanKey.get_next_row_entity();
-                std::atomic<uint64_t> *meta = next_row_entity.meta;
+                std::atomic<uint64_t>* meta = next_row_entity.meta;
                 CHECK(meta != nullptr);
                 if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_READ) {
                     TwoPLHelper::read_lock_release(*meta);
@@ -741,7 +761,7 @@ template <class Database> class TwoPL {
                 // release read locks
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        std::atomic<uint64_t> *meta = scan_results[i].meta;
+                        std::atomic<uint64_t>* meta = scan_results[i].meta;
                         CHECK(meta != nullptr);
                         TwoPLHelper::read_lock_release(*meta);
                     }
@@ -753,7 +773,7 @@ template <class Database> class TwoPL {
                 // release write locks for updates
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        std::atomic<uint64_t> *meta = scan_results[i].meta;
+                        std::atomic<uint64_t>* meta = scan_results[i].meta;
                         CHECK(meta != nullptr);
                         TwoPLHelper::write_lock_release(*meta);
                     }
@@ -765,7 +785,7 @@ template <class Database> class TwoPL {
                 // release write locks for updates
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        std::atomic<uint64_t> *meta = scan_results[i].meta;
+                        std::atomic<uint64_t>* meta = scan_results[i].meta;
                         CHECK(meta != nullptr);
                         TwoPLHelper::write_lock_release(*meta);
                     }
@@ -784,7 +804,7 @@ template <class Database> class TwoPL {
         sync_messages(txn, false);
     }
 
-    void sync_messages(TransactionType &txn, bool wait_response = true) {
+    void sync_messages(TransactionType& txn, bool wait_response = true) {
         txn.message_flusher();
         if (wait_response) {
             while (txn.pendingResponses > 0) {
@@ -794,9 +814,9 @@ template <class Database> class TwoPL {
     }
 
   private:
-    DatabaseType &db;
-    const ContextType &context;
-    Partitioner &partitioner;
+    DatabaseType& db;
+    const ContextType& context;
+    Partitioner& partitioner;
     uint64_t max_tid = 0;
 };
 } // namespace star

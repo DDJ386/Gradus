@@ -19,18 +19,19 @@ class AriaHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    static uint64_t read(const std::tuple<MetaDataType *, void *> &row, void *dest, std::size_t size) {
-        MetaDataType &tid = *std::get<0>(row);
-        void *src = std::get<1>(row);
+    static uint64_t
+    read(const std::tuple<MetaDataType*, void*>& row, void* dest, std::size_t size) {
+        MetaDataType& tid = *std::get<0>(row);
+        void* src = std::get<1>(row);
         std::memcpy(dest, src, size);
         return tid.load();
     }
 
-    static void set_key_tid(AriaRWKey &key, const std::tuple<std::atomic<uint64_t> *, void *> &row) {
+    static void set_key_tid(AriaRWKey& key, const std::tuple<std::atomic<uint64_t>*, void*>& row) {
         key.set_tid(std::get<0>(row));
     }
 
-    static std::atomic<uint64_t> &get_metadata(ITable *table, const AriaRWKey &key) {
+    static std::atomic<uint64_t>& get_metadata(ITable* table, const AriaRWKey& key) {
         auto tid = key.get_tid();
         if (!tid) {
             tid = table->search_metadata(key.get_key());
@@ -38,7 +39,7 @@ class AriaHelper {
         return *tid;
     }
 
-    static bool reserve_read(std::atomic<uint64_t> &a, uint64_t epoch, uint32_t tid) {
+    static bool reserve_read(std::atomic<uint64_t>& a, uint64_t epoch, uint32_t tid) {
         uint64_t old_value, new_value;
         do {
             old_value = a.load();
@@ -61,7 +62,7 @@ class AriaHelper {
         return true;
     }
 
-    static bool reserve_write(std::atomic<uint64_t> &a, uint64_t epoch, uint32_t tid) {
+    static bool reserve_write(std::atomic<uint64_t>& a, uint64_t epoch, uint32_t tid) {
         uint64_t old_value, new_value;
         do {
             old_value = a.load();

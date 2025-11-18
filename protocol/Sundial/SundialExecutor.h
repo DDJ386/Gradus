@@ -27,28 +27,39 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
 
     using StorageType = typename WorkloadType::StorageType;
 
-    SundialExecutor(std::size_t coordinator_id, std::size_t id, DatabaseType &db, const ContextType &context,
-                    std::atomic<uint32_t> &worker_status, std::atomic<uint32_t> &n_complete_workers,
-                    std::atomic<uint32_t> &n_started_workers)
-        : base_type(coordinator_id, id, db, context, worker_status, n_complete_workers, n_started_workers) {}
+    SundialExecutor(std::size_t coordinator_id,
+                    std::size_t id,
+                    DatabaseType& db,
+                    const ContextType& context,
+                    std::atomic<uint32_t>& worker_status,
+                    std::atomic<uint32_t>& n_complete_workers,
+                    std::atomic<uint32_t>& n_started_workers)
+        : base_type(
+            coordinator_id, id, db, context, worker_status, n_complete_workers, n_started_workers) {
+    }
 
     ~SundialExecutor() = default;
 
-    void setupHandlers(TransactionType &txn) override {
-        txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
-                                              const void *key, void *value, bool local_index_read,
+    void setupHandlers(TransactionType& txn) override {
+        txn.readRequestHandler = [this, &txn](std::size_t table_id,
+                                              std::size_t partition_id,
+                                              uint32_t key_offset,
+                                              const void* key,
+                                              void* value,
+                                              bool local_index_read,
                                               bool write_lock) -> bool {
             bool local_read = false;
             bool ret = true;
 
-            if (this->partitioner->has_master_partition(partition_id) ||
-                (this->partitioner->is_partition_replicated_on(partition_id, this->coordinator_id) &&
-                 this->context.read_on_replica)) {
+            if (this->partitioner->has_master_partition(partition_id)
+                || (this->partitioner->is_partition_replicated_on(partition_id,
+                                                                  this->coordinator_id)
+                    && this->context.read_on_replica)) {
                 local_read = true;
             }
 
             if (local_index_read || local_read) {
-                ITable *table = this->db.find_table(table_id, partition_id);
+                ITable* table = this->db.find_table(table_id, partition_id);
                 auto value_size = table->value_size();
                 auto row = table->search(key);
                 bool success = true;
@@ -72,10 +83,15 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
                     }
                 }
             } else {
-                ITable *table = this->db.find_table(table_id, partition_id);
+                ITable* table = this->db.find_table(table_id, partition_id);
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-                txn.network_size += MessageFactoryType::new_read_message(*(this->messages[coordinatorID]), *table, key,
-                                                                         txn.transaction_id, write_lock, key_offset);
+                txn.network_size +=
+                    MessageFactoryType::new_read_message(*(this->messages[coordinatorID]),
+                                                         *table,
+                                                         key,
+                                                         txn.transaction_id,
+                                                         write_lock,
+                                                         key_offset);
                 txn.pendingResponses++;
                 txn.distributed_transaction = true;
             }
@@ -83,23 +99,30 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
             return ret;
         };
 
-        txn.scanRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
-                                              const void *min_key, const void *max_key, uint64_t limit,
-                                              void *results) -> bool {
-            ITable *table = this->db.find_table(table_id, partition_id);
-            std::vector<ITable::row_entity> &scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity> *>(results);
+        txn.scanRequestHandler = [this, &txn](std::size_t table_id,
+                                              std::size_t partition_id,
+                                              uint32_t key_offset,
+                                              const void* min_key,
+                                              const void* max_key,
+                                              uint64_t limit,
+                                              void* results) -> bool {
+            ITable* table = this->db.find_table(table_id, partition_id);
+            std::vector<ITable::row_entity>& scan_results =
+                *reinterpret_cast<std::vector<ITable::row_entity>*>(results);
             auto value_size = table->value_size();
             bool local_scan = false;
 
-            if (this->partitioner->has_master_partition(partition_id) ||
-                (this->partitioner->is_partition_replicated_on(partition_id, this->coordinator_id) &&
-                 this->context.read_on_replica)) {
+            if (this->partitioner->has_master_partition(partition_id)
+                || (this->partitioner->is_partition_replicated_on(partition_id,
+                                                                  this->coordinator_id)
+                    && this->context.read_on_replica)) {
                 local_scan = true;
             }
 
             if (local_scan) {
-                auto local_scan_processor = [&](const void *key, std::atomic<uint64_t> *meta_ptr, void *data_ptr,
+                auto local_scan_processor = [&](const void* key,
+                                                std::atomic<uint64_t>* meta_ptr,
+                                                void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                     CHECK(key != nullptr);
                     CHECK(meta_ptr != nullptr);
@@ -115,7 +138,8 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
 
                     if (table->compare_key(key, min_key) >= 0) {
                         if (scan_results.size() > 0) {
-                            if (table->compare_key(key, scan_results[scan_results.size() - 1].key) <= 0) {
+                            if (table->compare_key(key, scan_results[scan_results.size() - 1].key)
+                                <= 0) {
                                 return false;
                             }
                         }
@@ -123,7 +147,8 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
                         return false;
                     }
 
-                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
+                    ITable::row_entity cur_row(
+                        key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                     scan_results.push_back(cur_row);
 
                     // continue scan
@@ -138,16 +163,20 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
             return true;
         };
 
-        txn.insertRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
-                                                const void *key, void *value) -> bool {
-            ITable *table = this->db.find_table(table_id, partition_id);
+        txn.insertRequestHandler = [this, &txn](std::size_t table_id,
+                                                std::size_t partition_id,
+                                                uint32_t key_offset,
+                                                const void* key,
+                                                void* value) -> bool {
+            ITable* table = this->db.find_table(table_id, partition_id);
             auto value_size = table->value_size();
             bool local_insert = false;
             bool ret = true;
 
-            if (this->partitioner->has_master_partition(partition_id) ||
-                (this->partitioner->is_partition_replicated_on(partition_id, this->coordinator_id) &&
-                 this->context.read_on_replica)) {
+            if (this->partitioner->has_master_partition(partition_id)
+                || (this->partitioner->is_partition_replicated_on(partition_id,
+                                                                  this->coordinator_id)
+                    && this->context.read_on_replica)) {
                 local_insert = true;
             }
 
@@ -164,15 +193,18 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
             return ret;
         };
 
-        txn.deleteRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
-                                                const void *key) -> bool {
-            ITable *table = this->db.find_table(table_id, partition_id);
+        txn.deleteRequestHandler = [this, &txn](std::size_t table_id,
+                                                std::size_t partition_id,
+                                                uint32_t key_offset,
+                                                const void* key) -> bool {
+            ITable* table = this->db.find_table(table_id, partition_id);
             auto value_size = table->value_size();
             bool local_delete = false;
 
-            if (this->partitioner->has_master_partition(partition_id) ||
-                (this->partitioner->is_partition_replicated_on(partition_id, this->coordinator_id) &&
-                 this->context.read_on_replica)) {
+            if (this->partitioner->has_master_partition(partition_id)
+                || (this->partitioner->is_partition_replicated_on(partition_id,
+                                                                  this->coordinator_id)
+                    && this->context.read_on_replica)) {
                 local_delete = true;
             }
 

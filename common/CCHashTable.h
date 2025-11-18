@@ -12,24 +12,24 @@ namespace star {
 class CCHashTable {
   public:
     CCHashTable(uint64_t bucket_cnt) : bucket_cnt(bucket_cnt) {
-        buckets = reinterpret_cast<CCBucket *>(
-            cxl_memory.cxlalloc_malloc_wrapper(sizeof(CCBucket) * bucket_cnt, CXLMemory::INDEX_ALLOCATION));
+        buckets = reinterpret_cast<CCBucket*>(cxl_memory.cxlalloc_malloc_wrapper(
+            sizeof(CCBucket) * bucket_cnt, CXLMemory::INDEX_ALLOCATION));
         for (int i = 0; i < bucket_cnt; i++)
             new (&buckets[i]) CCBucket();
     }
 
-    char *search(uint64_t key) {
-        CCBucket *cur_bkt = &buckets[hash(key)];
+    char* search(uint64_t key) {
+        CCBucket* cur_bkt = &buckets[hash(key)];
         return cur_bkt->search(key);
     }
 
-    bool insert(uint64_t key, char *row) {
-        CCBucket *cur_bkt = &buckets[hash(key)];
+    bool insert(uint64_t key, char* row) {
+        CCBucket* cur_bkt = &buckets[hash(key)];
         return cur_bkt->insert(key, row);
     }
 
-    bool remove(uint64_t key, char *row) {
-        CCBucket *cur_bkt = &buckets[hash(key)];
+    bool remove(uint64_t key, char* row) {
+        CCBucket* cur_bkt = &buckets[hash(key)];
         return cur_bkt->remove(key, row);
     }
 
@@ -54,9 +54,9 @@ class CCHashTable {
             pthread_spin_init(&latch, PTHREAD_PROCESS_SHARED);
         }
 
-        char *search(uint64_t key) {
-            CCNode *node = nullptr;
-            char *ret = nullptr;
+        char* search(uint64_t key) {
+            CCNode* node = nullptr;
+            char* ret = nullptr;
 
             pthread_spin_lock(&latch);
             node = find_node(key);
@@ -70,15 +70,15 @@ class CCHashTable {
             return ret;
         }
 
-        bool insert(uint64_t key, char *row) {
-            CCNode *node = nullptr;
+        bool insert(uint64_t key, char* row) {
+            CCNode* node = nullptr;
             bool ret = false;
 
             pthread_spin_lock(&latch);
             node = find_node(key);
             if (node == nullptr) {
-                node = reinterpret_cast<CCNode *>(
-                    cxl_memory.cxlalloc_malloc_wrapper(sizeof(CCNode), CXLMemory::INDEX_ALLOCATION));
+                node = reinterpret_cast<CCNode*>(cxl_memory.cxlalloc_malloc_wrapper(
+                    sizeof(CCNode), CXLMemory::INDEX_ALLOCATION));
                 new (node) CCNode(key);
                 ret = node->rows.insert(row); // insert row into node
                 DCHECK(ret == true);
@@ -93,8 +93,8 @@ class CCHashTable {
             return ret;
         }
 
-        bool remove(uint64_t key, char *row) {
-            CCNode *node = nullptr;
+        bool remove(uint64_t key, char* row) {
+            CCNode* node = nullptr;
             bool ret = false;
 
             pthread_spin_lock(&latch);
@@ -108,8 +108,8 @@ class CCHashTable {
         }
 
       private:
-        CCNode *find_node(uint64_t key) {
-            CCNode *cur_node = first_node.get();
+        CCNode* find_node(uint64_t key) {
+            CCNode* cur_node = first_node.get();
 
             while (cur_node != nullptr) {
                 if (cur_node->key == key) {

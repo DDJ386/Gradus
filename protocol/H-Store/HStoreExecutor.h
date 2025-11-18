@@ -164,17 +164,18 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     using base_type = Executor<Workload, HStore<typename Workload::DatabaseType>>;
 
     const std::string tid_to_string(uint64_t tid) {
-        return "[coordinator=" + std::to_string(tid >> 56) + ", tid=" + std::to_string(tid & ~(1ULL << 56)) + "]";
+        return "[coordinator=" + std::to_string(tid >> 56)
+               + ", tid=" + std::to_string(tid & ~(1ULL << 56)) + "]";
     }
 
     const std::string memory_usage_from_stats() {
         std::stringstream ss;
         std::size_t cmd_left = 0;
         std::size_t lock_req_left = 0;
-        for (auto &q : granule_command_queues) {
+        for (auto& q : granule_command_queues) {
             cmd_left += q.size();
         }
-        for (auto &q : granule_lock_request_queues) {
+        for (auto& q : granule_lock_request_queues) {
             lock_req_left += q.size();
         }
         ss << "txns_replayed " << txns_replayed << ", delete_mp_txns " << delete_mp_txns << "\n"
@@ -183,16 +184,18 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
            << "managed_partitions " << managed_partitions.size() << "\n"
            << "active_txns " << active_txns.size() << "\n"
            << "pending_txns " << pending_txns.size() << "\n"
-           << "granule_command_queues " << granule_command_queues.size() << " cmd_left " << cmd_left << "\n"
+           << "granule_command_queues " << granule_command_queues.size() << " cmd_left " << cmd_left
+           << "\n"
            << "granule_command_queue_processing " << granule_command_queue_processing.size() << "\n"
-           << "txns_candidate_for_reexecution " << txns_candidate_for_reexecution.size() << " sizeof(TransactionType) "
-           << sizeof(TransactionType) << ", total bytes "
+           << "txns_candidate_for_reexecution " << txns_candidate_for_reexecution.size()
+           << " sizeof(TransactionType) " << sizeof(TransactionType) << ", total bytes "
            << (txns_candidate_for_reexecution.size() * sizeof(TransactionType)) << "\n"
            << "granule_replayed_log_index " << granule_replayed_log_index.size() << "\n"
-           << "granule_lock_request_queues " << granule_lock_request_queues.size() << " lock_req_left " << lock_req_left
-           << "\n"
+           << "granule_lock_request_queues " << granule_lock_request_queues.size()
+           << " lock_req_left " << lock_req_left << "\n"
            << "granule_lock_reqeust_candidates " << granule_lock_reqeust_candidates.size() << "\n"
-           << "lock_ids_by_this_replica_executor " << lock_ids_by_this_replica_executor.size() << "\n"
+           << "lock_ids_by_this_replica_executor " << lock_ids_by_this_replica_executor.size()
+           << "\n"
            << "checkpoint_insts " << checkpoint_insts.size() << "\n"
            << "command_buffer_data " << command_buffer_data.size() << "\n"
            << "command_buffer_outgoing_data " << command_buffer_outgoing_data.size() << "\n";
@@ -227,13 +230,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         Lock() : lock_word(0) {}
 
         std::string __attribute__((noinline)) to_string() {
-            return "[write-locked=" + std::to_string(write_locked()) + ", readers=" + std::to_string(reader_cnt()) +
-                   ", last-writer=" + std::to_string(get_last_writer()) + "]";
+            return "[write-locked=" + std::to_string(write_locked())
+                   + ", readers=" + std::to_string(reader_cnt())
+                   + ", last-writer=" + std::to_string(get_last_writer()) + "]";
         }
 
         bool reader_cnt_sign() { return (lock_word & kReaderCntSignMask) >> kReaderCntSignShift; }
 
-        uint64_t get_word_with_reader_cnt_and_sign_cleared() { return lock_word & ~(kReaderCntAndSignMask); }
+        uint64_t get_word_with_reader_cnt_and_sign_cleared() {
+            return lock_word & ~(kReaderCntAndSignMask);
+        }
 
         int64_t reader_cnt() {
             uint64_t cnt = (lock_word & kReaderCntMask) >> kReaderCntShift;
@@ -248,8 +254,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         void set_reader_cnt(int64_t readers) {
             uint64_t signbit = readers < 0;
             readers = std::abs(readers);
-            lock_word = get_word_with_reader_cnt_and_sign_cleared() | (((uint64_t)readers) << kReaderCntShift) |
-                        (signbit << kReaderCntSignShift);
+            lock_word = get_word_with_reader_cnt_and_sign_cleared()
+                        | (((uint64_t)readers) << kReaderCntShift)
+                        | (signbit << kReaderCntSignShift);
         }
 
         void inc_reader_cnt() {
@@ -282,7 +289,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             lock_word = get_word_with_last_writer_cleared() | (last_writer_tid << kLastWriterShift);
         }
 
-        void set_write_lock() { lock_word = get_word_with_write_lock_cleared() | (1 << kWriteLockedShift); }
+        void set_write_lock() {
+            lock_word = get_word_with_write_lock_cleared() | (1 << kWriteLockedShift);
+        }
 
         void clear_write_lock() { lock_word = get_word_with_write_lock_cleared(); }
 
@@ -302,8 +311,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                                     // is owning the lock
     std::vector<int> managed_partitions;
     bool is_replica_worker = false;
-    std::unordered_map<long long, TransactionType *> active_txns;
-    std::deque<TransactionType *> pending_txns;
+    std::unordered_map<long long, TransactionType*> active_txns;
+    std::deque<TransactionType*> pending_txns;
 
     int lock_id_to_partition(int lock_id) { return lock_id / this->context.granules_per_partition; }
 
@@ -316,8 +325,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     struct lock_bitmap lock_bm;
 
     std::string lock_id_to_string(int lock_id) {
-        return "(" + std::to_string(lock_id_to_partition(lock_id)) + "," + std::to_string(lock_id_to_granule(lock_id)) +
-               ")";
+        return "(" + std::to_string(lock_id_to_partition(lock_id)) + ","
+               + std::to_string(lock_id_to_granule(lock_id)) + ")";
     }
     std::string command_buffer_data;
     std::string command_buffer_outgoing_data;
@@ -349,11 +358,12 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     uint64_t get_replica_replay_log_position_responses = 0;
 
     // For standby replica
-    std::vector<std::deque<TxnCommandBase>> granule_command_queues; // Commands against individual partition
-    std::vector<uint64_t> granule_lock_time;                        // Commands against individual partition
+    std::vector<std::deque<TxnCommandBase>>
+        granule_command_queues;              // Commands against individual partition
+    std::vector<uint64_t> granule_lock_time; // Commands against individual partition
     std::vector<bool> granule_command_queue_processing;
     std::vector<int> granule_to_cmd_queue_index;
-    std::deque<TransactionType *> txns_candidate_for_reexecution;
+    std::deque<TransactionType*> txns_candidate_for_reexecution;
     // Records the last command's position_in_log (TxnCommand.position_in_log)
     // that got replayed
     std::vector<int64_t> granule_replayed_log_index;
@@ -377,11 +387,12 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         cluster_worker_messages_ready.push_back(cluster_worker_id);
     }
 
-    std::string serialize_commands(std::deque<TxnCommand>::iterator it, const std::deque<TxnCommand>::iterator end) {
+    std::string serialize_commands(std::deque<TxnCommand>::iterator it,
+                                   const std::deque<TxnCommand>::iterator end) {
         std::string buffer;
         Encoder enc(buffer);
         for (; it != end; ++it) {
-            const TxnCommand &cmd = *it;
+            const TxnCommand& cmd = *it;
             enc << cmd.tid;
             enc << cmd.is_coordinator;
             enc << cmd.is_mp;
@@ -401,13 +412,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return buffer;
     }
 
-    Lock &get_lock_bucket(int lock_id) {
+    Lock& get_lock_bucket(int lock_id) {
         DCHECK(granule_to_cmd_queue_index[lock_id] != -1);
         DCHECK(granule_to_cmd_queue_index[lock_id] >= 0);
         return lock_buckets[granule_to_cmd_queue_index[lock_id]];
     }
 
-    uint64_t &get_granule_lock_time(int lock_id) {
+    uint64_t& get_granule_lock_time(int lock_id) {
         DCHECK(is_replica_worker);
         DCHECK(granule_to_cmd_queue_index[lock_id] != -1);
         DCHECK(granule_to_cmd_queue_index[lock_id] >= 0);
@@ -415,7 +426,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return granule_lock_time[granule_to_cmd_queue_index[lock_id]];
     }
 
-    std::deque<TxnCommandBase> &get_granule_lock_cmd_queue(int lock_id) {
+    std::deque<TxnCommandBase>& get_granule_lock_cmd_queue(int lock_id) {
         DCHECK(is_replica_worker);
         DCHECK(granule_to_cmd_queue_index[lock_id] != -1);
         DCHECK(granule_to_cmd_queue_index[lock_id] >= 0);
@@ -423,7 +434,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return granule_command_queues[granule_to_cmd_queue_index[lock_id]];
     }
 
-    std::deque<MessagePiece> &get_granule_lock_request_queue(int lock_id) {
+    std::deque<MessagePiece>& get_granule_lock_request_queue(int lock_id) {
         DCHECK(is_replica_worker);
         DCHECK(granule_to_cmd_queue_index[lock_id] != -1);
         DCHECK(granule_to_cmd_queue_index[lock_id] >= 0);
@@ -431,7 +442,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return granule_lock_request_queues[granule_to_cmd_queue_index[lock_id]];
     }
 
-    int64_t &get_partition_last_replayed_position_in_log(int partition) {
+    int64_t& get_partition_last_replayed_position_in_log(int partition) {
         DCHECK(is_replica_worker);
         DCHECK(granule_to_cmd_queue_index[partition] != -1);
         DCHECK(granule_to_cmd_queue_index[partition] >= 0);
@@ -446,19 +457,31 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         int checkpoint_step;
     };
 
-    HStoreExecutor(std::size_t coordinator_id, std::size_t worker_id, DatabaseType &db, const ContextType &context,
-                   std::atomic<uint32_t> &worker_status, std::atomic<uint32_t> &n_complete_workers,
-                   std::atomic<uint32_t> &n_started_workers)
-        : base_type(coordinator_id, worker_id, db, context, worker_status, n_complete_workers, n_started_workers),
-          window_persistence_latency(5000), window_txn_latency(5000), window_queued_lock_req_latency(5000),
-          window_lock_req_latency(5000), window_active_mps(5000),
+    HStoreExecutor(std::size_t coordinator_id,
+                   std::size_t worker_id,
+                   DatabaseType& db,
+                   const ContextType& context,
+                   std::atomic<uint32_t>& worker_status,
+                   std::atomic<uint32_t>& n_complete_workers,
+                   std::atomic<uint32_t>& n_started_workers)
+        : base_type(coordinator_id,
+                    worker_id,
+                    db,
+                    context,
+                    worker_status,
+                    n_complete_workers,
+                    n_started_workers),
+          window_persistence_latency(5000), window_txn_latency(5000),
+          window_queued_lock_req_latency(5000), window_lock_req_latency(5000),
+          window_active_mps(5000),
           lock_bm(this->context.partition_num * this->context.granules_per_partition) {
         transaction_lengths.resize(context.straggler_num_txn_len);
         sp_parallel_exec_commit = context.lotus_sp_parallel_exec_commit;
         transaction_lengths_count.resize(context.straggler_num_txn_len);
         transaction_lengths[0] = 10;
         for (size_t i = 1; i < context.straggler_num_txn_len; ++i) {
-            transaction_lengths[i] = std::min(context.stragglers_total_wait_time, transaction_lengths[i - 1] * 2);
+            transaction_lengths[i] =
+                std::min(context.stragglers_total_wait_time, transaction_lengths[i - 1] * 2);
         }
         replica_num = this->partitioner->replica_num();
         tries_latency.resize(10);
@@ -471,10 +494,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         tries_first_lock_request_processed_latency.resize(tries_latency.size());
         tries_first_lock_request_arrive_latency.resize(tries_latency.size());
         message_processing_latency.resize((size_t)HStoreMessage::NFIELDS);
-        is_replica_worker = coordinator_id < this->partitioner->num_coordinator_for_one_replica() ? false : true;
+        is_replica_worker =
+            coordinator_id < this->partitioner->num_coordinator_for_one_replica() ? false : true;
         cluster_worker_num = this->context.worker_num * this->context.coordinator_num;
-        active_replica_worker_num_end = this->context.worker_num * this->partitioner->num_coordinator_for_one_replica();
-        DCHECK(this->context.partition_num % this->partitioner->num_coordinator_for_one_replica() == 0);
+        active_replica_worker_num_end =
+            this->context.worker_num * this->partitioner->num_coordinator_for_one_replica();
+        DCHECK(this->context.partition_num % this->partitioner->num_coordinator_for_one_replica()
+               == 0);
         DCHECK(this->context.partition_num % this->context.worker_num == 0);
         DCHECK(worker_id < context.worker_num);
         this_cluster_worker_id = worker_id + coordinator_id * context.worker_num;
@@ -491,9 +517,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         // managed_granules_str += lock_id_to_string(lock_id) +
                         // ",";
                         if (replica_num > 1) {
-                            auto standby_replica_cluster_worker_id = partition_owner_cluster_worker(p, 1);
-                            DCHECK(replica_cluster_worker_id == -1 ||
-                                   standby_replica_cluster_worker_id == replica_cluster_worker_id);
+                            auto standby_replica_cluster_worker_id =
+                                partition_owner_cluster_worker(p, 1);
+                            DCHECK(replica_cluster_worker_id == -1
+                                   || standby_replica_cluster_worker_id
+                                          == replica_cluster_worker_id);
                             replica_cluster_worker_id = standby_replica_cluster_worker_id;
                         }
                     }
@@ -515,7 +543,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             } else {
                 rtt_test_target_cluster_worker = this_cluster_worker_id - this->context.worker_num;
             }
-            granule_to_cmd_queue_index.resize(this->context.partition_num * this->context.granules_per_partition, -1);
+            granule_to_cmd_queue_index.resize(
+                this->context.partition_num * this->context.granules_per_partition, -1);
             DCHECK(managed_partitions.empty());
             size_t cmd_queue_idx = 0;
             for (int p = 0; p < (int)this->context.partition_num; ++p) {
@@ -537,9 +566,10 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                             granule_command_queues.back().clear();
                             CHECK(cmd_queue_idx == granule_command_queues.size());
                             CHECK(cmd_queue_idx == granule_replayed_log_index.size());
-                            auto active_replica_cluster_worker_id = partition_owner_cluster_worker(p, 0);
-                            CHECK(replica_cluster_worker_id == -1 ||
-                                  active_replica_cluster_worker_id == replica_cluster_worker_id);
+                            auto active_replica_cluster_worker_id =
+                                partition_owner_cluster_worker(p, 0);
+                            CHECK(replica_cluster_worker_id == -1
+                                  || active_replica_cluster_worker_id == replica_cluster_worker_id);
                             replica_cluster_worker_id = active_replica_cluster_worker_id;
                             // managed_replica_granules_str +=
                             // lock_id_to_string(lock_id) +
@@ -550,7 +580,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             }
             managed_replica_granules_str.pop_back(); // Remove last ,
         } else {
-            granule_to_cmd_queue_index.resize(this->context.partition_num * this->context.granules_per_partition, -1);
+            granule_to_cmd_queue_index.resize(
+                this->context.partition_num * this->context.granules_per_partition, -1);
             size_t cmd_queue_idx = 0;
             for (int p = 0; p < (int)this->context.partition_num; ++p) {
                 if (this_cluster_worker_id == partition_owner_cluster_worker(p, 0)) {
@@ -564,12 +595,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             }
         }
         // managed_granules_str = managed_replica_granules_str = "";
-        LOG(INFO) << "Cluster worker id " << this_cluster_worker_id << " node worker id " << worker_id
-                  << " partitions managed [" << managed_granules_str << "], replica granules maanged ["
-                  << managed_replica_granules_str << "]"
+        LOG(INFO) << "Cluster worker id " << this_cluster_worker_id << " node worker id "
+                  << worker_id << " partitions managed [" << managed_granules_str
+                  << "], replica granules maanged [" << managed_replica_granules_str << "]"
                   << " is_replica_worker " << is_replica_worker << " replica_cluster_worker_id"
                   << replica_cluster_worker_id;
-        batch_per_worker = std::max(this->context.batch_size / this->context.worker_num, (std::size_t)1);
+        batch_per_worker =
+            std::max(this->context.batch_size / this->context.worker_num, (std::size_t)1);
         this->context.hstore_active_active = batch_per_worker == 1;
         if (this->context.hstore_active_active) {
             LOG(INFO) << "HStore active active mode";
@@ -590,28 +622,31 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
     ~HStoreExecutor() = default;
 
-    void search(std::size_t table_id, std::size_t partition_id, const void *key, void *value) const {
+    void
+    search(std::size_t table_id, std::size_t partition_id, const void* key, void* value) const {
         //    DCHECK((int)partition_owner_cluster_worker(partition_id) ==
         //    this_cluster_worker_id);
-        ITable *table = this->db.find_table(table_id, partition_id);
+        ITable* table = this->db.find_table(table_id, partition_id);
         auto value_bytes = table->value_size();
         auto row = table->search(key);
         HStoreHelper::read(row, value, value_bytes);
     }
 
-    uint64_t generate_tid(TransactionType &txn) {
+    uint64_t generate_tid(TransactionType& txn) {
         static std::atomic<uint64_t> tid_counter{1};
         return tid_counter.fetch_add(1);
     }
 
-    void abort(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages, bool write_cmd_buffer = false) {
+    void abort(TransactionType& txn,
+               std::vector<std::unique_ptr<Message>>& messages,
+               bool write_cmd_buffer = false) {
         DCHECK(is_replica_worker == false);
         // assume all writes are updates
         if (!txn.is_single_partition()) {
             TxnCommand txn_cmd;
 
             for (auto i = 0u; i < txn.lock_status.num_locks(); ++i) {
-                auto &lock = txn.lock_status.get_lock(i);
+                auto& lock = txn.lock_status.get_lock(i);
                 if (lock.get_success() != TransactionType::LockStatus::SuccessState::SUCCEED)
                     continue;
                 if (lock.get_released())
@@ -619,10 +654,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 auto lock_id = lock.get_lock_id();
                 auto partition_id = lock_id_to_partition(lock_id);
                 auto granule_id = lock_id_to_granule(lock_id);
-                auto owner_cluster_worker = partition_owner_cluster_worker(partition_id, txn.ith_replica);
+                auto owner_cluster_worker =
+                    partition_owner_cluster_worker(partition_id, txn.ith_replica);
 
                 if (owner_cluster_worker == this_cluster_worker_id) {
-                    auto &lock_bucket = get_lock_bucket(lock_id);
+                    auto& lock_bucket = get_lock_bucket(lock_id);
                     if (lock.get_mode() == TransactionType::LockStatus::LockMode::READ) {
                         if (is_replica_worker == false) {
                             DCHECK(lock_bucket.reader_cnt() >= 1);
@@ -632,8 +668,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         DCHECK(lock_bucket.write_locked());
                         DCHECK(lock_bucket.get_last_writer() == txn.transaction_id);
                         DCHECK(txn.transaction_id != lock.get_last_writer());
-                        lock_bucket.set_last_writer(lock.get_last_writer()); // Restore the last writer
-                                                                             // stored in lock
+                        lock_bucket.set_last_writer(
+                            lock.get_last_writer()); // Restore the last writer
+                                                     // stored in lock
                         lock_bucket.clear_write_lock();
                     }
                 } else {
@@ -650,17 +687,27 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     txn_cmd.command_data = "";
                     txn_cmd.tid = txn.transaction_id;
                     txn_cmd.is_mp = true;
-                    bool write_lock = lock.get_mode() == TransactionType::LockStatus::LockMode::WRITE;
+                    bool write_lock =
+                        lock.get_mode() == TransactionType::LockStatus::LockMode::WRITE;
                     DCHECK(0 <= owner_cluster_worker && owner_cluster_worker < cluster_worker_num);
-                    uint64_t requested_last_writer = lock.get_last_writer(); // Restore the last writer with
-                                                                             // last txn that sucessfully
-                                                                             // committed while write-locked
-                                                                             // the granule
+                    uint64_t requested_last_writer =
+                        lock.get_last_writer(); // Restore the last writer with
+                                                // last txn that sucessfully
+                                                // committed while write-locked
+                                                // the granule
                     DCHECK(txn.transaction_id != requested_last_writer);
                     DCHECK(write_cmd_buffer == false);
                     txn.network_size += MessageFactoryType::new_release_lock_message(
-                        *messages[owner_cluster_worker], *table, this_cluster_worker_id, granule_id,
-                        requested_last_writer, write_lock, false, txn.ith_replica, write_cmd_buffer, txn_cmd);
+                        *messages[owner_cluster_worker],
+                        *table,
+                        this_cluster_worker_id,
+                        granule_id,
+                        requested_last_writer,
+                        write_lock,
+                        false,
+                        txn.ith_replica,
+                        write_cmd_buffer,
+                        txn_cmd);
                     // LOG(INFO) << "Abort release lock MP partition " <<
                     // partition_id << " by cluster worker" <<
                     // this_cluster_worker_id << " " <<
@@ -674,13 +721,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             DCHECK(txn.pendingResponses == 0);
             DCHECK(txn.get_partition_count() == 1);
             for (auto i = 0u; i < txn.lock_status.num_locks(); ++i) {
-                auto &lock = txn.lock_status.get_lock(i);
+                auto& lock = txn.lock_status.get_lock(i);
                 if (lock.get_success() != TransactionType::LockStatus::SuccessState::SUCCEED)
                     continue;
                 if (lock.get_released())
                     continue;
                 auto lock_id = lock.get_lock_id();
-                auto &lock_bucket = get_lock_bucket(lock_id);
+                auto& lock_bucket = get_lock_bucket(lock_id);
                 if (lock.get_mode() == TransactionType::LockStatus::LockMode::READ) {
                     if (is_replica_worker == false) {
                         DCHECK(lock_bucket.reader_cnt() >= 1);
@@ -690,10 +737,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     DCHECK(lock_bucket.write_locked());
                     DCHECK(lock_bucket.get_last_writer() == txn.transaction_id);
                     DCHECK(txn.transaction_id != lock.get_last_writer());
-                    lock_bucket.set_last_writer(lock.get_last_writer()); // Restore the last writer with
-                                                                         // last txn that sucessfully
-                                                                         // committed while write-locked
-                                                                         // the granule
+                    lock_bucket.set_last_writer(
+                        lock.get_last_writer()); // Restore the last writer with
+                                                 // last txn that sucessfully
+                                                 // committed while write-locked
+                                                 // the granule
                     lock_bucket.clear_write_lock();
                 }
                 lock.set_released();
@@ -702,7 +750,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         // txn.abort_lock_lock_released = true;
     }
 
-    void write_command_for_sp_group(const std::vector<TransactionType *> &sp_txns) {
+    void write_command_for_sp_group(const std::vector<TransactionType*>& sp_txns) {
         ScopedTimer t0([&, this](uint64_t us) { serialize_cmd_time.add(us); });
 
         int64_t tid = -1;
@@ -743,7 +791,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         send_commands_to_replica(true);
     }
 
-    void write_command(TransactionType &txn) {
+    void write_command(TransactionType& txn) {
         if (is_replica_worker == false && txn.command_written == false) {
             auto txn_command_data = txn.serialize(1);
             int64_t tid = txn.transaction_id;
@@ -776,7 +824,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
             if (this->replica_num > 1) {
                 command_buffer_outgoing_data.insert(command_buffer_outgoing_data.end(),
-                                                    command_buffer_data.begin() + command_buffer_data_size,
+                                                    command_buffer_data.begin()
+                                                        + command_buffer_data_size,
                                                     command_buffer_data.end());
             }
 
@@ -786,7 +835,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    bool commit_transaction(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    bool commit_transaction(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         // if (is_replica_worker) { // Should always succeed for replica
         //   CHECK(txn.abort_lock == false);
         // }
@@ -815,7 +864,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             if (this->context.hstore_active_active && is_replica_worker == false) {
                 send_participant_command(txn, messages);
             }
-            if (is_replica_worker || (this->context.hstore_active_active == false && txn.is_single_partition())) {
+            if (is_replica_worker
+                || (this->context.hstore_active_active == false && txn.is_single_partition())) {
                 release_locks_async(txn, messages, true);
             } else {
                 txn.message_flusher();
@@ -825,7 +875,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return true;
     }
 
-    void send_participant_command(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    void send_participant_command(TransactionType& txn,
+                                  std::vector<std::unique_ptr<Message>>& messages) {
         DCHECK(is_replica_worker == false);
         if (txn.is_single_partition())
             return;
@@ -833,14 +884,15 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         TxnCommand txn_cmd;
 
         for (auto i = 0u; i < txn.lock_status.num_locks(); ++i) {
-            auto &lock = txn.lock_status.get_lock(i);
+            auto& lock = txn.lock_status.get_lock(i);
             if (lock.get_success() != TransactionType::LockStatus::SuccessState::SUCCEED)
                 continue;
             DCHECK(lock.get_released() == false);
             auto lock_id = lock.get_lock_id();
             auto partition_id = lock_id_to_partition(lock_id);
             auto granule_id = lock_id_to_granule(lock_id);
-            auto owner_cluster_worker = partition_owner_cluster_worker(partition_id, txn.ith_replica);
+            auto owner_cluster_worker =
+                partition_owner_cluster_worker(partition_id, txn.ith_replica);
 
             if (owner_cluster_worker != this_cluster_worker_id) {
                 auto tableId = 0;
@@ -862,8 +914,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     requested_last_writer = lock.get_last_writer();
                 }
                 txn.network_size += MessageFactoryType::new_write_participant_command_message(
-                    *messages[owner_cluster_worker], *table, this_cluster_worker_id, granule_id, requested_last_writer,
-                    write_lock, txn.ith_replica, txn_cmd);
+                    *messages[owner_cluster_worker],
+                    *table,
+                    this_cluster_worker_id,
+                    granule_id,
+                    requested_last_writer,
+                    write_lock,
+                    txn.ith_replica,
+                    txn_cmd);
                 add_outgoing_message(owner_cluster_worker);
             }
         }
@@ -871,8 +929,10 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         txn.message_flusher();
     }
 
-    void release_locks_async(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages,
-                             bool write_cmd_buffer, bool flush_message = true) {
+    void release_locks_async(TransactionType& txn,
+                             std::vector<std::unique_ptr<Message>>& messages,
+                             bool write_cmd_buffer,
+                             bool flush_message = true) {
         if (is_replica_worker) {
             DCHECK(txn.ith_replica != 0);
             DCHECK(write_cmd_buffer == false);
@@ -882,7 +942,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             TxnCommand txn_cmd;
 
             for (auto i = 0u; i < txn.lock_status.num_locks(); ++i) {
-                auto &lock = txn.lock_status.get_lock(i);
+                auto& lock = txn.lock_status.get_lock(i);
                 if (lock.get_success() != TransactionType::LockStatus::SuccessState::SUCCEED)
                     continue;
                 if (lock.get_released())
@@ -890,10 +950,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 auto lock_id = lock.get_lock_id();
                 auto partition_id = lock_id_to_partition(lock_id);
                 auto granule_id = lock_id_to_granule(lock_id);
-                auto owner_cluster_worker = partition_owner_cluster_worker(partition_id, txn.ith_replica);
+                auto owner_cluster_worker =
+                    partition_owner_cluster_worker(partition_id, txn.ith_replica);
 
                 if (owner_cluster_worker == this_cluster_worker_id) {
-                    auto &lock_bucket = get_lock_bucket(lock_id);
+                    auto& lock_bucket = get_lock_bucket(lock_id);
                     if (lock.get_mode() == TransactionType::LockStatus::LockMode::READ) {
                         if (is_replica_worker == false) {
                             DCHECK(lock_bucket.reader_cnt() >= 1);
@@ -907,12 +968,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         lock_bucket.clear_write_lock();
                     }
                     if (is_replica_worker) {
-                        auto &q = get_granule_lock_cmd_queue(lock_id);
+                        auto& q = get_granule_lock_cmd_queue(lock_id);
                         if (q.empty() == false) {
-                            DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]] == false);
+                            DCHECK(granule_command_queue_processing
+                                       [granule_to_cmd_queue_index[lock_id]]
+                                   == false);
                             replay_commands_in_granule(lock_id);
                         }
-                        auto &q2 = get_granule_lock_request_queue(lock_id);
+                        auto& q2 = get_granule_lock_request_queue(lock_id);
                         if (q2.empty() == false) {
                             granule_lock_reqeust_candidates.push_back(lock_id);
                         }
@@ -925,7 +988,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     txn_cmd.command_data = "";
                     txn_cmd.tid = txn.transaction_id;
                     txn_cmd.is_mp = true;
-                    bool write_lock = lock.get_mode() == TransactionType::LockStatus::LockMode::WRITE;
+                    bool write_lock =
+                        lock.get_mode() == TransactionType::LockStatus::LockMode::WRITE;
                     // send messages to unlock partitions;
                     messages[owner_cluster_worker]->set_transaction_id(txn.transaction_id);
                     DCHECK(0 <= owner_cluster_worker && owner_cluster_worker < cluster_worker_num);
@@ -937,8 +1001,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         requested_last_writer = lock.get_last_writer();
                     }
                     txn.network_size += MessageFactoryType::new_release_lock_message(
-                        *messages[owner_cluster_worker], *table, this_cluster_worker_id, granule_id,
-                        requested_last_writer, write_lock, false, txn.ith_replica, write_cmd_buffer, txn_cmd);
+                        *messages[owner_cluster_worker],
+                        *table,
+                        this_cluster_worker_id,
+                        granule_id,
+                        requested_last_writer,
+                        write_lock,
+                        false,
+                        txn.ith_replica,
+                        write_cmd_buffer,
+                        txn_cmd);
                     add_outgoing_message(owner_cluster_worker);
                 }
                 lock.set_released();
@@ -951,14 +1023,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             DCHECK(txn.get_partition_count() == 1);
 
             for (auto i = 0u; i < txn.lock_status.num_locks(); ++i) {
-                auto &lock = txn.lock_status.get_lock(i);
+                auto& lock = txn.lock_status.get_lock(i);
                 if (lock.get_success() != TransactionType::LockStatus::SuccessState::SUCCEED)
                     continue;
                 if (lock.get_released())
                     continue;
                 auto lock_id = lock.get_lock_id();
 
-                auto &lock_bucket = get_lock_bucket(lock_id);
+                auto& lock_bucket = get_lock_bucket(lock_id);
                 if (lock.get_mode() == TransactionType::LockStatus::LockMode::READ) {
                     if (is_replica_worker == false) {
                         DCHECK(lock_bucket.reader_cnt() >= 1);
@@ -974,12 +1046,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 lock.set_released();
 
                 if (is_replica_worker) {
-                    auto &q = get_granule_lock_cmd_queue(lock_id);
+                    auto& q = get_granule_lock_cmd_queue(lock_id);
                     if (q.empty() == false) {
-                        DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]] == false);
+                        DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]]
+                               == false);
                         replay_commands_in_granule(lock_id);
                     }
-                    auto &q2 = get_granule_lock_request_queue(lock_id);
+                    auto& q2 = get_granule_lock_request_queue(lock_id);
                     if (q2.empty() == false) {
                         granule_lock_reqeust_candidates.push_back(lock_id);
                     }
@@ -989,15 +1062,17 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     }
 
     std::vector<char> undo_buffer;
-    void write_back_command_logging(TransactionType &txn, uint64_t commit_tid,
-                                    std::vector<std::unique_ptr<Message>> &messages) {
+    void write_back_command_logging(TransactionType& txn,
+                                    uint64_t commit_tid,
+                                    std::vector<std::unique_ptr<Message>>& messages) {
         // auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+        auto& writeSet = txn.writeSet;
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
-            auto owner_cluster_worker = partition_owner_cluster_worker(partitionId, txn.ith_replica);
+            auto owner_cluster_worker =
+                partition_owner_cluster_worker(partitionId, txn.ith_replica);
             auto table = this->db.find_table(tableId, partitionId);
 
             // write
@@ -1010,7 +1085,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     auto key_size = table->key_size();
                     auto value_size = table->value_size();
                     // table->update(key, value);
-                    table->update(key, value, [&, this](const void *key, const void *value) {
+                    table->update(key, value, [&, this](const void* key, const void* value) {
                         auto old_size = this->undo_buffer.size();
                         this->undo_buffer.resize(old_size + key_size);
                         memcpy(this->undo_buffer.data() + old_size, key, key_size);
@@ -1023,9 +1098,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 // txn.pendingResponses++;
                 DCHECK(0 <= owner_cluster_worker && owner_cluster_worker < cluster_worker_num);
                 messages[owner_cluster_worker]->set_transaction_id(txn.transaction_id);
-                txn.network_size += MessageFactoryType::new_write_back_message(
-                    *messages[owner_cluster_worker], *table, writeKey.get_key(), writeKey.get_value(),
-                    this_cluster_worker_id, writeKey.get_granule_id(), commit_tid, txn.ith_replica, false);
+                txn.network_size +=
+                    MessageFactoryType::new_write_back_message(*messages[owner_cluster_worker],
+                                                               *table,
+                                                               writeKey.get_key(),
+                                                               writeKey.get_value(),
+                                                               this_cluster_worker_id,
+                                                               writeKey.get_granule_id(),
+                                                               commit_tid,
+                                                               txn.ith_replica,
+                                                               false);
                 // LOG(INFO) << "Partition worker " << this_cluster_worker_id <<
                 // " issueed write request on partition " << partitionId;
                 add_outgoing_message(owner_cluster_worker);
@@ -1036,7 +1118,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         // }
     }
 
-    void release_lock(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
+    void release_lock(TransactionType& txn,
+                      uint64_t commit_tid,
+                      std::vector<std::unique_ptr<Message>>& messages) {
         if (txn.is_single_partition()) {
             // For single-partition transactions, do nothing.
             // release single partition lock
@@ -1046,7 +1130,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    void sync_messages(TransactionType &txn, bool wait_response = true) {
+    void sync_messages(TransactionType& txn, bool wait_response = true) {
         txn.message_flusher();
         if (wait_response) {
             // LOG(INFO) << "Waiting for " << txn.pendingResponses << "
@@ -1057,20 +1141,28 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    void setupHandlers(TransactionType &txn) override {
-        txn.lock_request_handler = [this, &txn](std::size_t table_id, std::size_t partition_id, std::size_t granule_id,
-                                                uint32_t key_offset, const void *key, void *value,
-                                                bool local_index_read, bool write_lock, bool &success, bool &remote) {
+    void setupHandlers(TransactionType& txn) override {
+        txn.lock_request_handler = [this, &txn](std::size_t table_id,
+                                                std::size_t partition_id,
+                                                std::size_t granule_id,
+                                                uint32_t key_offset,
+                                                const void* key,
+                                                void* value,
+                                                bool local_index_read,
+                                                bool write_lock,
+                                                bool& success,
+                                                bool& remote) {
             auto transaction_id = txn.transaction_id;
-            if (is_replica_worker == true && sp_parallel_exec_commit && txn.is_single_partition() &&
-                txn.replay_bm_for_sp->get_bit(to_lock_id(partition_id, granule_id))) {
+            if (is_replica_worker == true && sp_parallel_exec_commit && txn.is_single_partition()
+                && txn.replay_bm_for_sp->get_bit(to_lock_id(partition_id, granule_id))) {
                 success = false;
                 remote = false;
                 txn.abort_lock_bm = true;
                 txn.finished_commit_phase = true;
                 return;
             }
-            int owner_cluster_worker = partition_owner_cluster_worker(partition_id, txn.ith_replica);
+            int owner_cluster_worker =
+                partition_owner_cluster_worker(partition_id, txn.ith_replica);
             if (local_index_read) {
                 remote = false;
                 success = true;
@@ -1085,7 +1177,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             if ((int)owner_cluster_worker == this_cluster_worker_id) {
                 remote = false;
                 auto lock_id = to_lock_id(partition_id, granule_id);
-                auto &lock_bucket = get_lock_bucket(lock_id);
+                auto& lock_bucket = get_lock_bucket(lock_id);
                 // TODO: replay lock_buckets
                 // if (is_replica_worker && lock_bucket != txn.transaction_id) {
                 //   success = false;
@@ -1101,15 +1193,17 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         DCHECK(lock_bucket.get_last_writer() == txn.transaction_id);
                         DCHECK(lock_bucket.write_locked());
                     } else {
-                        DCHECK(lock_bucket.get_last_writer() == txn.lock_status.get_lock(lock_index).get_last_writer());
+                        DCHECK(lock_bucket.get_last_writer()
+                               == txn.lock_status.get_lock(lock_index).get_last_writer());
                         if (is_replica_worker == false) {
                             DCHECK(lock_bucket.reader_cnt() > 0);
                         }
                     }
                 } else {
-                    if (success_state == TransactionType::LockStatus::SuccessState::INIT) { // fisrt lock attempt of
-                                                                                            // this transaction on
-                                                                                            // this granule
+                    if (success_state
+                        == TransactionType::LockStatus::SuccessState::INIT) { // fisrt lock attempt
+                                                                              // of this transaction
+                                                                              // on this granule
                         auto lock_bucket_last_writer = lock_bucket.get_last_writer();
                         if (write_lock) {
                             DCHECK(lock_bucket.reader_cnt() >= 0);
@@ -1118,11 +1212,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                                 return;
                             } else if (lock_bucket.write_locked() == false) { // No reader and not
                                                                               // write locked
-                                txn.lock_status.get_lock(lock_index).set_last_writer(lock_bucket_last_writer);
+                                txn.lock_status.get_lock(lock_index)
+                                    .set_last_writer(lock_bucket_last_writer);
                                 lock_bucket.set_last_writer(txn.transaction_id);
                                 lock_bucket.set_write_lock();
-                            } else if (lock_bucket.get_last_writer() != txn.transaction_id) { // Write locked by
-                                                                                              // others
+                            } else if (lock_bucket.get_last_writer()
+                                       != txn.transaction_id) { // Write locked by
+                                                                // others
                                 success = false;
                                 return;
                             } else {
@@ -1135,7 +1231,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                                 return;
                             } else {
                                 lock_bucket.inc_reader_cnt();
-                                txn.lock_status.get_lock(lock_index).set_last_writer(lock_bucket_last_writer);
+                                txn.lock_status.get_lock(lock_index)
+                                    .set_last_writer(lock_bucket_last_writer);
                             }
                         }
                     } else if (success_state == TransactionType::LockStatus::SuccessState::FAILED) {
@@ -1169,7 +1266,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 //   }
                 // }
                 // DCHECK(in_parts);
-                ITable *table = this->db.find_table(table_id, partition_id);
+                ITable* table = this->db.find_table(table_id, partition_id);
 
                 remote = true;
 
@@ -1177,11 +1274,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 // << " by cluster worker" << this_cluster_worker_id << " on
                 // owner_cluster_worker " << owner_cluster_worker;
                 DCHECK(0 <= owner_cluster_worker && owner_cluster_worker < cluster_worker_num);
-                cluster_worker_messages[owner_cluster_worker]->set_transaction_id(txn.transaction_id);
+                cluster_worker_messages[owner_cluster_worker]->set_transaction_id(
+                    txn.transaction_id);
                 DCHECK(success_state != TransactionType::LockStatus::SuccessState::FAILED);
                 DCHECK(success_state != TransactionType::LockStatus::SuccessState::SUCCEED);
-                bool request_lock = success_state == TransactionType::LockStatus::SuccessState::INIT;
-                uint64_t granule_last_writer = txn.lock_status.get_lock(lock_index).get_last_writer();
+                bool request_lock =
+                    success_state == TransactionType::LockStatus::SuccessState::INIT;
+                uint64_t granule_last_writer =
+                    txn.lock_status.get_lock(lock_index).get_last_writer();
                 if (is_replica_worker && write_lock) {
                     DCHECK(granule_last_writer != std::numeric_limits<uint64_t>::max());
                     granule_last_writer = txn.transaction_id; // for write lock request, the last
@@ -1189,8 +1289,17 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                                                               // transaction itself.
                 }
                 txn.network_size += MessageFactoryType::new_acquire_lock_and_read_message(
-                    *(cluster_worker_messages[owner_cluster_worker]), *table, key, key_offset, this_cluster_worker_id,
-                    granule_id, granule_last_writer, write_lock, request_lock, txn.ith_replica, 0);
+                    *(cluster_worker_messages[owner_cluster_worker]),
+                    *table,
+                    key,
+                    key_offset,
+                    this_cluster_worker_id,
+                    granule_id,
+                    granule_last_writer,
+                    write_lock,
+                    request_lock,
+                    txn.ith_replica,
+                    0);
                 add_outgoing_message(owner_cluster_worker);
                 txn.distributed_transaction = true;
                 txn.pendingResponses++;
@@ -1208,10 +1317,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     using Transaction = TransactionType;
 
     int cnt = 0;
-    bool acquire_lock_and_read_request_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                               Message &responseMessage, ITable &table, Transaction *txn) {
+    bool acquire_lock_and_read_request_handler(const Message& inputMessage,
+                                               MessagePiece inputPiece,
+                                               Message& responseMessage,
+                                               ITable& table,
+                                               Transaction* txn) {
         ++cnt;
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::ACQUIRE_LOCK_AND_READ_REQUEST));
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::ACQUIRE_LOCK_AND_READ_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -1234,12 +1347,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         bool request_lock = false;
         std::size_t ith_replica;
 
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset) +
-                                                      sizeof(requested_last_writer) + sizeof(write_lock) +
-                                                      sizeof(request_lock) + sizeof(uint32_t) + sizeof(uint32_t) +
-                                                      sizeof(std::size_t) + sizeof(uint64_t));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(key_offset)
+                      + sizeof(requested_last_writer) + sizeof(write_lock) + sizeof(request_lock)
+                      + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(std::size_t)
+                      + sizeof(uint64_t));
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         // uint64_t ts3 =
         // std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()).time_since_epoch().count();
         uint64_t ts3 = 0;
@@ -1247,26 +1361,28 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         uint64_t lock_bucket_last_writer = 0;
         stringPiece.remove_prefix(key_size);
         star::Decoder dec(stringPiece);
-        dec >> key_offset >> request_remote_worker_id >> granule_id >> requested_last_writer >> write_lock >>
-            request_lock >> ith_replica >> ts1;
+        dec >> key_offset >> request_remote_worker_id >> granule_id >> requested_last_writer
+            >> write_lock >> request_lock >> ith_replica >> ts1;
 
         DCHECK(granule_id == inputPiece.get_granule_id());
         if (ith_replica > 0)
             DCHECK(is_replica_worker);
 
-        DCHECK((int)partition_owner_cluster_worker(partition_id, ith_replica) == this_cluster_worker_id);
+        DCHECK((int)partition_owner_cluster_worker(partition_id, ith_replica)
+               == this_cluster_worker_id);
 
         DCHECK(dec.size() == 0);
         char success = 0;
         auto lock_id = to_lock_id(partition_id, granule_id);
-        auto &lock_bucket = get_lock_bucket(lock_id);
+        auto& lock_bucket = get_lock_bucket(lock_id);
         lock_bucket_last_writer = lock_bucket.get_last_writer();
         if (is_replica_worker) {
             success = 1;
             // TODO: replay lock_buckets
             replay_commands_in_granule(lock_id);
             if (write_lock) {
-                if (lock_bucket.write_locked() == false || lock_bucket.get_last_writer() != requested_last_writer) {
+                if (lock_bucket.write_locked() == false
+                    || lock_bucket.get_last_writer() != requested_last_writer) {
                     success = 0;
                 }
             } else {
@@ -1277,7 +1393,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 }
             }
             if (success != 1) {
-                auto &q = get_granule_lock_cmd_queue(lock_id);
+                auto& q = get_granule_lock_cmd_queue(lock_id);
                 int distance = 0;
                 for (std::size_t i = 0; i < q.size(); ++i) {
                     if (q[i].tid == tid) {
@@ -1323,7 +1439,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     DCHECK(lock_bucket.reader_cnt() >= 0);
                     if (lock_bucket.reader_cnt() > 0) {
                         success = 0;
-                    } else if (lock_bucket.write_locked() == false) { // No reader and not write locked
+                    } else if (lock_bucket.write_locked()
+                               == false) { // No reader and not write locked
                         lock_bucket.set_last_writer(tid);
                         lock_bucket.set_write_lock();
                         success = 1;
@@ -1344,9 +1461,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             }
         }
         // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset) +
-                            sizeof(lock_bucket_last_writer) + sizeof(write_lock) + sizeof(request_lock) +
-                            sizeof(uint64_t) * 3;
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset)
+                            + sizeof(lock_bucket_last_writer) + sizeof(write_lock)
+                            + sizeof(request_lock) + sizeof(uint64_t) * 3;
 
         if (success == 1) {
             // window_lock_req_latency.add(std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()).time_since_epoch().count()
@@ -1362,12 +1479,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
 
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(HStoreMessage::ACQUIRE_LOCK_AND_READ_RESPONSE), message_size, table_id, partition_id,
+            static_cast<uint32_t>(HStoreMessage::ACQUIRE_LOCK_AND_READ_RESPONSE),
+            message_size,
+            table_id,
+            partition_id,
             granule_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
-        encoder << success << key_offset << lock_bucket_last_writer << write_lock << request_lock << ts1 << ts3;
+        encoder << success << key_offset << lock_bucket_last_writer << write_lock << request_lock
+                << ts1 << ts3;
 
         if (success == 1) {
             auto row = table.search(key);
@@ -1377,7 +1498,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             encoder << ts2;
             // reserve size for read
             responseMessage.data.append(value_size, 0);
-            void *dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
+            void* dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
             // read to message buffer
             HStoreHelper::read(row, dest, value_size);
         } else {
@@ -1394,13 +1515,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     std::deque<std::pair<int64_t, int>> replay_points;
     struct ReplayBuffer {
         std::string data;
-        Decoder *dec = nullptr;
-        ReplayBuffer(const std::string &buf) : data(buf), dec(new Decoder(data)) {}
-        ReplayBuffer(const std::string &&buf) : data(std::move(buf)), dec(new Decoder(data)) {}
+        Decoder* dec = nullptr;
+        ReplayBuffer(const std::string& buf) : data(buf), dec(new Decoder(data)) {}
+        ReplayBuffer(const std::string&& buf) : data(std::move(buf)), dec(new Decoder(data)) {}
         ~ReplayBuffer() { delete dec; }
     };
 
-    std::deque<ReplayBuffer *> replay_buffers;
+    std::deque<ReplayBuffer*> replay_buffers;
 
     // TODO: replay lock_buckets
     int checkpoint_step = 0;
@@ -1408,7 +1529,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     void decode_replay_buffer() {
         if (replay_buffers.empty())
             return;
-        auto enqueue_mp_transaction = [this](TxnCommandBase &cmd, TransactionType *mp_txn) {
+        auto enqueue_mp_transaction = [this](TxnCommandBase& cmd, TransactionType* mp_txn) {
             mp_txn->position_in_log = cmd.position_in_log;
             auto partition_count = mp_txn->get_partition_count();
             cmd.txn = mp_txn;
@@ -1433,10 +1554,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 if (partition_responsible_worker == this_cluster_worker_id) {
                     for (int k = 0; k < partition_granule_count; ++k) {
                         auto granule_id = mp_txn->get_granule(j, k);
-                        DCHECK(granule_id >= 0 && granule_id < (int)this->context.granules_per_partition);
+                        DCHECK(granule_id >= 0
+                               && granule_id < (int)this->context.granules_per_partition);
                         auto lock_id = to_lock_id(partition_id, granule_id);
                         first_lock_id_by_this_worker = lock_id;
-                        auto &q = get_granule_lock_cmd_queue(lock_id);
+                        auto& q = get_granule_lock_cmd_queue(lock_id);
                         TxnCommandBase cmd_mp;
                         cmd_mp.tid = cmd.tid;
                         cmd_mp.is_coordinator = false;
@@ -1444,42 +1566,50 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         cmd_mp.granule_id = granule_id;
                         cmd_mp.position_in_log = cmd.position_in_log;
                         cmd_mp.is_mp = true;
-                        cmd_mp.txn = (void *)mp_txn;
+                        cmd_mp.txn = (void*)mp_txn;
                         cmd_mp.is_cow_begin = false;
                         cmd_mp.is_cow_end = false;
                         DCHECK(mp_txn->lock_status.num_locks() > 0);
                         auto lock_index = mp_txn->lock_status.get_lock_index_no_write(lock_id);
                         DCHECK(lock_index != -1);
-                        cmd_mp.last_writer = mp_txn->lock_status.get_lock(lock_index).get_last_writer();
+                        cmd_mp.last_writer =
+                            mp_txn->lock_status.get_lock(lock_index).get_last_writer();
                         DCHECK(cmd_mp.last_writer != std::numeric_limits<uint64_t>::max());
-                        cmd_mp.write_lock = mp_txn->lock_status.get_lock(lock_index).get_mode() ==
-                                            TransactionType::LockStatus::LockMode::WRITE;
+                        cmd_mp.write_lock = mp_txn->lock_status.get_lock(lock_index).get_mode()
+                                            == TransactionType::LockStatus::LockMode::WRITE;
 
-                        auto &lock_bucket = get_lock_bucket(lock_id);
+                        auto& lock_bucket = get_lock_bucket(lock_id);
 
                         if (cmd_mp.write_lock) {
                             if (lock_bucket.free()) { // only acquire the lock when
                                                       // there is no readers and writer
                                 lock_bucket.set_last_writer(cmd_mp.tid);
                                 lock_bucket.set_write_lock();
-                                if (cmd_mp.txn != nullptr &&
-                                    --((TransactionType *)cmd_mp.txn)->granules_left_to_lock == 0) {
-                                    txns_candidate_for_reexecution.push_back((TransactionType *)cmd_mp.txn);
+                                if (cmd_mp.txn != nullptr
+                                    && --((TransactionType*)cmd_mp.txn)->granules_left_to_lock
+                                           == 0) {
+                                    txns_candidate_for_reexecution.push_back(
+                                        (TransactionType*)cmd_mp.txn);
                                 }
-                                DCHECK(get_partition_last_replayed_position_in_log(lock_id) <= cmd_mp.position_in_log);
-                                get_partition_last_replayed_position_in_log(lock_id) = cmd_mp.position_in_log;
+                                DCHECK(get_partition_last_replayed_position_in_log(lock_id)
+                                       <= cmd_mp.position_in_log);
+                                get_partition_last_replayed_position_in_log(lock_id) =
+                                    cmd_mp.position_in_log;
                             } else {
                                 q.emplace_back(std::move(cmd_mp));
                             }
                         } else {
-                            if (lock_bucket.write_locked() || lock_bucket.get_last_writer() != cmd_mp.last_writer) {
+                            if (lock_bucket.write_locked()
+                                || lock_bucket.get_last_writer() != cmd_mp.last_writer) {
                                 q.emplace_back(std::move(cmd_mp));
                             } else {
                                 DCHECK(lock_bucket.get_last_writer() == cmd_mp.last_writer);
                                 lock_bucket.inc_reader_cnt();
-                                if (cmd_mp.txn != nullptr &&
-                                    --((TransactionType *)cmd_mp.txn)->granules_left_to_lock == 0) {
-                                    txns_candidate_for_reexecution.push_back((TransactionType *)cmd_mp.txn);
+                                if (cmd_mp.txn != nullptr
+                                    && --((TransactionType*)cmd_mp.txn)->granules_left_to_lock
+                                           == 0) {
+                                    txns_candidate_for_reexecution.push_back(
+                                        (TransactionType*)cmd_mp.txn);
                                 }
                                 // LOG(INFO) << "This cluster worker " <<
                                 // this_cluster_worker_id
@@ -1487,12 +1617,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                                 // txn " << cmd.tid << " on lock_id " << lock_id
                                 // << " with last writer "
                                 // << cmd.last_writer;
-                                DCHECK(get_partition_last_replayed_position_in_log(lock_id) <= cmd_mp.position_in_log);
-                                get_partition_last_replayed_position_in_log(lock_id) = cmd_mp.position_in_log;
+                                DCHECK(get_partition_last_replayed_position_in_log(lock_id)
+                                       <= cmd_mp.position_in_log);
+                                get_partition_last_replayed_position_in_log(lock_id) =
+                                    cmd_mp.position_in_log;
                             }
                         }
 
-                        auto &q2 = get_granule_lock_request_queue(lock_id);
+                        auto& q2 = get_granule_lock_request_queue(lock_id);
                         if (q2.empty() == false) {
                             granule_lock_reqeust_candidates.push_back(lock_id);
                         }
@@ -1510,7 +1642,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         if (replay_buffers.empty())
             return;
         int cnt = 10; // decode at most 10 entries at a time
-        auto &dec = *(replay_buffers.front()->dec);
+        auto& dec = *(replay_buffers.front()->dec);
         int64_t max_posisiton_in_log_this_batch = 0;
         int mp_count_this_batch = 0;
         while (cnt-- && dec.size() > 0) {
@@ -1525,7 +1657,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             dec >> cmd.write_lock;
             dec >> cmd.is_cow_begin;
             dec >> cmd.is_cow_end;
-            max_posisiton_in_log_this_batch = std::max(max_posisiton_in_log_this_batch, cmd.position_in_log);
+            max_posisiton_in_log_this_batch =
+                std::max(max_posisiton_in_log_this_batch, cmd.position_in_log);
             std::size_t command_data_size;
             dec >> command_data_size;
             std::string command_data = std::string(dec.get_raw_ptr(), command_data_size);
@@ -1533,25 +1666,27 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             if (cmd.is_cow_begin || cmd.is_cow_end) {
                 std::string tag = cmd.is_cow_begin ? "COW_BEGIN" : "COW_END";
 
-                ReplicaCheckpointMeta *ckpt_meta = new ReplicaCheckpointMeta{cmd.is_cow_begin, cmd.is_cow_end, 0};
+                ReplicaCheckpointMeta* ckpt_meta =
+                    new ReplicaCheckpointMeta{cmd.is_cow_begin, cmd.is_cow_end, 0};
                 ckpt_meta->checkpoint_step = ++checkpoint_step;
-                LOG(INFO) << "Replica worker " << this_cluster_worker_id << " found a " << tag << " at step "
-                          << ckpt_meta->checkpoint_step;
+                LOG(INFO) << "Replica worker " << this_cluster_worker_id << " found a " << tag
+                          << " at step " << ckpt_meta->checkpoint_step;
                 for (auto lock_id : lock_ids_by_this_replica_executor) {
                     auto lock_index = granule_to_cmd_queue_index[lock_id];
-                    auto &q = granule_command_queues[lock_index];
+                    auto& q = granule_command_queues[lock_index];
                     auto cmd_copy = cmd;
                     cmd.partition_id = lock_id_to_partition(lock_id);
                     cmd.granule_id = lock_id_to_granule(lock_id);
-                    cmd_copy.txn = (void *)ckpt_meta;
+                    cmd_copy.txn = (void*)ckpt_meta;
                     ckpt_meta->ref_cnt++;
                     q.push_back(cmd_copy);
                 }
 
                 for (auto lock_id : lock_ids_by_this_replica_executor) {
-                    DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]] == false);
+                    DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]]
+                           == false);
                     replay_commands_in_granule(lock_id);
-                    auto &q2 = get_granule_lock_request_queue(lock_id);
+                    auto& q2 = get_granule_lock_request_queue(lock_id);
                     if (q2.empty() == false) {
                         granule_lock_reqeust_candidates.push_back(lock_id);
                     }
@@ -1564,23 +1699,25 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 auto lock_id = to_lock_id(partition, granule_id);
                 DCHECK(partition != -1);
                 auto lock_index = granule_to_cmd_queue_index[lock_id];
-                auto &q = granule_command_queues[lock_index];
+                auto& q = granule_command_queues[lock_index];
                 cmd.txn = nullptr;
 
-                auto &lock_bucket = get_lock_bucket(lock_id);
+                auto& lock_bucket = get_lock_bucket(lock_id);
 
                 if (cmd.write_lock) {
                     if (lock_bucket.free()) { // only acquire the lock when
                                               // there is no readers and writer
                         lock_bucket.set_last_writer(cmd.tid);
                         lock_bucket.set_write_lock();
-                        DCHECK(get_partition_last_replayed_position_in_log(lock_id) <= cmd.position_in_log);
+                        DCHECK(get_partition_last_replayed_position_in_log(lock_id)
+                               <= cmd.position_in_log);
                         get_partition_last_replayed_position_in_log(lock_id) = cmd.position_in_log;
                     } else {
                         q.emplace_back(std::move(cmd));
                     }
                 } else {
-                    if (lock_bucket.write_locked() || lock_bucket.get_last_writer() != cmd.last_writer) {
+                    if (lock_bucket.write_locked()
+                        || lock_bucket.get_last_writer() != cmd.last_writer) {
                         q.emplace_back(std::move(cmd));
                     } else {
                         DCHECK(lock_bucket.get_last_writer() == cmd.last_writer);
@@ -1589,7 +1726,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         // this_cluster_worker_id << " replayed participant read
                         // lock record of txn " << cmd.tid << " on lock_id " <<
                         // lock_id << " with last writer " << cmd.last_writer;
-                        DCHECK(get_partition_last_replayed_position_in_log(lock_id) <= cmd.position_in_log);
+                        DCHECK(get_partition_last_replayed_position_in_log(lock_id)
+                               <= cmd.position_in_log);
                         get_partition_last_replayed_position_in_log(lock_id) = cmd.position_in_log;
                     }
                 }
@@ -1599,7 +1737,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 //   == false); replay_commands_in_granule(lock_id);
                 // }
 
-                auto &q2 = get_granule_lock_request_queue(lock_id);
+                auto& q2 = get_granule_lock_request_queue(lock_id);
                 if (q2.empty() == false) {
                     granule_lock_reqeust_candidates.push_back(lock_id);
                 }
@@ -1613,13 +1751,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 dec_sp_data >> bitmap_size;
                 std::string bitmap_raw(dec_sp_data.get_raw_ptr(), bitmap_size);
                 dec_sp_data.remove_prefix(bitmap_size);
-                lock_bitmap *bm = lock_bitmap::deserialize_from_raw(bitmap_raw);
+                lock_bitmap* bm = lock_bitmap::deserialize_from_raw(bitmap_raw);
                 while (dec_sp_data.size()) {
                     uint64_t command_data_size;
                     dec_sp_data >> command_data_size;
                     std::string command_data(dec_sp_data.get_raw_ptr(), command_data_size);
                     dec_sp_data.remove_prefix(command_data_size);
-                    auto mp_txn = this->workload.deserialize_from_raw(this->context, command_data).release();
+                    auto mp_txn =
+                        this->workload.deserialize_from_raw(this->context, command_data).release();
                     mp_txn->context = &this->context;
                     CHECK(mp_txn->is_single_partition());
                     bm->inc_ref();
@@ -1627,13 +1766,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     TxnCommandBase cmd_mp_txn = cmd;
                     cmd_mp_txn.tid = mp_txn->transaction_id;
                     cmd_mp_txn.is_coordinator = true;
-                    cmd_mp_txn.txn = (void *)mp_txn;
+                    cmd_mp_txn.txn = (void*)mp_txn;
                     cmd_mp_txn.is_mp = true;
                     enqueue_mp_transaction(cmd_mp_txn, mp_txn);
                 }
             } else { // place into multiple partition command queues for replay
                 DCHECK(cmd.partition_id == -1);
-                auto mp_txn = this->workload.deserialize_from_raw(this->context, command_data).release();
+                auto mp_txn =
+                    this->workload.deserialize_from_raw(this->context, command_data).release();
                 mp_txn->startTime = std::chrono::steady_clock::now();
                 mp_txn->context = &this->context;
                 enqueue_mp_transaction(cmd, mp_txn);
@@ -1645,13 +1785,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             // mp_count_this_batch));
         }
     }
-    void spread_replicated_commands(const std::string &buffer) {
+    void spread_replicated_commands(const std::string& buffer) {
         DCHECK(is_replica_worker);
         Decoder dec(buffer);
         std::size_t cmd_cnt = 0;
         int64_t max_posisiton_in_log_this_batch = 0;
         int mp_count_this_batch = 0;
-        auto enqueue_mp_transaction = [this](TxnCommandBase &cmd, TransactionType *mp_txn) {
+        auto enqueue_mp_transaction = [this](TxnCommandBase& cmd, TransactionType* mp_txn) {
             mp_txn->position_in_log = cmd.position_in_log;
             auto partition_count = mp_txn->get_partition_count();
             cmd.txn = mp_txn;
@@ -1676,10 +1816,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 if (partition_responsible_worker == this_cluster_worker_id) {
                     for (int k = 0; k < partition_granule_count; ++k) {
                         auto granule_id = mp_txn->get_granule(j, k);
-                        DCHECK(granule_id >= 0 && granule_id < (int)this->context.granules_per_partition);
+                        DCHECK(granule_id >= 0
+                               && granule_id < (int)this->context.granules_per_partition);
                         auto lock_id = to_lock_id(partition_id, granule_id);
                         first_lock_id_by_this_worker = lock_id;
-                        auto &q = get_granule_lock_cmd_queue(lock_id);
+                        auto& q = get_granule_lock_cmd_queue(lock_id);
                         TxnCommandBase cmd_mp;
                         cmd_mp.tid = cmd.tid;
                         cmd_mp.is_coordinator = false;
@@ -1687,24 +1828,27 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         cmd_mp.granule_id = granule_id;
                         cmd_mp.position_in_log = cmd.position_in_log;
                         cmd_mp.is_mp = true;
-                        cmd_mp.txn = (void *)mp_txn;
+                        cmd_mp.txn = (void*)mp_txn;
                         cmd_mp.is_cow_begin = false;
                         cmd_mp.is_cow_end = false;
                         DCHECK(mp_txn->lock_status.num_locks() > 0);
                         auto lock_index = mp_txn->lock_status.get_lock_index_no_write(lock_id);
                         DCHECK(lock_index != -1);
-                        cmd_mp.last_writer = mp_txn->lock_status.get_lock(lock_index).get_last_writer();
+                        cmd_mp.last_writer =
+                            mp_txn->lock_status.get_lock(lock_index).get_last_writer();
                         DCHECK(cmd_mp.last_writer != std::numeric_limits<uint64_t>::max());
-                        cmd_mp.write_lock = mp_txn->lock_status.get_lock(lock_index).get_mode() ==
-                                            TransactionType::LockStatus::LockMode::WRITE;
+                        cmd_mp.write_lock = mp_txn->lock_status.get_lock(lock_index).get_mode()
+                                            == TransactionType::LockStatus::LockMode::WRITE;
 
                         q.emplace_back(std::move(cmd_mp));
-                        auto &lock_bucket = get_lock_bucket(lock_id);
+                        auto& lock_bucket = get_lock_bucket(lock_id);
                         if (lock_bucket.write_locked() == false) {
-                            DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]] == false);
+                            DCHECK(granule_command_queue_processing
+                                       [granule_to_cmd_queue_index[lock_id]]
+                                   == false);
                             replay_commands_in_granule(lock_id);
                         }
-                        auto &q2 = get_granule_lock_request_queue(lock_id);
+                        auto& q2 = get_granule_lock_request_queue(lock_id);
                         if (q2.empty() == false) {
                             granule_lock_reqeust_candidates.push_back(lock_id);
                         }
@@ -1728,7 +1872,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             dec >> cmd.write_lock;
             dec >> cmd.is_cow_begin;
             dec >> cmd.is_cow_end;
-            max_posisiton_in_log_this_batch = std::max(max_posisiton_in_log_this_batch, cmd.position_in_log);
+            max_posisiton_in_log_this_batch =
+                std::max(max_posisiton_in_log_this_batch, cmd.position_in_log);
             std::size_t command_data_size;
             dec >> command_data_size;
             std::string command_data = std::string(dec.get_raw_ptr(), command_data_size);
@@ -1736,25 +1881,27 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             if (cmd.is_cow_begin || cmd.is_cow_end) {
                 std::string tag = cmd.is_cow_begin ? "COW_BEGIN" : "COW_END";
 
-                ReplicaCheckpointMeta *ckpt_meta = new ReplicaCheckpointMeta{cmd.is_cow_begin, cmd.is_cow_end, 0};
+                ReplicaCheckpointMeta* ckpt_meta =
+                    new ReplicaCheckpointMeta{cmd.is_cow_begin, cmd.is_cow_end, 0};
                 ckpt_meta->checkpoint_step = ++checkpoint_step;
-                LOG(INFO) << "Replica worker " << this_cluster_worker_id << " found a " << tag << " at step "
-                          << ckpt_meta->checkpoint_step;
+                LOG(INFO) << "Replica worker " << this_cluster_worker_id << " found a " << tag
+                          << " at step " << ckpt_meta->checkpoint_step;
                 for (auto lock_id : lock_ids_by_this_replica_executor) {
                     auto lock_index = granule_to_cmd_queue_index[lock_id];
-                    auto &q = granule_command_queues[lock_index];
+                    auto& q = granule_command_queues[lock_index];
                     auto cmd_copy = cmd;
                     cmd.partition_id = lock_id_to_partition(lock_id);
                     cmd.granule_id = lock_id_to_granule(lock_id);
-                    cmd_copy.txn = (void *)ckpt_meta;
+                    cmd_copy.txn = (void*)ckpt_meta;
                     ckpt_meta->ref_cnt++;
                     q.push_back(cmd_copy);
                 }
 
                 for (auto lock_id : lock_ids_by_this_replica_executor) {
-                    DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]] == false);
+                    DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]]
+                           == false);
                     replay_commands_in_granule(lock_id);
-                    auto &q2 = get_granule_lock_request_queue(lock_id);
+                    auto& q2 = get_granule_lock_request_queue(lock_id);
                     if (q2.empty() == false) {
                         granule_lock_reqeust_candidates.push_back(lock_id);
                     }
@@ -1767,16 +1914,17 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 auto lock_id = to_lock_id(partition, granule_id);
                 DCHECK(partition != -1);
                 auto lock_index = granule_to_cmd_queue_index[lock_id];
-                auto &q = granule_command_queues[lock_index];
+                auto& q = granule_command_queues[lock_index];
                 cmd.txn = nullptr;
                 q.emplace_back(std::move(cmd));
-                auto &lock_bucket = get_lock_bucket(lock_id);
+                auto& lock_bucket = get_lock_bucket(lock_id);
                 if (lock_bucket.write_locked() == false) {
-                    DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]] == false);
+                    DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]]
+                           == false);
                     replay_commands_in_granule(lock_id);
                 }
 
-                auto &q2 = get_granule_lock_request_queue(lock_id);
+                auto& q2 = get_granule_lock_request_queue(lock_id);
                 if (q2.empty() == false) {
                     granule_lock_reqeust_candidates.push_back(lock_id);
                 }
@@ -1790,13 +1938,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 dec_sp_data >> bitmap_size;
                 std::string bitmap_raw(dec_sp_data.get_raw_ptr(), bitmap_size);
                 dec_sp_data.remove_prefix(bitmap_size);
-                lock_bitmap *bm = lock_bitmap::deserialize_from_raw(bitmap_raw);
+                lock_bitmap* bm = lock_bitmap::deserialize_from_raw(bitmap_raw);
                 while (dec_sp_data.size()) {
                     uint64_t command_data_size;
                     dec_sp_data >> command_data_size;
                     std::string command_data(dec_sp_data.get_raw_ptr(), command_data_size);
                     dec_sp_data.remove_prefix(command_data_size);
-                    auto mp_txn = this->workload.deserialize_from_raw(this->context, command_data).release();
+                    auto mp_txn =
+                        this->workload.deserialize_from_raw(this->context, command_data).release();
                     mp_txn->context = &this->context;
                     CHECK(mp_txn->is_single_partition());
                     bm->inc_ref();
@@ -1804,13 +1953,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     TxnCommandBase cmd_mp_txn = cmd;
                     cmd_mp_txn.tid = mp_txn->transaction_id;
                     cmd_mp_txn.is_coordinator = true;
-                    cmd_mp_txn.txn = (void *)mp_txn;
+                    cmd_mp_txn.txn = (void*)mp_txn;
                     cmd_mp_txn.is_mp = true;
                     enqueue_mp_transaction(cmd_mp_txn, mp_txn);
                 }
             } else { // place into multiple partition command queues for replay
                 DCHECK(cmd.partition_id == -1);
-                auto mp_txn = this->workload.deserialize_from_raw(this->context, command_data).release();
+                auto mp_txn =
+                    this->workload.deserialize_from_raw(this->context, command_data).release();
                 mp_txn->startTime = std::chrono::steady_clock::now();
                 mp_txn->context = &this->context;
                 enqueue_mp_transaction(cmd, mp_txn);
@@ -1825,14 +1975,19 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         DCHECK(dec.size() == 0);
         spread_cnt.add(cmd_cnt);
         if (mp_count_this_batch > 0) {
-            replay_points.push_back(std::make_pair(max_posisiton_in_log_this_batch, mp_count_this_batch));
+            replay_points.push_back(
+                std::make_pair(max_posisiton_in_log_this_batch, mp_count_this_batch));
         }
     }
 
-    void command_replication_request_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                             Message &responseMessage, ITable &table, Transaction *txn) {
+    void command_replication_request_handler(const Message& inputMessage,
+                                             MessagePiece inputPiece,
+                                             Message& responseMessage,
+                                             ITable& table,
+                                             Transaction* txn) {
         DCHECK(is_replica_worker);
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::COMMAND_REPLICATION_REQUEST));
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::COMMAND_REPLICATION_REQUEST));
 
         auto key_size = table.key_size();
         auto value_size = table.value_size();
@@ -1849,29 +2004,37 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         dec >> ith_replica >> initiating_cluster_worker_id >> persist_cmd_buffer;
         DCHECK(initiating_cluster_worker_id == replica_cluster_worker_id);
         std::string data = dec.bytes.toString();
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(std::size_t) + data.size() +
-                                                      sizeof(initiating_cluster_worker_id) +
-                                                      sizeof(persist_cmd_buffer));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(std::size_t) + data.size()
+                      + sizeof(initiating_cluster_worker_id) + sizeof(persist_cmd_buffer));
         std::size_t data_sz = data.size();
 
         ScopedTimer t([&, this](uint64_t us) { spread_time.add(us); });
-        ReplayBuffer *replay_buf = new ReplayBuffer(std::move(data));
+        ReplayBuffer* replay_buf = new ReplayBuffer(std::move(data));
         replay_buffers.push_back(replay_buf);
 
         // spread_replicated_commands(data);
     }
 
-    void command_replication_response_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                              Message &responseMessage, ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::COMMAND_REPLICATION_RESPONSE));
+    void command_replication_response_handler(const Message& inputMessage,
+                                              MessagePiece inputPiece,
+                                              Message& responseMessage,
+                                              ITable& table,
+                                              Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::COMMAND_REPLICATION_RESPONSE));
         DCHECK(is_replica_worker == false);
         txn->pendingResponses--;
         txn->network_size += inputPiece.get_message_length();
     }
 
-    void acquire_lock_and_read_response_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                                Message &responseMessage, ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::ACQUIRE_LOCK_AND_READ_RESPONSE));
+    void acquire_lock_and_read_response_handler(const Message& inputMessage,
+                                                MessagePiece inputPiece,
+                                                Message& responseMessage,
+                                                ITable& table,
+                                                Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::ACQUIRE_LOCK_AND_READ_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -1890,21 +2053,24 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         uint64_t ts1, ts2, ts3;
         StringPiece stringPiece = inputPiece.toStringPiece();
         Decoder dec(stringPiece);
-        dec >> success >> key_offset >> last_writer >> write_lock >> requested_lock >> ts1 >> ts2 >> ts3;
+        dec >> success >> key_offset >> last_writer >> write_lock >> requested_lock >> ts1 >> ts2
+            >> ts3;
         // rtt_stat.add(std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()).time_since_epoch().count()
         // - ts1);
         auto lock_index = txn->readSet[key_offset].get_lock_index();
         DCHECK(lock_index != -1);
-        auto &lstatus = txn->lock_status.get_lock(lock_index);
-        if (success == 1 && (lstatus.get_success() == TransactionType::LockStatus::SuccessState::REQUESTED ||
-                             lstatus.get_success() == TransactionType::LockStatus::SuccessState::SUCCEED)) {
+        auto& lstatus = txn->lock_status.get_lock(lock_index);
+        if (success == 1
+            && (lstatus.get_success() == TransactionType::LockStatus::SuccessState::REQUESTED
+                || lstatus.get_success() == TransactionType::LockStatus::SuccessState::SUCCEED)) {
             uint32_t msg_length = inputPiece.get_message_length();
             auto header_size = MessagePiece::get_header_size();
-            uint32_t exp_length = header_size + sizeof(success) + sizeof(key_offset) + sizeof(last_writer) +
-                                  sizeof(write_lock) + sizeof(requested_lock) + sizeof(uint64_t) * 3 + value_size;
+            uint32_t exp_length = header_size + sizeof(success) + sizeof(key_offset)
+                                  + sizeof(last_writer) + sizeof(write_lock)
+                                  + sizeof(requested_lock) + sizeof(uint64_t) * 3 + value_size;
             DCHECK(msg_length == exp_length);
 
-            TwoPLRWKey &readKey = txn->readSet[key_offset];
+            TwoPLRWKey& readKey = txn->readSet[key_offset];
             dec.read_n_bytes(readKey.get_value(), value_size);
             if (write_lock) {
                 readKey.set_write_lock_bit();
@@ -1912,7 +2078,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 readKey.set_read_lock_bit();
             }
             if (requested_lock) {
-                DCHECK(lstatus.get_success() == TransactionType::LockStatus::SuccessState::REQUESTED);
+                DCHECK(lstatus.get_success()
+                       == TransactionType::LockStatus::SuccessState::REQUESTED);
                 if (is_replica_worker == false) {
                     DCHECK(last_writer != txn->transaction_id);
                     lstatus.set_last_writer(last_writer);
@@ -1940,8 +2107,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 txn->abort_lock_owned_by_no_one++;
             }
             txn->abort_lock = true;
-            DCHECK(lstatus.get_success() == TransactionType::LockStatus::SuccessState::REQUESTED ||
-                   lstatus.get_success() == TransactionType::LockStatus::SuccessState::FAILED);
+            DCHECK(lstatus.get_success() == TransactionType::LockStatus::SuccessState::REQUESTED
+                   || lstatus.get_success() == TransactionType::LockStatus::SuccessState::FAILED);
             lstatus.set_success(TransactionType::LockStatus::SuccessState::FAILED);
         }
         txn->pendingResponses--;
@@ -1966,9 +2133,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         //           << " pending responses " << txn->pendingResponses;
     }
 
-    void write_back_request_handler(const Message &inputMessage, MessagePiece inputPiece, Message &responseMessage,
-                                    ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::WRITE_BACK_REQUEST));
+    void write_back_request_handler(const Message& inputMessage,
+                                    MessagePiece inputPiece,
+                                    Message& responseMessage,
+                                    ITable& table,
+                                    Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::WRITE_BACK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -1988,16 +2159,18 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         std::size_t ith_replica;
 
         Decoder dec(stringPiece);
-        dec >> commit_tid >> persist_commit_record >> request_remote_worker >> granule_id >> ith_replica;
+        dec >> commit_tid >> persist_commit_record >> request_remote_worker >> granule_id
+            >> ith_replica;
 
         DCHECK(granule_id == inputPiece.get_granule_id());
         if (ith_replica)
             DCHECK(is_replica_worker);
         bool success = false;
-        DCHECK(this_cluster_worker_id == (int)partition_owner_cluster_worker(partition_id, ith_replica));
+        DCHECK(this_cluster_worker_id
+               == (int)partition_owner_cluster_worker(partition_id, ith_replica));
 
         auto lock_id = to_lock_id(partition_id, granule_id);
-        auto &lock_bucket = get_lock_bucket(lock_id);
+        auto& lock_bucket = get_lock_bucket(lock_id);
         // Make sure the partition is currently owned by request_remote_worker
         DCHECK(lock_bucket.write_locked());
         DCHECK(lock_bucket.get_last_writer() == tid);
@@ -2018,19 +2191,23 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
         if (success) {
             stringPiece = dec.bytes;
-            DCHECK(inputPiece.get_message_length() ==
-                   MessagePiece::get_header_size() + sizeof(ith_replica) + sizeof(granule_id) + sizeof(commit_tid) +
-                       sizeof(persist_commit_record) + key_size + field_size + sizeof(uint32_t));
-            const void *key = stringPiece.data();
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(ith_replica) + sizeof(granule_id)
+                          + sizeof(commit_tid) + sizeof(persist_commit_record) + key_size
+                          + field_size + sizeof(uint32_t));
+            const void* key = stringPiece.data();
             stringPiece.remove_prefix(key_size);
             table.deserialize_value(key, stringPiece);
         }
 
         // prepare response message header
         auto message_size = MessagePiece::get_header_size() + sizeof(bool);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(static_cast<uint32_t>(HStoreMessage::WRITE_BACK_RESPONSE),
-                                                         message_size, table_id, partition_id, granule_id);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(HStoreMessage::WRITE_BACK_RESPONSE),
+            message_size,
+            table_id,
+            partition_id,
+            granule_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header << success;
@@ -2045,15 +2222,22 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             std::ostringstream ss;
             ss << commit_tid << true;
             auto output = ss.str();
-            auto lsn = this->logger->write(output.c_str(), output.size(), false, std::chrono::steady_clock::now(),
+            auto lsn = this->logger->write(output.c_str(),
+                                           output.size(),
+                                           false,
+                                           std::chrono::steady_clock::now(),
                                            [&, this]() { handle_requests(); });
             // txn->get_logger()->sync(lsn, );
         }
     }
 
-    void write_back_response_handler(const Message &inputMessage, MessagePiece inputPiece, Message &responseMessage,
-                                     ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::WRITE_BACK_RESPONSE));
+    void write_back_response_handler(const Message& inputMessage,
+                                     MessagePiece inputPiece,
+                                     Message& responseMessage,
+                                     ITable& table,
+                                     Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::WRITE_BACK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -2073,9 +2257,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
         DCHECK(success);
         if (success) {
-            DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success));
         } else {
-            DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success));
             txn->abort_lock = true;
         }
 
@@ -2088,11 +2274,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         //    << " pending responses " << txn->pendingResponses;
     }
 
-    static std::size_t new_get_replayed_log_posistion_response_message(Message &responseMessage,
+    static std::size_t new_get_replayed_log_posistion_response_message(Message& responseMessage,
                                                                        int64_t replayed_posisiton) {
         auto message_size = MessagePiece::get_header_size() + sizeof(replayed_posisiton);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_RESPONSE), message_size, 0, 0);
+            static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_RESPONSE),
+            message_size,
+            0,
+            0);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header << replayed_posisiton;
@@ -2111,8 +2300,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         if (replayed_position < active_replica_waiting_position)
             return;
         DCHECK(0 <= replica_cluster_worker_id && replica_cluster_worker_id < cluster_worker_num);
-        new_get_replayed_log_posistion_response_message(*cluster_worker_messages[replica_cluster_worker_id],
-                                                        replayed_position);
+        new_get_replayed_log_posistion_response_message(
+            *cluster_worker_messages[replica_cluster_worker_id], replayed_position);
         add_outgoing_message(replica_cluster_worker_id);
         flush_messages();
         last_mp_arrival = std::chrono::steady_clock::now();
@@ -2121,10 +2310,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         replcia_txn_group_start_no = 0;
     }
 
-    void rtt_test_request_handler(const Message &inputMessage, MessagePiece inputPiece, Message &responseMessage,
-                                  ITable &table, Transaction *txn) {
+    void rtt_test_request_handler(const Message& inputMessage,
+                                  MessagePiece inputPiece,
+                                  Message& responseMessage,
+                                  ITable& table,
+                                  Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::RTT_REQUEST));
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(int) + sizeof(int));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(int) + sizeof(int));
         int cluster_worker_id, ith_replica;
         auto stringPiece = inputPiece.toStringPiece();
         Decoder dec(stringPiece);
@@ -2142,13 +2335,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         responseMessage.set_gen_time(Time::now());
     }
 
-    void get_replayed_log_position_request_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                                   Message &responseMessage, ITable &table, Transaction *txn) {
+    void get_replayed_log_position_request_handler(const Message& inputMessage,
+                                                   MessagePiece inputPiece,
+                                                   Message& responseMessage,
+                                                   ITable& table,
+                                                   Transaction* txn) {
         ScopedTimer t([&, this](uint64_t us) { replay_query_time.add(us); });
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_REQUEST));
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + sizeof(int) + sizeof(int) + sizeof(int64_t));
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_REQUEST));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(int) + sizeof(int) + sizeof(int64_t));
         DCHECK(is_replica_worker);
         int cluster_worker_id, ith_replica;
         auto stringPiece = inputPiece.toStringPiece();
@@ -2161,9 +2357,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         // persist_cmd_buffer_request_handler on cluster worker " <<
         // this_cluster_worker_id;
         if (minimum_replayed_log_positition >= active_replica_waiting_position_tmp) {
-            auto message_size = MessagePiece::get_header_size() + sizeof(minimum_replayed_log_positition);
+            auto message_size =
+                MessagePiece::get_header_size() + sizeof(minimum_replayed_log_positition);
             auto message_piece_header = MessagePiece::construct_message_piece_header(
-                static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_RESPONSE), message_size, 0, 0);
+                static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_RESPONSE),
+                message_size,
+                0,
+                0);
 
             star::Encoder encoder(responseMessage.data);
             encoder << message_piece_header << minimum_replayed_log_positition;
@@ -2179,11 +2379,15 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    void get_replayed_log_position_response_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                                    Message &responseMessage, ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_RESPONSE));
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(int64_t));
+    void get_replayed_log_position_response_handler(const Message& inputMessage,
+                                                    MessagePiece inputPiece,
+                                                    Message& responseMessage,
+                                                    ITable& table,
+                                                    Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::GET_REPLAYED_LOG_POSITION_RESPONSE));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(int64_t));
         DCHECK(is_replica_worker == false);
         auto stringPiece = inputPiece.toStringPiece();
 
@@ -2195,10 +2399,15 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         get_replica_replay_log_position_responses++;
     }
 
-    void persist_cmd_buffer_request_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                            Message &responseMessage, ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::PERSIST_CMD_BUFFER_REQUEST));
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(int) + sizeof(int));
+    void persist_cmd_buffer_request_handler(const Message& inputMessage,
+                                            MessagePiece inputPiece,
+                                            Message& responseMessage,
+                                            ITable& table,
+                                            Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::PERSIST_CMD_BUFFER_REQUEST));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(int) + sizeof(int));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         persist_and_clear_command_buffer();
@@ -2212,7 +2421,10 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         // this_cluster_worker_id;
         auto message_size = MessagePiece::get_header_size() + sizeof(this_cluster_worker_id);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(HStoreMessage::PERSIST_CMD_BUFFER_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(HStoreMessage::PERSIST_CMD_BUFFER_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header << this_cluster_worker_id;
@@ -2222,9 +2434,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         responseMessage.set_gen_time(Time::now());
     }
 
-    void persist_cmd_buffer_response_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                             Message &responseMessage, ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::PERSIST_CMD_BUFFER_RESPONSE));
+    void persist_cmd_buffer_response_handler(const Message& inputMessage,
+                                             MessagePiece inputPiece,
+                                             Message& responseMessage,
+                                             ITable& table,
+                                             Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::PERSIST_CMD_BUFFER_RESPONSE));
         DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(int));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
@@ -2240,10 +2456,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         // received_persist_cmd_buffer_responses;
     }
 
-    void write_participant_command_request_handler(const Message &inputMessage, MessagePiece inputPiece,
-                                                   Message &responseMessage, ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() ==
-               static_cast<uint32_t>(HStoreMessage::WRITE_PARTICIPANT_COMMAND_REQUEST));
+    void write_participant_command_request_handler(const Message& inputMessage,
+                                                   MessagePiece inputPiece,
+                                                   Message& responseMessage,
+                                                   ITable& table,
+                                                   Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::WRITE_PARTICIPANT_COMMAND_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -2267,10 +2486,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         auto stringPiece = inputPiece.toStringPiece();
 
         Decoder dec(stringPiece);
-        dec >> request_remote_worker >> granule_id >> requested_last_writer >> write_lock >> ith_replica;
+        dec >> request_remote_worker >> granule_id >> requested_last_writer >> write_lock
+            >> ith_replica;
         DCHECK(ith_replica == 0); // Only for primary replica
         auto lock_id = to_lock_id(partition_id, granule_id);
-        auto &lock_bucket = get_lock_bucket(lock_id);
+        auto& lock_bucket = get_lock_bucket(lock_id);
         // auto last_writer = lock_bucket.get_last_writer();
         DCHECK(granule_id == inputPiece.get_granule_id());
         std::string txn_command_data;
@@ -2314,14 +2534,19 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         enc.write_n_bytes(txn_command_data.data(), txn_command_data_size);
         if (this->replica_num > 1) {
             command_buffer_outgoing_data.insert(command_buffer_outgoing_data.end(),
-                                                command_buffer_data.begin() + command_buffer_data_size,
+                                                command_buffer_data.begin()
+                                                    + command_buffer_data_size,
                                                 command_buffer_data.end());
         }
     }
 
-    void release_lock_request_handler(const Message &inputMessage, MessagePiece inputPiece, Message &responseMessage,
-                                      ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::RELEASE_LOCK_REQUEST));
+    void release_lock_request_handler(const Message& inputMessage,
+                                      MessagePiece inputPiece,
+                                      Message& responseMessage,
+                                      ITable& table,
+                                      Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::RELEASE_LOCK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -2345,10 +2570,10 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         auto stringPiece = inputPiece.toStringPiece();
 
         Decoder dec(stringPiece);
-        dec >> request_remote_worker >> granule_id >> requested_last_writer >> write_lock >> sync >> ith_replica >>
-            write_cmd_buffer;
+        dec >> request_remote_worker >> granule_id >> requested_last_writer >> write_lock >> sync
+            >> ith_replica >> write_cmd_buffer;
         auto lock_id = to_lock_id(partition_id, granule_id);
-        auto &lock_bucket = get_lock_bucket(lock_id);
+        auto& lock_bucket = get_lock_bucket(lock_id);
         // auto last_writer = lock_bucket.get_last_writer();
         DCHECK(granule_id == inputPiece.get_granule_id());
         if (write_cmd_buffer) {
@@ -2392,12 +2617,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             enc.write_n_bytes(txn_command_data.data(), txn_command_data_size);
             if (this->replica_num > 1) {
                 command_buffer_outgoing_data.insert(command_buffer_outgoing_data.end(),
-                                                    command_buffer_data.begin() + command_buffer_data_size,
+                                                    command_buffer_data.begin()
+                                                        + command_buffer_data_size,
                                                     command_buffer_data.end());
             }
         }
 
-        DCHECK(this_cluster_worker_id == (int)partition_owner_cluster_worker(partition_id, ith_replica));
+        DCHECK(this_cluster_worker_id
+               == (int)partition_owner_cluster_worker(partition_id, ith_replica));
         if (ith_replica > 0)
             DCHECK(is_replica_worker);
         bool success;
@@ -2435,12 +2662,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
 
         if (is_replica_worker) {
-            auto &q = get_granule_lock_cmd_queue(lock_id);
+            auto& q = get_granule_lock_cmd_queue(lock_id);
             if (q.empty() == false) {
-                DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]] == false);
+                DCHECK(granule_command_queue_processing[granule_to_cmd_queue_index[lock_id]]
+                       == false);
                 replay_commands_in_granule(lock_id);
             }
-            auto &q2 = get_granule_lock_request_queue(lock_id);
+            auto& q2 = get_granule_lock_request_queue(lock_id);
             if (q2.empty() == false) {
                 granule_lock_reqeust_candidates.push_back(lock_id);
             }
@@ -2456,9 +2684,12 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             return;
         // prepare response message header
         auto message_size = MessagePiece::get_header_size() + sizeof(bool);
-        auto message_piece_header =
-            MessagePiece::construct_message_piece_header(static_cast<uint32_t>(HStoreMessage::RELEASE_LOCK_RESPONSE),
-                                                         message_size, table_id, partition_id, granule_id);
+        auto message_piece_header = MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(HStoreMessage::RELEASE_LOCK_RESPONSE),
+            message_size,
+            table_id,
+            partition_id,
+            granule_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header << success;
@@ -2469,9 +2700,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         responseMessage.set_gen_time(Time::now());
     }
 
-    void release_lock_response_handler(const Message &inputMessage, MessagePiece inputPiece, Message &responseMessage,
-                                       ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::RELEASE_LOCK_RESPONSE));
+    void release_lock_response_handler(const Message& inputMessage,
+                                       MessagePiece inputPiece,
+                                       Message& responseMessage,
+                                       ITable& table,
+                                       Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::RELEASE_LOCK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -2491,9 +2726,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
         DCHECK(success);
         if (success) {
-            DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success));
         } else {
-            DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success));
+            DCHECK(inputPiece.get_message_length()
+                   == MessagePiece::get_header_size() + sizeof(success));
             txn->abort_lock = true;
         }
 
@@ -2520,7 +2757,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         std::string data;
         std::swap(command_buffer_data, data);
         command_buffer_data.clear();
-        this->logger->write(data.data(), data.size(), true, std::chrono::steady_clock::now(), work_while_io);
+        this->logger->write(
+            data.data(), data.size(), true, std::chrono::steady_clock::now(), work_while_io);
     }
 
     void persist_and_clear_command_buffer(bool continue_work = false) {
@@ -2546,14 +2784,17 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         //   }
         // }
         if (continue_work) {
-            this->logger->write(data.data(), data.size(), true, std::chrono::steady_clock::now(),
-                                [&, this]() { handle_requests(false); });
+            this->logger->write(
+                data.data(), data.size(), true, std::chrono::steady_clock::now(), [&, this]() {
+                    handle_requests(false);
+                });
         } else {
-            this->logger->write(data.data(), data.size(), true, std::chrono::steady_clock::now(), [&, this]() {});
+            this->logger->write(
+                data.data(), data.size(), true, std::chrono::steady_clock::now(), [&, this]() {});
         }
     }
 
-    bool process_single_transaction(TransactionType *txn, bool lock_acquired = false) {
+    bool process_single_transaction(TransactionType* txn, bool lock_acquired = false) {
         auto txn_id = txn->transaction_id;
         // if (txn->is_single_partition() && lock_acquired == false &&
         // this->context.granules_per_partition == 1) {
@@ -2595,9 +2836,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         DCHECK(txn->execution_phase == false);
 
         active_txns[txn->transaction_id] = txn;
-        auto ltc =
-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - txn->startTime)
-                .count();
+        auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
+                       std::chrono::steady_clock::now() - txn->startTime)
+                       .count();
         txn->set_stall_time(ltc);
 
         auto result = txn->execute(this->id);
@@ -2669,8 +2910,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     }
 
     std::size_t process_to_commit(
-        std::deque<TransactionType *> &to_commit,
-        std::function<void(TransactionType *)> post_commit = [](TransactionType *) {}) {
+        std::deque<TransactionType*>& to_commit,
+        std::function<void(TransactionType*)> post_commit = [](TransactionType*) {}) {
         std::size_t cnt = 0;
         while (!to_commit.empty()) {
             auto txn = to_commit.front();
@@ -2690,7 +2931,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return cnt;
     }
 
-    void process_execution_async_single_mp_txn(TransactionType *txn) {
+    void process_execution_async_single_mp_txn(TransactionType* txn) {
         setupHandlers(*txn);
         // txn->reset();
         DCHECK(txn->lock_status.num_locks() > 0);
@@ -2699,9 +2940,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         active_txns[txn->transaction_id] = txn;
         auto res = txn->execute(this->id);
         txn->lock_issue_time = std::chrono::steady_clock::now();
-        auto ltc =
-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - txn->startTime)
-                .count();
+        auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
+                       std::chrono::steady_clock::now() - txn->startTime)
+                       .count();
         txn->execution_done_latency = ltc;
         DCHECK(res != TransactionResult::ABORT_NORETRY);
         if (txn->pendingResponses == 0) {
@@ -2718,7 +2959,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    void execute_transaction(TransactionType *txn) {
+    void execute_transaction(TransactionType* txn) {
         setupHandlers(*txn);
         txn->reset();
         txn->execution_phase = false;
@@ -2728,9 +2969,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         if (txn->tries == 1)
             txn->lock_issue_time = std::chrono::steady_clock::now();
         active_txns[txn->transaction_id] = txn;
-        auto ltc =
-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - txn->startTime)
-                .count();
+        auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
+                       std::chrono::steady_clock::now() - txn->startTime)
+                       .count();
         txn->set_stall_time(ltc);
         auto res = txn->execute(this->id);
         if (res == TransactionResult::ABORT_NORETRY) {
@@ -2750,16 +2991,17 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    int mp_type(TransactionType *txn) {
+    int mp_type(TransactionType* txn) {
         int cnt_partition_local = 0;
         int cnt_partition_process = 0;
         int cnt_partition_node = 0;
         for (int32_t i = 0; i < txn->get_partition_count(); ++i) {
             int partition = txn->get_partition(i);
-            if (partition_owner_cluster_worker(partition, txn->ith_replica) == this_cluster_worker_id) {
+            if (partition_owner_cluster_worker(partition, txn->ith_replica)
+                == this_cluster_worker_id) {
                 cnt_partition_local++;
-            } else if (partition_owner_cluster_coordinator(partition, txn->ith_replica) ==
-                       this->context.coordinator_id) {
+            } else if (partition_owner_cluster_coordinator(partition, txn->ith_replica)
+                       == this->context.coordinator_id) {
                 cnt_partition_process++;
             } else {
                 cnt_partition_node++;
@@ -2774,16 +3016,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    int is_cross_node_mp(TransactionType *txn) {
+    int is_cross_node_mp(TransactionType* txn) {
         auto t = mp_type(txn);
         return t == 0;
     }
-    int is_cross_process_mp(TransactionType *txn) {
+    int is_cross_process_mp(TransactionType* txn) {
         auto t = mp_type(txn);
         return t == 1;
     }
 
-    void process_single_txn_commit(TransactionType *txn) {
+    void process_single_txn_commit(TransactionType* txn) {
         // auto ltc =
         // std::chrono::duration_cast<std::chrono::microseconds>(
         //     std::chrono::steady_clock::now() - txn->startTime)
@@ -2837,8 +3079,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 if (commit) {
                     txn->record_commit_work_time(us);
                 } else {
-                    auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
-                                                                                     txn->startTime)
+                    auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
+                                   std::chrono::steady_clock::now() - txn->startTime)
                                    .count();
                     txn->set_stall_time(ltc);
                 }
@@ -2858,9 +3100,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 this->n_si_in_serializable.fetch_add(1);
             }
             active_txns.erase(txn->transaction_id);
-            commit_interval.add(
-                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - last_commit)
-                    .count());
+            commit_interval.add(std::chrono::duration_cast<std::chrono::microseconds>(
+                                    std::chrono::steady_clock::now() - last_commit)
+                                    .count());
             last_commit = std::chrono::steady_clock::now();
         } else {
             DCHECK(false);
@@ -2891,7 +3133,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         while (active_txns.size()) {
             handle_requests(false);
             process_to_commit(async_txns_to_commit);
-            if (replica_num > 1 && is_replica_worker == false && command_buffer_outgoing_data.empty() == false) {
+            if (replica_num > 1 && is_replica_worker == false
+                && command_buffer_outgoing_data.empty() == false) {
                 if (this->context.lotus_async_repl == false) {
                     send_commands_to_replica();
                 }
@@ -2899,7 +3142,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
     }
 
-    std::set<int> get_granule_set_from_query(TransactionType *txn) {
+    std::set<int> get_granule_set_from_query(TransactionType* txn) {
         std::set<int> lock_ids1;
         int partition_count = txn->get_partition_count();
         for (int i = 0; i < partition_count; ++i) {
@@ -2914,9 +3157,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return lock_ids1;
     }
 
-    std::set<int> get_granule_set_from_rset(TransactionType *txn) {
+    std::set<int> get_granule_set_from_rset(TransactionType* txn) {
         std::set<int> lock_ids2;
-        for (auto &key : txn->readSet) {
+        for (auto& key : txn->readSet) {
             if (key.get_local_index_read_bit())
                 continue;
             auto lock_id = to_lock_id(key.get_partition_id(), key.get_granule_id());
@@ -2932,7 +3175,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return lock_ids2;
     }
 
-    bool check_granule_set(TransactionType *txn) {
+    bool check_granule_set(TransactionType* txn) {
         auto s1 = get_granule_set_from_query(txn);
         auto s2 = get_granule_set_from_rset(txn);
         bool res = s1 == s2;
@@ -2944,7 +3187,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     std::size_t abort_rate_window_size = 10;
     int control_step = 0;
     double abort_rate_threshold = 1;
-    void process_mp_transactions(std::vector<TransactionType *> &mp_txns) {
+    void process_mp_transactions(std::vector<TransactionType*>& mp_txns) {
         {
             for (size_t i = 0; i < mp_txns.size(); ++i) {
                 execute_transaction(mp_txns[i]);
@@ -2957,23 +3200,26 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
     std::vector<int> hstore_active_active_granules_locked;
 
-    void find_partition_owners(std::vector<Transaction *> txns, std::vector<bool> &workers_need_persist_cmd_buffer) {
+    void find_partition_owners(std::vector<Transaction*> txns,
+                               std::vector<bool>& workers_need_persist_cmd_buffer) {
         for (auto txn : txns) {
             int partition_count = txn->get_partition_count();
             for (int i = 0; i < partition_count; ++i) {
                 int partitionId = txn->get_partition(i);
                 int granules_count = txn->get_partition_granule_count(i);
-                auto owner_cluster_worker = partition_owner_cluster_worker(partitionId, txn->ith_replica);
+                auto owner_cluster_worker =
+                    partition_owner_cluster_worker(partitionId, txn->ith_replica);
                 workers_need_persist_cmd_buffer[owner_cluster_worker] = true;
             }
         }
     }
 
-    void execute_transaction_batch_haa(const std::vector<TransactionType *> all_txns,
-                                       const std::vector<TransactionType *> &sp_txns,
-                                       std::vector<TransactionType *> &mp_txns) {
+    void execute_transaction_batch_haa(const std::vector<TransactionType*> all_txns,
+                                       const std::vector<TransactionType*>& sp_txns,
+                                       std::vector<TransactionType*>& mp_txns) {
         last_commit = std::chrono::steady_clock::now();
-        std::vector<bool> workers_need_persist_cmd_buffer(this->active_replica_worker_num_end, false);
+        std::vector<bool> workers_need_persist_cmd_buffer(this->active_replica_worker_num_end,
+                                                          false);
         if (this->context.hstore_active_active) {
             DCHECK(all_txns.size() == 1);
             hstore_active_active_granules_locked.clear();
@@ -3017,30 +3263,39 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 });
                 int first_account = 0;
                 int communication_rounds = 0;
-                auto minimum_coord_txn_written_log_position_snap = minimum_coord_txn_written_log_position;
-                while (minimum_replayed_log_position < minimum_coord_txn_written_log_position_snap) {
+                auto minimum_coord_txn_written_log_position_snap =
+                    minimum_coord_txn_written_log_position;
+                while (minimum_replayed_log_position
+                       < minimum_coord_txn_written_log_position_snap) {
                     if (this->context.lotus_async_repl) {
                         break;
                     }
-                    ScopedTimer t2([&, this](uint64_t us) { this->replica_progress_query_latency.add(us); });
+                    ScopedTimer t2(
+                        [&, this](uint64_t us) { this->replica_progress_query_latency.add(us); });
                     // Keep querying the replica for its replayed log position
                     // until minimum_replayed_log_position >=
                     // minimum_coord_txn_written_log_position_snap
-                    DCHECK(0 <= replica_cluster_worker_id && replica_cluster_worker_id < cluster_worker_num);
+                    DCHECK(0 <= replica_cluster_worker_id
+                           && replica_cluster_worker_id < cluster_worker_num);
                     cluster_worker_messages[replica_cluster_worker_id]->set_transaction_id(txn_id);
                     MessageFactoryType::new_get_replayed_log_posistion_message(
                         *cluster_worker_messages[replica_cluster_worker_id],
-                        minimum_coord_txn_written_log_position_snap, 1, this_cluster_worker_id);
+                        minimum_coord_txn_written_log_position_snap,
+                        1,
+                        this_cluster_worker_id);
                     add_outgoing_message(replica_cluster_worker_id);
                     flush_messages();
                     get_replica_replay_log_position_requests++;
 
-                    while (get_replica_replay_log_position_responses < get_replica_replay_log_position_requests) {
-                        if (cmd_buffer_flushed == false && this->context.hstore_active_active == false) {
+                    while (get_replica_replay_log_position_responses
+                           < get_replica_replay_log_position_requests) {
+                        if (cmd_buffer_flushed == false
+                            && this->context.hstore_active_active == false) {
                             ScopedTimer t0([&, this](uint64_t us) {
                                 commit_persistence_us = us;
                                 window_persistence_latency.add(us);
-                                this->last_window_persistence_latency.store(window_persistence_latency.average());
+                                this->last_window_persistence_latency.store(
+                                    window_persistence_latency.average());
                             });
                             persist_and_clear_command_buffer(true);
                             cmd_buffer_flushed = true;
@@ -3052,12 +3307,14 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                             }
                         }
                     }
-                    DCHECK(get_replica_replay_log_position_responses == get_replica_replay_log_position_requests);
+                    DCHECK(get_replica_replay_log_position_responses
+                           == get_replica_replay_log_position_requests);
                     if (first_account == 0) {
                         // if (minimum_replayed_log_position <
                         // minimum_coord_txn_written_log_position_snap) {
-                        auto gap = std::max((int64_t)0, minimum_coord_txn_written_log_position_snap -
-                                                            minimum_replayed_log_position);
+                        auto gap = std::max((int64_t)0,
+                                            minimum_coord_txn_written_log_position_snap
+                                                - minimum_replayed_log_position);
                         this->replication_gap_after_active_replica_execution.add(gap);
                         //}
                         first_account = 1;
@@ -3076,8 +3333,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 if (!workers_need_persist_cmd_buffer[i] || i == this_cluster_worker_id)
                     continue;
                 cluster_worker_messages[i]->set_transaction_id(txn_id);
-                MessageFactoryType::new_persist_cmd_buffer_message(*cluster_worker_messages[i], 0,
-                                                                   this_cluster_worker_id);
+                MessageFactoryType::new_persist_cmd_buffer_message(
+                    *cluster_worker_messages[i], 0, this_cluster_worker_id);
                 add_outgoing_message(i);
                 sent_persist_cmd_buffer_requests++;
             }
@@ -3103,7 +3360,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             release_locks_async(*all_txns[0], cluster_worker_messages, false, true);
         }
 
-        auto &txns = all_txns;
+        auto& txns = all_txns;
         size_t committed = 0;
         for (size_t i = 0; i < txns.size(); ++i) {
             auto txn = txns[i];
@@ -3113,9 +3370,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             txn->record_commit_persistence_time(commit_persistence_us);
             txn->record_commit_replication_time(commit_replication_us);
             // DCHECK(!txn->is_single_partition());
-            auto latency =
-                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - txn->startTime)
-                    .count();
+            auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                               std::chrono::steady_clock::now() - txn->startTime)
+                               .count();
             this->percentile.add(latency);
             // window_txn_latency.add(latency);
             // this->last_window_txn_latency.store(window_txn_latency.average());
@@ -3134,7 +3391,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         mp_concurrency_limit.add(mp_concurrency_max);
     }
 
-    void post_commit_work(TransactionType *txn, uint64_t commit_persistence_us, uint64_t &committed) {
+    void
+    post_commit_work(TransactionType* txn, uint64_t commit_persistence_us, uint64_t& committed) {
         if (txn->abort_lock || txn->abort_no_retry)
             return;
         committed++;
@@ -3149,9 +3407,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         }
         txn->record_commit_persistence_time(commit_persistence_us);
         // DCHECK(!txn->is_single_partition());
-        auto latency =
-            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - txn->startTime)
-                .count();
+        auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                           std::chrono::steady_clock::now() - txn->startTime)
+                           .count();
         this->percentile.add(latency);
         window_txn_latency.add(latency);
         this->last_window_txn_latency.store(window_txn_latency.average());
@@ -3166,19 +3424,21 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         this->record_txn_breakdown_stats(*txn);
     }
 
-    void post_commit_work(const std::vector<TransactionType *> &txns, uint64_t commit_persistence_us,
-                          uint64_t &committed) {
+    void post_commit_work(const std::vector<TransactionType*>& txns,
+                          uint64_t commit_persistence_us,
+                          uint64_t& committed) {
         for (size_t i = 0; i < txns.size(); ++i) {
             auto txn = txns[i];
             post_commit_work(txn, commit_persistence_us, committed);
         }
     }
 
-    void execute_transaction_batch(const std::vector<TransactionType *> all_txns,
-                                   const std::vector<TransactionType *> &sp_txns,
-                                   std::vector<TransactionType *> &mp_txns) {
+    void execute_transaction_batch(const std::vector<TransactionType*> all_txns,
+                                   const std::vector<TransactionType*>& sp_txns,
+                                   std::vector<TransactionType*>& mp_txns) {
         last_commit = std::chrono::steady_clock::now();
-        std::vector<bool> workers_need_persist_cmd_buffer(this->active_replica_worker_num_end, false);
+        std::vector<bool> workers_need_persist_cmd_buffer(this->active_replica_worker_num_end,
+                                                          false);
         CHECK(this->context.lotus_async_repl);
         CHECK(!this->context.hstore_active_active);
         uint64_t commit_persistence_us = 0;
@@ -3211,14 +3471,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
                 auto post_commit_func = [&, this]() {
                     for (; sp_idx_committed < sp_idx_executed; ++sp_idx_committed) {
-                        post_commit_work(sp_txns[sp_idx_committed], commit_persistence_us, committed);
+                        post_commit_work(
+                            sp_txns[sp_idx_committed], commit_persistence_us, committed);
                     }
                 };
                 {
                     ScopedTimer t0([&, this](uint64_t us) {
                         commit_persistence_us = us;
                         window_persistence_latency.add(us);
-                        this->last_window_persistence_latency.store(window_persistence_latency.average());
+                        this->last_window_persistence_latency.store(
+                            window_persistence_latency.average());
                     });
                     // parallelize execution with persistence
                     persist_and_clear_command_buffer(execute_sp);
@@ -3242,7 +3504,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     ScopedTimer t0([&, this](uint64_t us) {
                         commit_persistence_us = us;
                         window_persistence_latency.add(us);
-                        this->last_window_persistence_latency.store(window_persistence_latency.average());
+                        this->last_window_persistence_latency.store(
+                            window_persistence_latency.average());
                     });
                     persist_and_clear_command_buffer(true);
                 }
@@ -3261,7 +3524,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     ScopedTimer t0([&, this](uint64_t us) {
                         commit_persistence_us = us;
                         window_persistence_latency.add(us);
-                        this->last_window_persistence_latency.store(window_persistence_latency.average());
+                        this->last_window_persistence_latency.store(
+                            window_persistence_latency.average());
                     });
                     persist_and_clear_command_buffer(true);
                 }
@@ -3281,9 +3545,10 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             return;
         std::size_t until_ith = pending_txns.size();
         // Execution
-        auto txns = std::vector<TransactionType *>(pending_txns.begin(), pending_txns.begin() + until_ith);
-        std::vector<TransactionType *> sp_txns;
-        std::vector<TransactionType *> mp_txns;
+        auto txns =
+            std::vector<TransactionType*>(pending_txns.begin(), pending_txns.begin() + until_ith);
+        std::vector<TransactionType*> sp_txns;
+        std::vector<TransactionType*> mp_txns;
         {
             ScopedTimer t0([&, this](uint64_t us) { scheduling_time += us; });
             for (size_t i = 0; i < txns.size(); ++i) {
@@ -3306,7 +3571,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         {
             ScopedTimer t0([&, this](uint64_t us) { scheduling_time += us; });
             for (std::size_t i = 0; i < until_ith; ++i) {
-                if (pending_txns.front()->abort_lock == false || pending_txns.front()->abort_no_retry) {
+                if (pending_txns.front()->abort_lock == false
+                    || pending_txns.front()->abort_no_retry) {
                     DCHECK(active_txns.count(pending_txns.front()->transaction_id) == 0);
                     std::unique_ptr<TransactionType> txn(pending_txns.front());
                     pending_txns.pop_front();
@@ -3338,20 +3604,21 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     bool processing_mp = false;
 
     // TODO: replay lock_buckets
-    void replay_sp_queue_commands_unprotected(std::deque<TxnCommandBase> &q) {
+    void replay_sp_queue_commands_unprotected(std::deque<TxnCommandBase>& q) {
         while (q.empty() == false) {
-            auto &cmd = q.front();
+            auto& cmd = q.front();
             if (cmd.is_cow_end || cmd.is_cow_begin) {
                 if (cmd.is_cow_cmd_processed) {
                     break;
                 }
-                --((ReplicaCheckpointMeta *)cmd.txn)->ref_cnt;
+                --((ReplicaCheckpointMeta*)cmd.txn)->ref_cnt;
                 cmd.is_cow_cmd_processed = true;
                 auto cmd_lock_id = to_lock_id(cmd.partition_id, cmd.granule_id);
-                if (((ReplicaCheckpointMeta *)cmd.txn)->ref_cnt == 0) {
+                if (((ReplicaCheckpointMeta*)cmd.txn)->ref_cnt == 0) {
                     std::string tag = cmd.is_cow_begin ? "COW_BEGIN" : "COW_END";
-                    LOG(INFO) << "Replica worker " << this_cluster_worker_id << " " << tag << " at step "
-                              << ((ReplicaCheckpointMeta *)cmd.txn)->checkpoint_step << " started";
+                    LOG(INFO) << "Replica worker " << this_cluster_worker_id << " " << tag
+                              << " at step " << ((ReplicaCheckpointMeta*)cmd.txn)->checkpoint_step
+                              << " started";
                     if (tag == "COW_BEGIN") {
                         this->db.start_checkpoint_process(managed_partitions);
                     } else {
@@ -3362,17 +3629,22 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     for (auto lock_id : lock_ids_by_this_replica_executor) {
                         DCHECK(get_granule_lock_cmd_queue(lock_id).empty() == false);
                         DCHECK(get_granule_lock_cmd_queue(lock_id).front().txn == cmd.txn);
-                        DCHECK(((ReplicaCheckpointMeta *)(get_granule_lock_cmd_queue(lock_id).front().txn))->ref_cnt ==
-                               0);
-                        DCHECK(get_granule_lock_cmd_queue(lock_id).front().is_cow_begin ||
-                               get_granule_lock_cmd_queue(lock_id).front().is_cow_end);
+                        DCHECK(((ReplicaCheckpointMeta*)(get_granule_lock_cmd_queue(lock_id)
+                                                             .front()
+                                                             .txn))
+                                   ->ref_cnt
+                               == 0);
+                        DCHECK(get_granule_lock_cmd_queue(lock_id).front().is_cow_begin
+                               || get_granule_lock_cmd_queue(lock_id).front().is_cow_end);
                         get_granule_lock_cmd_queue(lock_id).pop_front();
                         if (cmd_lock_id != lock_id) {
-                            replay_sp_queue_commands_unprotected(get_granule_lock_cmd_queue(lock_id));
+                            replay_sp_queue_commands_unprotected(
+                                get_granule_lock_cmd_queue(lock_id));
                         }
                     }
-                    LOG(INFO) << "Replica worker " << this_cluster_worker_id << " " << tag << " at step "
-                              << ((ReplicaCheckpointMeta *)cmd.txn)->checkpoint_step << " finished";
+                    LOG(INFO) << "Replica worker " << this_cluster_worker_id << " " << tag
+                              << " at step " << ((ReplicaCheckpointMeta*)cmd.txn)->checkpoint_step
+                              << " finished";
                 }
                 break;
             } else if (cmd.is_coordinator == false) {
@@ -3380,7 +3652,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 auto partition_id = cmd.partition_id;
                 auto granule_id = cmd.granule_id;
                 auto lock_id = to_lock_id(partition_id, granule_id);
-                auto &lock_bucket = get_lock_bucket(lock_id);
+                auto& lock_bucket = get_lock_bucket(lock_id);
                 DCHECK(cmd.last_writer != std::numeric_limits<uint64_t>::max());
                 if (cmd.write_lock) {
                     if (lock_bucket.free()) { // only acquire the lock when
@@ -3388,16 +3660,19 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         lock_bucket.set_last_writer(cmd.tid);
                         lock_bucket.set_write_lock();
 
-                        if (cmd.txn != nullptr && --((TransactionType *)cmd.txn)->granules_left_to_lock == 0) {
-                            txns_candidate_for_reexecution.push_back((TransactionType *)cmd.txn);
+                        if (cmd.txn != nullptr
+                            && --((TransactionType*)cmd.txn)->granules_left_to_lock == 0) {
+                            txns_candidate_for_reexecution.push_back((TransactionType*)cmd.txn);
                         }
-                        DCHECK(get_partition_last_replayed_position_in_log(lock_id) <= cmd.position_in_log);
+                        DCHECK(get_partition_last_replayed_position_in_log(lock_id)
+                               <= cmd.position_in_log);
                         get_partition_last_replayed_position_in_log(lock_id) = cmd.position_in_log;
-                        get_granule_lock_time(lock_id) = std::chrono::duration_cast<std::chrono::microseconds>(
-                                                             std::chrono::system_clock::now().time_since_epoch())
-                                                             .count();
+                        get_granule_lock_time(lock_id) =
+                            std::chrono::duration_cast<std::chrono::microseconds>(
+                                std::chrono::system_clock::now().time_since_epoch())
+                                .count();
                         q.pop_front();
-                        auto &q2 = get_granule_lock_request_queue(lock_id);
+                        auto& q2 = get_granule_lock_request_queue(lock_id);
                         if (q2.empty() == false) {
                             granule_lock_reqeust_candidates.push_back(lock_id);
                         }
@@ -3405,25 +3680,29 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         break;
                     }
                 } else {
-                    if (lock_bucket.write_locked() || lock_bucket.get_last_writer() != cmd.last_writer) {
+                    if (lock_bucket.write_locked()
+                        || lock_bucket.get_last_writer() != cmd.last_writer) {
                         break;
                     }
                     DCHECK(lock_bucket.get_last_writer() == cmd.last_writer);
                     lock_bucket.inc_reader_cnt();
-                    if (cmd.txn != nullptr && --((TransactionType *)cmd.txn)->granules_left_to_lock == 0) {
-                        txns_candidate_for_reexecution.push_back((TransactionType *)cmd.txn);
+                    if (cmd.txn != nullptr
+                        && --((TransactionType*)cmd.txn)->granules_left_to_lock == 0) {
+                        txns_candidate_for_reexecution.push_back((TransactionType*)cmd.txn);
                     }
                     // LOG(INFO) << "This cluster worker " <<
                     // this_cluster_worker_id << " replayed participant read
                     // lock record of txn " << cmd.tid << " on lock_id " <<
                     // lock_id << " with last writer " << cmd.last_writer;
-                    DCHECK(get_partition_last_replayed_position_in_log(lock_id) <= cmd.position_in_log);
+                    DCHECK(get_partition_last_replayed_position_in_log(lock_id)
+                           <= cmd.position_in_log);
                     get_partition_last_replayed_position_in_log(lock_id) = cmd.position_in_log;
-                    get_granule_lock_time(lock_id) = std::chrono::duration_cast<std::chrono::microseconds>(
-                                                         std::chrono::system_clock::now().time_since_epoch())
-                                                         .count();
+                    get_granule_lock_time(lock_id) =
+                        std::chrono::duration_cast<std::chrono::microseconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
                     q.pop_front();
-                    auto &q2 = get_granule_lock_request_queue(lock_id);
+                    auto& q2 = get_granule_lock_request_queue(lock_id);
                     if (q2.empty() == false) {
                         granule_lock_reqeust_candidates.push_back(lock_id);
                     }
@@ -3497,7 +3776,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         int i = queue_index;
         if (granule_command_queue_processing[i])
             return false;
-        auto &q = granule_command_queues[i];
+        auto& q = granule_command_queues[i];
         if (q.empty())
             return false;
         granule_command_queue_processing[i] = true;
@@ -3527,12 +3806,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return;
     }
 
-    std::vector<TransactionType *> tmp_txns_candidate_for_reexecution;
+    std::vector<TransactionType*> tmp_txns_candidate_for_reexecution;
     void merge_replay_points() {
         if (replay_points.size() <= 1)
             return;
 
-        if (replay_points[0].second + replay_points[1].second + (int)active_txns.size() < active_mp_limit) {
+        if (replay_points[0].second + replay_points[1].second + (int)active_txns.size()
+            < active_mp_limit) {
             int new_count = replay_points[0].second + replay_points[1].second;
             replay_points.pop_front();
             replay_points[0].second = new_count;
@@ -3545,7 +3825,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         //         .count() <= 2000) {
         //   return;
         // }
-        auto complete_mp = [&, this](TransactionType *mp_txn) {
+        auto complete_mp = [&, this](TransactionType* mp_txn) {
             DCHECK(active_txns.count(mp_txn->transaction_id) == 0);
             // LOG(INFO) << "This cluster worker " << this_cluster_worker_id <<
             // " completes MP transaction " << mp_txn->transaction_id;
@@ -3557,10 +3837,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             // CHECK(replay_points.front().first >= mp_txn->position_in_log);
             // CHECK(replay_points.front().second > 0);
             // --replay_points.front().second;
-            if (mp_txn->finished_commit_phase && (mp_txn->abort_lock == false || mp_txn->abort_no_retry)) {
+            if (mp_txn->finished_commit_phase
+                && (mp_txn->abort_lock == false || mp_txn->abort_no_retry)) {
                 DCHECK(mp_txn->release_lock_called);
-                auto latency = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
-                                                                                     mp_txn->startTime)
+                auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                                   std::chrono::steady_clock::now() - mp_txn->startTime)
                                    .count();
                 this->percentile.add(latency);
                 window_txn_latency.add(latency);
@@ -3570,7 +3851,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 this->record_txn_breakdown_stats(*mp_txn);
                 respond_to_active_replica_with_replay_position(mp_txn->position_in_log);
                 // granule_command_queue_processing[replay_queue_idx] = false;
-                tries_latency[std::min((int)mp_txn->tries, (int)tries_latency.size() - 1)].add(latency);
+                tries_latency[std::min((int)mp_txn->tries, (int)tries_latency.size() - 1)].add(
+                    latency);
                 if (mp_txn->replay_bm_for_sp) {
                     mp_txn->replay_bm_for_sp->dec_ref();
                 }
@@ -3658,8 +3940,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         handle_requests(false);
         merge_replay_points();
         process_to_commit(async_txns_to_commit, complete_mp);
-        if (active_mps == 0 && txns_candidate_for_reexecution.empty() && async_txns_to_commit.empty() &&
-            active_replica_waiting_position != -1) {
+        if (active_mps == 0 && txns_candidate_for_reexecution.empty()
+            && async_txns_to_commit.empty() && active_replica_waiting_position != -1) {
             respond_to_active_replica_with_replay_position(get_minimum_replayed_log_position());
         }
         // replay_mp_concurrency.add(active_mps);
@@ -3674,8 +3956,12 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         // auto data = serialize_commands(command_buffer_outgoing.begin(),
         // command_buffer_outgoing.end());
         DCHECK(0 <= replica_cluster_worker_id && replica_cluster_worker_id < cluster_worker_num);
-        MessageFactoryType::new_command_replication(*cluster_worker_messages[replica_cluster_worker_id], 1,
-                                                    command_buffer_outgoing_data, this_cluster_worker_id, persist);
+        MessageFactoryType::new_command_replication(
+            *cluster_worker_messages[replica_cluster_worker_id],
+            1,
+            command_buffer_outgoing_data,
+            this_cluster_worker_id,
+            persist);
         add_outgoing_message(replica_cluster_worker_id);
         flush_messages();
         // LOG(INFO) << "This cluster worker " << this_cluster_worker_id << "
@@ -3685,45 +3971,53 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         command_buffer_outgoing_data.clear();
     }
 
-    void push_replica_message(Message *message) override {
+    void push_replica_message(Message* message) override {
         DCHECK(is_replica_worker == true);
         DCHECK(message->get_is_replica());
         this->push_message(message);
     }
 
-    std::deque<TransactionType *> async_txns_to_commit;
+    std::deque<TransactionType*> async_txns_to_commit;
 
     void process_queue_partition_lock_request(int lock_id) {
-        auto &q = get_granule_lock_request_queue(lock_id);
+        auto& q = get_granule_lock_request_queue(lock_id);
         if (q.empty())
             return;
 
         bool reorg = false;
         for (std::size_t i = 0; i < q.size(); ++i) {
-            auto &messagePiece = q[i];
+            auto& messagePiece = q[i];
             auto message = messagePiece.message_ptr;
             DCHECK(message);
             bool good = true;
             auto type = messagePiece.get_message_type();
             DCHECK(type == (int)HStoreMessage::ACQUIRE_LOCK_AND_READ_REQUEST);
-            auto lock_id_2 = to_lock_id(messagePiece.get_partition_id(), messagePiece.get_granule_id());
+            auto lock_id_2 =
+                to_lock_id(messagePiece.get_partition_id(), messagePiece.get_granule_id());
             DCHECK(lock_id_2 == lock_id);
 
-            ITable *table = this->db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
-            TransactionType *txn = nullptr;
+            ITable* table =
+                this->db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
+            TransactionType* txn = nullptr;
             bool res = acquire_lock_and_read_request_handler(
-                *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()], *table, txn);
+                *message,
+                messagePiece,
+                *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                *table,
+                txn);
             if (res == true) {
                 window_queued_lock_req_latency.add(
-                    std::chrono::time_point_cast<std::chrono::microseconds>(std::chrono::steady_clock::now())
+                    std::chrono::time_point_cast<std::chrono::microseconds>(
+                        std::chrono::steady_clock::now())
                         .time_since_epoch()
-                        .count() -
-                    message->get_message_recv_time());
-                this->last_window_queued_lock_req_latency.store(window_queued_lock_req_latency.average());
+                        .count()
+                    - message->get_message_recv_time());
+                this->last_window_queued_lock_req_latency.store(
+                    window_queued_lock_req_latency.average());
                 auto time_to_lock = std::chrono::duration_cast<std::chrono::microseconds>(
                                         std::chrono::system_clock::now().time_since_epoch())
-                                        .count() -
-                                    get_granule_lock_time(lock_id);
+                                        .count()
+                                    - get_granule_lock_time(lock_id);
                 window_lock_req_latency.add(time_to_lock);
                 this->last_window_lock_req_latency.store(window_lock_req_latency.average());
                 add_outgoing_message(message->get_source_cluster_worker_id());
@@ -3733,7 +4027,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 flush_messages();
             } else {
                 DCHECK(message.use_count() > 0);
-                cluster_worker_messages[message->get_source_cluster_worker_id()]->clear_message_pieces();
+                cluster_worker_messages[message->get_source_cluster_worker_id()]
+                    ->clear_message_pieces();
             }
         }
         if (reorg) {
@@ -3768,7 +4063,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         if (this->in_queue.empty())
             return 0;
 
-        TransactionType *txn = nullptr;
+        TransactionType* txn = nullptr;
         int msg_count = 0;
         std::size_t size = 0;
         while (!this->in_queue.empty()) {
@@ -3846,7 +4141,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     //   CHECK(message_partition_owner_cluster_worker_id ==
                     //   this_cluster_worker_id);
                     // }
-                    ITable *table = this->db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
+                    ITable* table = this->db.find_table(messagePiece.get_table_id(),
+                                                        messagePiece.get_partition_id());
                     //        DCHECK(message->get_source_cluster_worker_id() !=
                     //        this_cluster_worker_id);
                     // DCHECK(message->get_source_cluster_worker_id() <
@@ -3854,8 +4150,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
                     if (type == (int)HStoreMessage::ACQUIRE_LOCK_AND_READ_REQUEST) {
                         bool res = acquire_lock_and_read_request_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                         if (res == false) {
                             if (is_replica_worker) {
                                 failed_lock_requests.emplace_back(messagePiece);
@@ -3864,8 +4163,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         }
                     } else if (type == (int)HStoreMessage::ACQUIRE_LOCK_AND_READ_RESPONSE) {
                         acquire_lock_and_read_response_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                         DCHECK(txn);
                         if (txn->pendingResponses == 0) {
                             async_txns_to_commit.push_back(txn);
@@ -3880,50 +4182,83 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                             }
                         }
                     } else if (type == (int)HStoreMessage::WRITE_BACK_REQUEST) {
-                        write_back_request_handler(*message, messagePiece,
-                                                   *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                                                   *table, txn);
+                        write_back_request_handler(
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::WRITE_BACK_RESPONSE) {
-                        write_back_response_handler(*message, messagePiece,
-                                                    *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                                                    *table, txn);
+                        write_back_response_handler(
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::RELEASE_LOCK_REQUEST) {
-                        release_lock_request_handler(*message, messagePiece,
-                                                     *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                                                     *table, txn);
+                        release_lock_request_handler(
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::RELEASE_LOCK_RESPONSE) {
-                        release_lock_response_handler(*message, messagePiece,
-                                                      *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                                                      *table, txn);
+                        release_lock_response_handler(
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::COMMAND_REPLICATION_REQUEST) {
                         command_replication_request_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                         replication_command = true;
                     } else if (type == (int)HStoreMessage::COMMAND_REPLICATION_RESPONSE) {
                         command_replication_response_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::PERSIST_CMD_BUFFER_REQUEST) {
                         persist_cmd_buffer_request_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::PERSIST_CMD_BUFFER_RESPONSE) {
                         persist_cmd_buffer_response_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::GET_REPLAYED_LOG_POSITION_REQUEST) {
                         get_replayed_log_position_request_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::GET_REPLAYED_LOG_POSITION_RESPONSE) {
                         get_replayed_log_position_response_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::RTT_REQUEST) {
-                        rtt_test_request_handler(*message, messagePiece,
-                                                 *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                                                 *table, txn);
+                        rtt_test_request_handler(
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::RTT_RESPONSE) {
                         DCHECK(rtt_request_sent);
                         auto rtt = std::chrono::duration_cast<std::chrono::microseconds>(
@@ -3932,13 +4267,19 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         rtt_request_sent = false;
                         rtt_stat.add(rtt);
                     } else if (type == (int)HStoreMessage::CHECKPOINT_INST) {
-                        checkpoint_inst_handler(*message, messagePiece,
-                                                *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                                                *table, txn);
+                        checkpoint_inst_handler(
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else if (type == (int)HStoreMessage::WRITE_PARTICIPANT_COMMAND_REQUEST) {
                         write_participant_command_request_handler(
-                            *message, messagePiece, *cluster_worker_messages[message->get_source_cluster_worker_id()],
-                            *table, txn);
+                            *message,
+                            messagePiece,
+                            *cluster_worker_messages[message->get_source_cluster_worker_id()],
+                            *table,
+                            txn);
                     } else {
                         CHECK(false);
                     }
@@ -3956,7 +4297,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 DCHECK(failed_lock_requests.size() > 0);
                 for (size_t i = 0; i < failed_lock_requests.size(); ++i) {
                     MessagePiece messagePiece = failed_lock_requests[i];
-                    auto lock_id = to_lock_id(messagePiece.get_partition_id(), messagePiece.get_granule_id());
+                    auto lock_id =
+                        to_lock_id(messagePiece.get_partition_id(), messagePiece.get_granule_id());
                     messagePiece.message_ptr = message;
                     get_granule_lock_request_queue(lock_id).push_back(messagePiece);
                     granule_lock_reqeust_candidates.push_back(lock_id);
@@ -3981,7 +4323,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         //   is_replica_worker, this_cluster_worker_id); flush_messages();
         //   rtt_request_sent = true;
         // }
-        if (is_replica_worker == false && replica_num > 1 && command_buffer_outgoing_data.empty() == false) {
+        if (is_replica_worker == false && replica_num > 1
+            && command_buffer_outgoing_data.empty() == false) {
             if (this->context.lotus_async_repl == false) {
                 send_commands_to_replica(true);
             }
@@ -3997,15 +4340,17 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     bool rtt_request_sent = false;
 
     std::chrono::steady_clock::time_point last_checkpoint_time = std::chrono::steady_clock::now();
-    std::chrono::steady_clock::time_point last_cow_dump_start_time = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point last_cow_dump_start_time =
+        std::chrono::steady_clock::now();
     bool time_to_checkpoint() {
-        if (this->context.lotus_checkpoint ==
-                static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON) ||
-            this->context.lotus_checkpoint ==
-                static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_ON))
+        if (this->context.lotus_checkpoint
+                == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
+            || this->context.lotus_checkpoint
+                   == static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_ON))
             return false;
         auto now = std::chrono::steady_clock::now();
-        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_checkpoint_time).count() >= 10) {
+        if (std::chrono::duration_cast<std::chrono::seconds>(now - last_checkpoint_time).count()
+            >= 10) {
             return true;
         }
         return false;
@@ -4017,9 +4362,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     };
     std::deque<CheckpointInstruction> checkpoint_insts;
 
-    void checkpoint_inst_handler(const Message &inputMessage, MessagePiece inputPiece, Message &responseMessage,
-                                 ITable &table, Transaction *txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(HStoreMessage::CHECKPOINT_INST));
+    void checkpoint_inst_handler(const Message& inputMessage,
+                                 MessagePiece inputPiece,
+                                 Message& responseMessage,
+                                 ITable& table,
+                                 Transaction* txn) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(HStoreMessage::CHECKPOINT_INST));
 
         auto key_size = table.key_size();
         auto value_size = table.value_size();
@@ -4032,8 +4381,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         int from_cluster_worker_id;
         auto stringPiece = inputPiece.toStringPiece();
         int instrcution;
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(from_cluster_worker_id) +
-                                                      sizeof(ith_replica) + sizeof(instrcution));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(from_cluster_worker_id)
+                      + sizeof(ith_replica) + sizeof(instrcution));
         Decoder dec(stringPiece);
         dec >> from_cluster_worker_id >> ith_replica >> instrcution;
 
@@ -4044,8 +4394,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
     void send_to_checkpoint_coordiantor(CheckpointAction action) {
         cluster_worker_messages[0]->set_transaction_id(0);
-        MessageFactoryType::new_checkpoint_instruction_message(*cluster_worker_messages[0], (int)action, 0,
-                                                               this_cluster_worker_id);
+        MessageFactoryType::new_checkpoint_instruction_message(
+            *cluster_worker_messages[0], (int)action, 0, this_cluster_worker_id);
         add_outgoing_message(0);
         flush_messages();
     }
@@ -4053,8 +4403,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     void send_to_checkpoint_participants(CheckpointAction action, bool need_response) {
         for (int i = 1; i < active_replica_worker_num_end; ++i) {
             cluster_worker_messages[i]->set_transaction_id(0);
-            MessageFactoryType::new_checkpoint_instruction_message(*cluster_worker_messages[i], (int)action, 0,
-                                                                   this_cluster_worker_id);
+            MessageFactoryType::new_checkpoint_instruction_message(
+                *cluster_worker_messages[i], (int)action, 0, this_cluster_worker_id);
             if (need_response) {
                 checkpointPendingResponses++;
             }
@@ -4096,7 +4446,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
         if (this->context.lotus_async_repl == true) {
             command_buffer_outgoing_data.insert(command_buffer_outgoing_data.end(),
-                                                command_buffer_data.begin() + command_buffer_data_size,
+                                                command_buffer_data.begin()
+                                                    + command_buffer_data_size,
                                                 command_buffer_data.end());
         }
         persist_and_clear_command_buffer(false);
@@ -4116,12 +4467,12 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     CHECK(action == CheckpointAction::CHECKPOINT_START_RESP);
                     CHECK(checkpointPendingResponses > 0);
                     LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage) << "]  "
-                              << this->this_cluster_worker_id << " received a CHECKPOINT_START_RESP from "
-                              << inst.source_cluster_id << ", checkpointPendingResponses "
-                              << checkpointPendingResponses;
+                              << this->this_cluster_worker_id
+                              << " received a CHECKPOINT_START_RESP from " << inst.source_cluster_id
+                              << ", checkpointPendingResponses " << checkpointPendingResponses;
                     if (--checkpointPendingResponses == 0) {
-                        LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage) << "]  swtich to "
-                                  << to_string(ExecutorStage::CHECKPOINT_COW);
+                        LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage)
+                                  << "]  swtich to " << to_string(ExecutorStage::CHECKPOINT_COW);
                         stage = ExecutorStage::CHECKPOINT_COW;
                         // TODO: log cow operation
                         last_cow_dump_start_time = std::chrono::steady_clock::now();
@@ -4129,38 +4480,41 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                         log_cow_operation(CheckpointCowOperation::BEGIN);
                         this->db.start_checkpoint_process(managed_partitions);
                         checkpointPendingResponses += 1; // Need to wait for this worker too.
-                        CHECK((int)this->context.worker_num *
-                                  (int)this->partitioner->num_coordinator_for_one_replica() ==
-                              checkpointPendingResponses);
+                        CHECK((int)this->context.worker_num
+                                  * (int)this->partitioner->num_coordinator_for_one_replica()
+                              == checkpointPendingResponses);
                     }
-                } else if (stage == ExecutorStage::CHECKPOINT_COW ||
-                           stage == ExecutorStage::CHECKPOINT_COW_DUMP_FINISHED) {
+                } else if (stage == ExecutorStage::CHECKPOINT_COW
+                           || stage == ExecutorStage::CHECKPOINT_COW_DUMP_FINISHED) {
                     CHECK(action == CheckpointAction::CHECKPOINT_COW_DUMP_FINISHED);
                     CHECK(checkpointPendingResponses > 0);
                     LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage) << "]  "
-                              << this->this_cluster_worker_id << " received a CHECKPOINT_COW_DUMP_FINISHED from "
+                              << this->this_cluster_worker_id
+                              << " received a CHECKPOINT_COW_DUMP_FINISHED from "
                               << inst.source_cluster_id << ", checkpointPendingResponses "
                               << checkpointPendingResponses;
                     if (--checkpointPendingResponses == 0) { // All workers finish dumping data
-                        LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage) << "]  swtich to "
-                                  << to_string(ExecutorStage::CHECKPOINT_DONE);
+                        LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage)
+                                  << "]  swtich to " << to_string(ExecutorStage::CHECKPOINT_DONE);
                         stage = ExecutorStage::CHECKPOINT_DONE;
-                        send_to_checkpoint_participants(CheckpointAction::CHECKPOINT_DONE_REQUEST, true);
-                        CHECK((int)this->context.worker_num *
-                                      (int)this->partitioner->num_coordinator_for_one_replica() -
-                                  1 ==
-                              checkpointPendingResponses);
+                        send_to_checkpoint_participants(CheckpointAction::CHECKPOINT_DONE_REQUEST,
+                                                        true);
+                        CHECK((int)this->context.worker_num
+                                      * (int)this->partitioner->num_coordinator_for_one_replica()
+                                  - 1
+                              == checkpointPendingResponses);
                     }
                 } else if (stage == ExecutorStage::CHECKPOINT_DONE) {
                     CHECK(action == CheckpointAction::CHECKPOINT_DONE_RESP);
                     CHECK(checkpointPendingResponses > 0);
                     LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage) << "]  "
-                              << this->this_cluster_worker_id << " received a CHECKPOINT_DONE_RESP from "
-                              << inst.source_cluster_id << ", checkpointPendingResponses "
-                              << checkpointPendingResponses;
-                    if (--checkpointPendingResponses == 0) { // All workers synchornized, switch to normal mode
-                        LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage) << "]  swtich to "
-                                  << to_string(ExecutorStage::NORMAL);
+                              << this->this_cluster_worker_id
+                              << " received a CHECKPOINT_DONE_RESP from " << inst.source_cluster_id
+                              << ", checkpointPendingResponses " << checkpointPendingResponses;
+                    if (--checkpointPendingResponses
+                        == 0) { // All workers synchornized, switch to normal mode
+                        LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage)
+                                  << "]  swtich to " << to_string(ExecutorStage::NORMAL);
                         stage = ExecutorStage::NORMAL;
                         last_checkpoint_time = std::chrono::steady_clock::now();
                         // TODO: log switch operation
@@ -4172,8 +4526,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             } else { // checkpoint participants
                 if (stage == ExecutorStage::NORMAL) {
                     CHECK(action == CheckpointAction::CHECKPOINT_START_REQUEST);
-                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage) << "]  swtich to "
-                              << to_string(ExecutorStage::CHECKPOINT_START);
+                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage)
+                              << "]  swtich to " << to_string(ExecutorStage::CHECKPOINT_START);
                     // No residual transactions
                     stage = ExecutorStage::CHECKPOINT_START;
                     // Send a CheckpointAction::CHECKPOINT_START_RESP message to
@@ -4182,8 +4536,8 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 } else if (stage == ExecutorStage::CHECKPOINT_START) {
                     CHECK(action == CheckpointAction::CHECKPOINT_COW);
                     // TODO: switch to COW mode and log the cow operation.
-                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage) << "]  swtich to "
-                              << to_string(ExecutorStage::CHECKPOINT_COW);
+                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage)
+                              << "]  swtich to " << to_string(ExecutorStage::CHECKPOINT_COW);
                     last_cow_dump_start_time = std::chrono::steady_clock::now();
                     stage = ExecutorStage::CHECKPOINT_COW;
                     log_cow_operation(CheckpointCowOperation::BEGIN);
@@ -4193,21 +4547,22 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                     // back to normal mode. This happens after all the
                     // background dumping workers finishes their work.
                     CHECK(action == CheckpointAction::CHECKPOINT_COW_DUMP_FINISHED);
-                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage) << "]  swtich to "
+                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage)
+                              << "]  swtich to "
                               << to_string(ExecutorStage::CHECKPOINT_COW_DUMP_FINISHED);
                     stage = ExecutorStage::CHECKPOINT_COW_DUMP_FINISHED;
                     send_to_checkpoint_coordiantor(CheckpointAction::CHECKPOINT_COW_DUMP_FINISHED);
                 } else if (stage == ExecutorStage::CHECKPOINT_COW_DUMP_FINISHED) {
                     CHECK(action == CheckpointAction::CHECKPOINT_DONE_REQUEST);
-                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage) << "]  swtich to "
-                              << to_string(ExecutorStage::CHECKPOINT_DONE);
+                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage)
+                              << "]  swtich to " << to_string(ExecutorStage::CHECKPOINT_DONE);
                     stage = ExecutorStage::CHECKPOINT_DONE;
                     send_to_checkpoint_coordiantor(CheckpointAction::CHECKPOINT_DONE_RESP);
                 } else if (stage == ExecutorStage::CHECKPOINT_DONE) {
                     // TODO: Coordiantor instructed this node to switch to
                     // normal operation. Also log the switch operation.
-                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage) << "]  swtich to "
-                              << to_string(ExecutorStage::NORMAL);
+                    LOG(INFO) << "Checkpoint participant worker[stage=" << to_string(stage)
+                              << "]  swtich to " << to_string(ExecutorStage::NORMAL);
                     CHECK(action == CheckpointAction::SWITCH_TO_NORMAL);
                     stage = ExecutorStage::NORMAL;
                     log_cow_operation(CheckpointCowOperation::END);
@@ -4224,15 +4579,18 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
                 if (new_transaction && is_replica_worker == false) {
                     process_new_transactions();
                 }
-                if (this_cluster_worker_id == 0 && this->context.lotus_checkpoint && time_to_checkpoint()) {
-                    LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage) << "]  swtich to "
-                              << to_string(ExecutorStage::CHECKPOINT_START);
+                if (this_cluster_worker_id == 0 && this->context.lotus_checkpoint
+                    && time_to_checkpoint()) {
+                    LOG(INFO) << "Checkpoint coordinator worker[stage=" << to_string(stage)
+                              << "]  swtich to " << to_string(ExecutorStage::CHECKPOINT_START);
                     stage = ExecutorStage::CHECKPOINT_START;
                     last_checkpoint_time = std::chrono::steady_clock::now();
-                    send_to_checkpoint_participants(CheckpointAction::CHECKPOINT_START_REQUEST, true);
-                    CHECK((int)this->context.worker_num * (int)this->partitioner->num_coordinator_for_one_replica() -
-                              1 ==
-                          checkpointPendingResponses);
+                    send_to_checkpoint_participants(CheckpointAction::CHECKPOINT_START_REQUEST,
+                                                    true);
+                    CHECK((int)this->context.worker_num
+                                  * (int)this->partitioner->num_coordinator_for_one_replica()
+                              - 1
+                          == checkpointPendingResponses);
                 }
             } else if (stage == ExecutorStage::CHECKPOINT_COW) {
                 if (new_transaction && is_replica_worker == false) {
@@ -4262,22 +4620,23 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             }
         }
 
-        if (replica_num > 1 && is_replica_worker == false && command_buffer_outgoing_data.empty() == false) {
+        if (replica_num > 1 && is_replica_worker == false
+            && command_buffer_outgoing_data.empty() == false) {
             if (this->context.lotus_async_repl == true) {
                 send_commands_to_replica();
             }
         }
     }
 
-    virtual void push_master_special_message(Message *message) override {}
+    virtual void push_master_special_message(Message* message) override {}
 
-    virtual void push_master_message(Message *message) override {}
+    virtual void push_master_message(Message* message) override {}
 
-    Message *pop_message_internal(LockfreeQueue<Message *> &queue) {
+    Message* pop_message_internal(LockfreeQueue<Message*>& queue) {
         if (queue.empty())
             return nullptr;
 
-        Message *message = queue.front();
+        Message* message = queue.front();
 
         // if (this->delay->delay_enabled()) {
         //   auto now = std::chrono::steady_clock::now();
@@ -4295,12 +4654,12 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     }
 
     int out_queue_round = 0;
-    Message *pop_message() override {
+    Message* pop_message() override {
         return pop_message_internal(this->out_queue);
         ;
     }
 
-    TransactionType *get_next_transaction() {
+    TransactionType* get_next_transaction() {
         if (is_replica_worker) {
             // Sleep for a while to save cpu
             // std::this_thread::sleep_for(std::chrono::microseconds(10));
@@ -4309,19 +4668,23 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
             auto partition_id = managed_partitions[this->random.next() % managed_partitions.size()];
             auto granule_id = this->random.next() % this->context.granules_per_partition;
             auto txn =
-                this->workload.next_transaction(this->context, partition_id, this->this_cluster_worker_id, granule_id)
+                this->workload
+                    .next_transaction(
+                        this->context, partition_id, this->this_cluster_worker_id, granule_id)
                     .release();
             txn->context = &this->context;
-            auto total_batch_size = this->partitioner->num_coordinator_for_one_replica() * this->context.batch_size;
+            auto total_batch_size =
+                this->partitioner->num_coordinator_for_one_replica() * this->context.batch_size;
             if (this->context.stragglers_per_batch) {
                 auto v = this->random.uniform_dist(1, total_batch_size);
                 if (v <= (uint64_t)this->context.stragglers_per_batch) {
-                    txn->straggler_wait_time =
-                        this->context.stragglers_total_wait_time / this->context.stragglers_per_batch;
+                    txn->straggler_wait_time = this->context.stragglers_total_wait_time
+                                               / this->context.stragglers_per_batch;
                 }
             }
             if (this->context.straggler_zipf_factor > 0) {
-                int length_type = star::Zipf::globalZipfForStraggler().value(this->random.next_double());
+                int length_type =
+                    star::Zipf::globalZipfForStraggler().value(this->random.next_double());
                 txn->straggler_wait_time = transaction_lengths[length_type];
                 transaction_lengths_count[length_type]++;
             }
@@ -4333,15 +4696,16 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
     void start() override {
         last_mp_arrival = std::chrono::steady_clock::now();
-        LOG(INFO) << "Executor " << (is_replica_worker ? "Replica" : "") << this->id << " starts with thread id"
-                  << gettid();
+        LOG(INFO) << "Executor " << (is_replica_worker ? "Replica" : "") << this->id
+                  << " starts with thread id" << gettid();
 
         last_commit = std::chrono::steady_clock::now();
         uint64_t last_seed = 0;
         active_mp_limit = batch_per_worker / 3;
         ExecutorStatus status;
 
-        while ((status = static_cast<ExecutorStatus>(this->worker_status.load())) != ExecutorStatus::START) {
+        while ((status = static_cast<ExecutorStatus>(this->worker_status.load()))
+               != ExecutorStatus::START) {
             std::this_thread::yield();
         }
 
@@ -4541,93 +4905,104 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         //   }
         // }
 
-        LOG(INFO) << (is_replica_worker ? "Replica" : "") << " Worker " << this->id
-                  << " commit: " << this->worker_commit << ". batch concurrency: " << this->round_concurrency.nth(50)
-                  << ". effective batch concurrency: " << this->effective_round_concurrency.nth(50)
-                  << ". latency: " << this->percentile.nth(50) << " us (50%) " << this->percentile.nth(75)
-                  << " us (75%) " << this->percentile.nth(95) << " us (95%) " << this->percentile.nth(99)
-                  << " us (99%)  " << this->percentile.avg() << " us (avg). "
-                  << "dist txn latency: " << this->dist_latency.nth(50) << " us (50%) " << this->dist_latency.nth(75)
-                  << " us (75%) " << this->dist_latency.nth(95) << " us (95%) " << this->dist_latency.nth(99)
-                  << " us (99%) "
-                  << " avg " << this->dist_latency.avg() << " us (avg). "
-                  << " local txn latency: " << this->local_latency.nth(50) << " us (50%) "
-                  << this->local_latency.nth(75) << " us (75%) " << this->local_latency.nth(95) << " us (95%) "
-                  << this->local_latency.nth(99) << " us (99%). txn try times : " << this->txn_try_times.nth(50)
-                  << " (50%) " << this->txn_try_times.nth(75) << " (75%) " << this->txn_try_times.nth(95) << " (95%) "
-                  << this->txn_try_times.nth(99) << " (99%). "
-                  << " spread_avg_time " << spread_time.avg() << " spread cnt " << spread_cnt.avg()
-                  << " replay_query_time " << replay_query_time.avg() << ". "
-                  << " replica progress query latency " << replica_progress_query_latency.nth(50) << " us(50%), "
-                  << replica_progress_query_latency.avg() << " us(avg). "
-                  << " replication gap " << replication_gap_after_active_replica_execution.avg()
-                  << " replication sync comm rounds " << replication_sync_comm_rounds.avg() << " replication time "
-                  << replication_time.avg() << " txn tries " << txn_retries.nth(50) << " 50th " << txn_retries.nth(75)
-                  << " 75th " << txn_retries.nth(95) << " 95th " << txn_retries.nth(99) << " 99th "
-                  << txn_retries.nth(100) << " 100th "
-                  << " acquire lock ltc " << acquire_lock_message_latency.nth(50) << " 50th "
-                  << acquire_lock_message_latency.nth(75) << " 75th " << acquire_lock_message_latency.nth(95)
-                  << " 95th "
-                  << " single_partition_mp " << single_worker_mp_txn << " cross_worker_mp " << cross_worker_mp_txn
-                  << " cross_node_mp " << cross_node_mp_txn << " replay_loop_time " << replay_loop_time.nth(50) << " "
-                  << replay_loop_time.nth(75) << " " << replay_loop_time.nth(95) << " " << replay_loop_time.avg()
-                  << " replay_concurrency " << replay_mp_concurrency.nth(50) << " " << replay_mp_concurrency.nth(75)
-                  << " " << replay_mp_concurrency.nth(95) << " " << replay_mp_concurrency.avg()
-                  << " round_mp_initiated " << round_mp_initiated.nth(50) << " " << round_mp_initiated.nth(75) << " "
-                  << round_mp_initiated.nth(95) << " zero_mp_initiated_cost " << zero_mp_initiated_cost.avg()
-                  << " commit interval " << commit_interval.nth(50) << " " << commit_interval.nth(75) << " "
-                  << commit_interval.nth(95) << " " << commit_interval.nth(99) << " " << commit_interval.avg()
-                  << " mp_arrival_interval " << mp_arrival_interval.nth(50) << " " << mp_arrival_interval.nth(75) << " "
-                  << mp_arrival_interval.nth(95) << " " << mp_arrival_interval.avg() << " handle request latency "
-                  << handle_latency.nth(50) << " " << handle_latency.nth(75) << " " << handle_latency.nth(95) << " "
-                  << handle_latency.avg() << " handle message count " << handle_msg_cnt.nth(50) << " "
-                  << handle_msg_cnt.nth(75) << " " << handle_msg_cnt.nth(95) << " " << handle_msg_cnt.avg() << " rtt "
-                  << rtt_stat.size() << " " << rtt_stat.nth(50) << " " << rtt_stat.nth(75) << " " << rtt_stat.nth(95)
-                  << " " << rtt_stat.avg() << " msg_send_latency " << msg_send_latency.nth(50) << " "
-                  << msg_send_latency.nth(75) << " " << msg_send_latency.nth(95) << " " << msg_send_latency.avg()
-                  << " msg_recv_latency " << msg_recv_latency.nth(50) << " " << msg_recv_latency.nth(75) << " "
-                  << msg_recv_latency.nth(95) << " " << msg_recv_latency.avg() << " msg_proc_latency "
-                  << msg_proc_latency.nth(50) << " " << msg_proc_latency.nth(75) << " " << msg_proc_latency.nth(95)
-                  << " "
-                  << msg_proc_latency.avg()
-                  //<< message_processing_latency_str
-                  // << tries_latency_str << tries_prepare_time_str <<
-                  // tries_lock_stall_time_str << tries_execution_done_time_str
-                  // << tries_first_lock_request_arrive_latency_str <<
-                  // tries_first_lock_request_processed_latency_str
-                  // << tries_first_lock_response_latency_str <<
-                  // tries_lock_response_latency_str <<
-                  // tries_commit_initiated_latency_str
-                  << " mp_concurrency_limit " << mp_concurrency_limit.avg() << " mp_avg_abort_rate "
-                  << mp_avg_abort.avg() << " cmd queue time " << cmd_queue_time.nth(50) << " cmd stall time by lock "
-                  << cmd_stall_time.nth(50) << " serialize_cmd_time " << serialize_cmd_time.avg()
-                  << " execution phase time " << execution_phase_time.avg() << " execution_after_commit_time "
-                  << execution_after_commit_time.avg() << " scheduling_time " << scheduling_cost.avg() << ". \n"
-                  << " LOCAL count " << this->local_txn_stall_time_pct.size() << " txn stall "
-                  << this->local_txn_stall_time_pct.nth(50) << " us, "
-                  << " local_work " << this->local_txn_local_work_time_pct.avg() << " us, "
-                  << " remote_work " << this->local_txn_remote_work_time_pct.avg() << " us, "
-                  << " commit_work " << this->local_txn_commit_work_time_pct.avg() << " us, "
-                  << " commit_prepare " << this->local_txn_commit_prepare_time_pct.avg() << " us, "
-                  << " commit_persistence " << this->local_txn_commit_persistence_time_pct.avg() << " us, "
-                  << " commit_replication " << this->local_txn_commit_replication_time_pct.avg() << " us, "
-                  << " commit_write_back " << this->local_txn_commit_write_back_time_pct.avg() << " us, "
-                  << " commit_release_lock " << this->local_txn_commit_unlock_time_pct.avg() << " us \n"
-                  << " DIST count " << this->dist_txn_stall_time_pct.size() << " txn stall "
-                  << this->dist_txn_stall_time_pct.avg() << " us, "
-                  << " local_work " << this->dist_txn_local_work_time_pct.avg() << " us "
-                  << this->dist_txn_local_work_time_pct.avg() << " us, "
-                  << " remote_work " << this->dist_txn_remote_work_time_pct.avg() << " us "
-                  << this->dist_txn_remote_work_time_pct.avg() << " us, "
-                  << " commit_work " << this->dist_txn_commit_work_time_pct.avg() << " us "
-                  << this->dist_txn_commit_work_time_pct.avg() << " us, "
-                  << " commit_prepare " << this->dist_txn_commit_prepare_time_pct.avg() << " us "
-                  << this->dist_txn_commit_prepare_time_pct.avg() << " us, "
-                  << " commit_persistence " << this->dist_txn_commit_persistence_time_pct.avg() << " us, "
-                  << " commit_replication " << this->dist_txn_commit_replication_time_pct.avg() << " us, "
-                  << " commit_write_back " << this->dist_txn_commit_write_back_time_pct.avg() << " us "
-                  << this->dist_txn_commit_write_back_time_pct.avg() << " us, "
-                  << " commit_release_lock " << this->dist_txn_commit_unlock_time_pct.avg() << " us\n";
+        LOG(INFO)
+            << (is_replica_worker ? "Replica" : "") << " Worker " << this->id
+            << " commit: " << this->worker_commit
+            << ". batch concurrency: " << this->round_concurrency.nth(50)
+            << ". effective batch concurrency: " << this->effective_round_concurrency.nth(50)
+            << ". latency: " << this->percentile.nth(50) << " us (50%) " << this->percentile.nth(75)
+            << " us (75%) " << this->percentile.nth(95) << " us (95%) " << this->percentile.nth(99)
+            << " us (99%)  " << this->percentile.avg() << " us (avg). "
+            << "dist txn latency: " << this->dist_latency.nth(50) << " us (50%) "
+            << this->dist_latency.nth(75) << " us (75%) " << this->dist_latency.nth(95)
+            << " us (95%) " << this->dist_latency.nth(99) << " us (99%) "
+            << " avg " << this->dist_latency.avg() << " us (avg). "
+            << " local txn latency: " << this->local_latency.nth(50) << " us (50%) "
+            << this->local_latency.nth(75) << " us (75%) " << this->local_latency.nth(95)
+            << " us (95%) " << this->local_latency.nth(99)
+            << " us (99%). txn try times : " << this->txn_try_times.nth(50) << " (50%) "
+            << this->txn_try_times.nth(75) << " (75%) " << this->txn_try_times.nth(95) << " (95%) "
+            << this->txn_try_times.nth(99) << " (99%). "
+            << " spread_avg_time " << spread_time.avg() << " spread cnt " << spread_cnt.avg()
+            << " replay_query_time " << replay_query_time.avg() << ". "
+            << " replica progress query latency " << replica_progress_query_latency.nth(50)
+            << " us(50%), " << replica_progress_query_latency.avg() << " us(avg). "
+            << " replication gap " << replication_gap_after_active_replica_execution.avg()
+            << " replication sync comm rounds " << replication_sync_comm_rounds.avg()
+            << " replication time " << replication_time.avg() << " txn tries "
+            << txn_retries.nth(50) << " 50th " << txn_retries.nth(75) << " 75th "
+            << txn_retries.nth(95) << " 95th " << txn_retries.nth(99) << " 99th "
+            << txn_retries.nth(100) << " 100th "
+            << " acquire lock ltc " << acquire_lock_message_latency.nth(50) << " 50th "
+            << acquire_lock_message_latency.nth(75) << " 75th "
+            << acquire_lock_message_latency.nth(95) << " 95th "
+            << " single_partition_mp " << single_worker_mp_txn << " cross_worker_mp "
+            << cross_worker_mp_txn << " cross_node_mp " << cross_node_mp_txn << " replay_loop_time "
+            << replay_loop_time.nth(50) << " " << replay_loop_time.nth(75) << " "
+            << replay_loop_time.nth(95) << " " << replay_loop_time.avg() << " replay_concurrency "
+            << replay_mp_concurrency.nth(50) << " " << replay_mp_concurrency.nth(75) << " "
+            << replay_mp_concurrency.nth(95) << " " << replay_mp_concurrency.avg()
+            << " round_mp_initiated " << round_mp_initiated.nth(50) << " "
+            << round_mp_initiated.nth(75) << " " << round_mp_initiated.nth(95)
+            << " zero_mp_initiated_cost " << zero_mp_initiated_cost.avg() << " commit interval "
+            << commit_interval.nth(50) << " " << commit_interval.nth(75) << " "
+            << commit_interval.nth(95) << " " << commit_interval.nth(99) << " "
+            << commit_interval.avg() << " mp_arrival_interval " << mp_arrival_interval.nth(50)
+            << " " << mp_arrival_interval.nth(75) << " " << mp_arrival_interval.nth(95) << " "
+            << mp_arrival_interval.avg() << " handle request latency " << handle_latency.nth(50)
+            << " " << handle_latency.nth(75) << " " << handle_latency.nth(95) << " "
+            << handle_latency.avg() << " handle message count " << handle_msg_cnt.nth(50) << " "
+            << handle_msg_cnt.nth(75) << " " << handle_msg_cnt.nth(95) << " "
+            << handle_msg_cnt.avg() << " rtt " << rtt_stat.size() << " " << rtt_stat.nth(50) << " "
+            << rtt_stat.nth(75) << " " << rtt_stat.nth(95) << " " << rtt_stat.avg()
+            << " msg_send_latency " << msg_send_latency.nth(50) << " " << msg_send_latency.nth(75)
+            << " " << msg_send_latency.nth(95) << " " << msg_send_latency.avg()
+            << " msg_recv_latency " << msg_recv_latency.nth(50) << " " << msg_recv_latency.nth(75)
+            << " " << msg_recv_latency.nth(95) << " " << msg_recv_latency.avg()
+            << " msg_proc_latency " << msg_proc_latency.nth(50) << " " << msg_proc_latency.nth(75)
+            << " " << msg_proc_latency.nth(95) << " "
+            << msg_proc_latency.avg()
+            //<< message_processing_latency_str
+            // << tries_latency_str << tries_prepare_time_str <<
+            // tries_lock_stall_time_str << tries_execution_done_time_str
+            // << tries_first_lock_request_arrive_latency_str <<
+            // tries_first_lock_request_processed_latency_str
+            // << tries_first_lock_response_latency_str <<
+            // tries_lock_response_latency_str <<
+            // tries_commit_initiated_latency_str
+            << " mp_concurrency_limit " << mp_concurrency_limit.avg() << " mp_avg_abort_rate "
+            << mp_avg_abort.avg() << " cmd queue time " << cmd_queue_time.nth(50)
+            << " cmd stall time by lock " << cmd_stall_time.nth(50) << " serialize_cmd_time "
+            << serialize_cmd_time.avg() << " execution phase time " << execution_phase_time.avg()
+            << " execution_after_commit_time " << execution_after_commit_time.avg()
+            << " scheduling_time " << scheduling_cost.avg() << ". \n"
+            << " LOCAL count " << this->local_txn_stall_time_pct.size() << " txn stall "
+            << this->local_txn_stall_time_pct.nth(50) << " us, "
+            << " local_work " << this->local_txn_local_work_time_pct.avg() << " us, "
+            << " remote_work " << this->local_txn_remote_work_time_pct.avg() << " us, "
+            << " commit_work " << this->local_txn_commit_work_time_pct.avg() << " us, "
+            << " commit_prepare " << this->local_txn_commit_prepare_time_pct.avg() << " us, "
+            << " commit_persistence " << this->local_txn_commit_persistence_time_pct.avg()
+            << " us, "
+            << " commit_replication " << this->local_txn_commit_replication_time_pct.avg()
+            << " us, "
+            << " commit_write_back " << this->local_txn_commit_write_back_time_pct.avg() << " us, "
+            << " commit_release_lock " << this->local_txn_commit_unlock_time_pct.avg() << " us \n"
+            << " DIST count " << this->dist_txn_stall_time_pct.size() << " txn stall "
+            << this->dist_txn_stall_time_pct.avg() << " us, "
+            << " local_work " << this->dist_txn_local_work_time_pct.avg() << " us "
+            << this->dist_txn_local_work_time_pct.avg() << " us, "
+            << " remote_work " << this->dist_txn_remote_work_time_pct.avg() << " us "
+            << this->dist_txn_remote_work_time_pct.avg() << " us, "
+            << " commit_work " << this->dist_txn_commit_work_time_pct.avg() << " us "
+            << this->dist_txn_commit_work_time_pct.avg() << " us, "
+            << " commit_prepare " << this->dist_txn_commit_prepare_time_pct.avg() << " us "
+            << this->dist_txn_commit_prepare_time_pct.avg() << " us, "
+            << " commit_persistence " << this->dist_txn_commit_persistence_time_pct.avg() << " us, "
+            << " commit_replication " << this->dist_txn_commit_replication_time_pct.avg() << " us, "
+            << " commit_write_back " << this->dist_txn_commit_write_back_time_pct.avg() << " us "
+            << this->dist_txn_commit_write_back_time_pct.avg() << " us, "
+            << " commit_release_lock " << this->dist_txn_commit_unlock_time_pct.avg() << " us\n";
         LOG(INFO) << "STRAGGLER DEBUG INFO:\n"
                   << "count " << straggler_count << "\n"
                   << straggler_mp_debug_string;
@@ -4678,10 +5053,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     }
 
     int partition_owner_worker_id_on_a_node(int partition_id) const {
-        auto nth_partition_on_master_coord = partition_id / this->partitioner->num_coordinator_for_one_replica();
+        auto nth_partition_on_master_coord =
+            partition_id / this->partitioner->num_coordinator_for_one_replica();
         if (is_replica_worker == false) {
-            DCHECK(this->partitioner->num_coordinator_for_one_replica() ==
-                   this->hash_partitioner->num_coordinator_for_one_replica());
+            DCHECK(this->partitioner->num_coordinator_for_one_replica()
+                   == this->hash_partitioner->num_coordinator_for_one_replica());
         }
         auto node_worker_id_this_partition_belongs_to =
             nth_partition_on_master_coord % this->context.worker_num; // A worker could handle more
@@ -4692,7 +5068,9 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     int partition_owner_cluster_coordinator(int partition_id, std::size_t ith_replica) {
         auto ret = this->partitioner->get_ith_replica_coordinator(partition_id, ith_replica);
         if (is_replica_worker == false && ith_replica == 0) {
-            DCHECK(ret == this->hash_partitioner->get_ith_replica_coordinator(partition_id, ith_replica));
+            DCHECK(
+                ret
+                == this->hash_partitioner->get_ith_replica_coordinator(partition_id, ith_replica));
         }
 
         return ret;
@@ -4701,11 +5079,13 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
     int partition_owner_cluster_worker(int partition_id, std::size_t ith_replica) const {
         auto coord_id = this->partitioner->get_ith_replica_coordinator(partition_id, ith_replica);
         if (is_replica_worker == false && ith_replica == 0) {
-            DCHECK(coord_id == hash_partitioner->get_ith_replica_coordinator(partition_id, ith_replica));
+            DCHECK(coord_id
+                   == hash_partitioner->get_ith_replica_coordinator(partition_id, ith_replica));
         }
         auto cluster_worker_id_starts_at_this_node = coord_id * this->context.worker_num;
 
-        auto ret = cluster_worker_id_starts_at_this_node + partition_owner_worker_id_on_a_node(partition_id);
+        auto ret = cluster_worker_id_starts_at_this_node
+                   + partition_owner_worker_id_on_a_node(partition_id);
         return ret;
     }
 
@@ -4717,7 +5097,7 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
         return dest_cluster_worker_id % this->context.worker_num;
     }
 
-    void init_message(Message *message, int dest_cluster_worker_id) {
+    void init_message(Message* message, int dest_cluster_worker_id) {
         // DCHECK(dest_cluster_worker_id >= 0 && dest_cluster_worker_id <
         // (int)this->context.partition_num);
         DCHECK(dest_cluster_worker_id < (int)cluster_worker_num);

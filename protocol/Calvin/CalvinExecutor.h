@@ -51,29 +51,43 @@ template <class Workload> class CalvinExecutor : public Worker {
     using MessageFactoryType = CalvinMessageFactory;
     using MessageHandlerType = CalvinMessageHandler;
 
-    CalvinExecutor(std::size_t coordinator_id, std::size_t id, DatabaseType &db, const ContextType &context,
-                   std::vector<std::unique_ptr<TransactionType>> &transactions, std::vector<StorageType> &storages,
-                   std::atomic<uint32_t> &lock_manager_status, std::atomic<uint32_t> &worker_status,
-                   std::atomic<uint32_t> &n_complete_workers, std::atomic<uint32_t> &n_started_workers,
-                   std::atomic<uint64_t> &active_txns)
-        : Worker(coordinator_id, id), db(db), context(context), transactions(transactions), storages(storages),
-          lock_manager_status(lock_manager_status), worker_status(worker_status),
-          n_complete_workers(n_complete_workers), n_started_workers(n_started_workers),
-          partitioner(coordinator_id, context.coordinator_num, CalvinHelper::string_to_vint(context.replica_group)),
+    CalvinExecutor(std::size_t coordinator_id,
+                   std::size_t id,
+                   DatabaseType& db,
+                   const ContextType& context,
+                   std::vector<std::unique_ptr<TransactionType>>& transactions,
+                   std::vector<StorageType>& storages,
+                   std::atomic<uint32_t>& lock_manager_status,
+                   std::atomic<uint32_t>& worker_status,
+                   std::atomic<uint32_t>& n_complete_workers,
+                   std::atomic<uint32_t>& n_started_workers,
+                   std::atomic<uint64_t>& active_txns)
+        : Worker(coordinator_id, id), db(db), context(context), transactions(transactions),
+          storages(storages), lock_manager_status(lock_manager_status),
+          worker_status(worker_status), n_complete_workers(n_complete_workers),
+          n_started_workers(n_started_workers),
+          partitioner(coordinator_id,
+                      context.coordinator_num,
+                      CalvinHelper::string_to_vint(context.replica_group)),
           workload(coordinator_id, db, random, partitioner),
-          n_lock_manager(CalvinHelper::n_lock_manager(partitioner.replica_group_id, id,
-                                                      CalvinHelper::string_to_vint(context.lock_manager))),
+          n_lock_manager(
+              CalvinHelper::n_lock_manager(partitioner.replica_group_id,
+                                           id,
+                                           CalvinHelper::string_to_vint(context.lock_manager))),
           n_workers(context.worker_num - n_lock_manager),
-          lock_manager_id(CalvinHelper::worker_id_to_lock_manager_id(id, n_lock_manager, n_workers)),
+          lock_manager_id(
+              CalvinHelper::worker_id_to_lock_manager_id(id, n_lock_manager, n_workers)),
           init_transaction(false), random(id), // make sure each worker has a different seed.
           protocol(db, partitioner),
-          delay(std::make_unique<SameDelay>(coordinator_id, context.coordinator_num, context.delay_time)),
+          delay(std::make_unique<SameDelay>(
+              coordinator_id, context.coordinator_num, context.delay_time)),
           active_transactions(active_txns) {
         transaction_lengths.resize(context.straggler_num_txn_len);
         transaction_lengths_count.resize(context.straggler_num_txn_len);
         transaction_lengths[0] = 10;
         for (size_t i = 1; i < context.straggler_num_txn_len; ++i) {
-            transaction_lengths[i] = std::min(context.stragglers_total_wait_time, transaction_lengths[i - 1] * 2);
+            transaction_lengths[i] =
+                std::min(context.stragglers_total_wait_time, transaction_lengths[i - 1] * 2);
         }
         for (auto i = 0u; i < context.coordinator_num; i++) {
             messages.emplace_back(std::make_unique<Message>());
@@ -84,14 +98,15 @@ template <class Workload> class CalvinExecutor : public Worker {
         CHECK(n_workers > 0 && n_workers % n_lock_manager == 0);
 
         if (context.log_path != "" && context.wal_group_commit_time != 0) {
-            if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
+            if (context.lotus_checkpoint
+                == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
                 logger = context.master_logger;
             } else {
                 logger = context.slave_loggers[id];
             }
         } else {
-            if (context.lotus_checkpoint ==
-                static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
+            if (context.lotus_checkpoint
+                == static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
                 logger = context.master_logger;
             } else {
                 logger = context.master_logger;
@@ -105,7 +120,7 @@ template <class Workload> class CalvinExecutor : public Worker {
         for (std::size_t i = 0; i < lock_requests_current_batch.size(); ++i) {
             for (std::size_t j = 0; j < lock_requests_current_batch[i].keys.size(); ++j) {
                 if (lock_requests_current_batch[i].source_coordinator != (int)coordinator_id) {
-                    delete[]((char *)lock_requests_current_batch[i].keys[j].get_key());
+                    delete[]((char*)lock_requests_current_batch[i].keys[j].get_key());
                 }
             }
         }
@@ -122,7 +137,8 @@ template <class Workload> class CalvinExecutor : public Worker {
         static std::atomic<int64_t> tid_static{1};
         auto tid = tid_static.fetch_add(1);
         CHECK(tid < (1ll << 32));
-        return (epoch << epoch_id_offset) | ((int64_t)coordinator_id << coordinator_id_offset) | tid;
+        return (epoch << epoch_id_offset) | ((int64_t)coordinator_id << coordinator_id_offset)
+               | tid;
     }
 
     std::size_t epoch = 0;
@@ -157,7 +173,8 @@ template <class Workload> class CalvinExecutor : public Worker {
                 n_complete_workers.fetch_add(1);
 
                 // wait to LockRequest
-                while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::LockRequest) {
+                while (static_cast<ExecutorStatus>(worker_status.load())
+                       != ExecutorStatus::LockRequest) {
                     std::this_thread::yield();
                 }
             }
@@ -187,7 +204,8 @@ template <class Workload> class CalvinExecutor : public Worker {
                 n_complete_workers.fetch_add(1);
 
                 // wait to LockResponse stage
-                while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::LockResponse) {
+                while (static_cast<ExecutorStatus>(worker_status.load())
+                       != ExecutorStatus::LockResponse) {
                     process_request();
                 }
 
@@ -205,7 +223,8 @@ template <class Workload> class CalvinExecutor : public Worker {
 
                 // wait to Execute
 
-                while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::Execute) {
+                while (static_cast<ExecutorStatus>(worker_status.load())
+                       != ExecutorStatus::Execute) {
                     std::this_thread::yield();
                 }
             }
@@ -232,7 +251,8 @@ template <class Workload> class CalvinExecutor : public Worker {
 
                 // wait to Analysis
 
-                while (static_cast<ExecutorStatus>(worker_status.load()) == ExecutorStatus::Execute) {
+                while (static_cast<ExecutorStatus>(worker_status.load())
+                       == ExecutorStatus::Execute) {
                     process_request();
                 }
             }
@@ -240,59 +260,71 @@ template <class Workload> class CalvinExecutor : public Worker {
     }
 
     void onExit() override {
-        LOG(INFO) << "Worker " << this->id << " latency: " << this->percentile.nth(50) << " us (50%) "
-                  << this->percentile.nth(75) << " us (75%) " << this->percentile.nth(95) << " us (95%) "
-                  << this->percentile.nth(99) << " us (99%). dist txn latency: " << this->dist_latency.nth(50)
-                  << " us (50%) " << this->dist_latency.nth(75) << " us (75%) " << this->dist_latency.nth(95)
+        LOG(INFO) << "Worker " << this->id << " latency: " << this->percentile.nth(50)
+                  << " us (50%) " << this->percentile.nth(75) << " us (75%) "
+                  << this->percentile.nth(95) << " us (95%) " << this->percentile.nth(99)
+                  << " us (99%). dist txn latency: " << this->dist_latency.nth(50) << " us (50%) "
+                  << this->dist_latency.nth(75) << " us (75%) " << this->dist_latency.nth(95)
                   << " us (95%) " << this->dist_latency.nth(99)
                   << " us (99%). local txn latency: " << this->local_latency.nth(50) << " us (50%) "
-                  << this->local_latency.nth(75) << " us (75%) " << this->local_latency.nth(95) << " us (95%) "
-                  << this->local_latency.nth(99) << " us (99%). "
+                  << this->local_latency.nth(75) << " us (75%) " << this->local_latency.nth(95)
+                  << " us (95%) " << this->local_latency.nth(99) << " us (99%). "
                   << " scheduling_prepare " << this->prepare_stage_time.nth(50) << " us(50) "
                   << " scheduling_locking " << this->locking_stage_time.nth(50) << " us(50) "
                   << " execution " << this->execution_stage_time.nth(50) << " us(50).\n "
-                  << " remote_lock_requests_sent " << this->remote_lock_requests_sent.nth(50) << ". "
+                  << " remote_lock_requests_sent " << this->remote_lock_requests_sent.nth(50)
+                  << ". "
                   << " effective conurrency " << this->effective_round_concurrency.nth(50) << ". "
                   << " round conurrency " << this->round_concurrency.nth(50) << ". "
-                  << " successful lock requests per batch " << this->succ_lock_reuqests_per_batch.nth(50) << ". "
+                  << " successful lock requests per batch "
+                  << this->succ_lock_reuqests_per_batch.nth(50) << ". "
                   << " lock requests per batch " << this->lock_reuqests_per_batch.nth(50) << ". "
                   << " LOCAL txn stall " << this->local_txn_stall_time_pct.nth(50) << " us, "
                   << " local_work " << this->local_txn_local_work_time_pct.nth(50) << " us, "
                   << " remote_work " << this->local_txn_remote_work_time_pct.nth(50) << " us, "
                   << " commit_work " << this->local_txn_commit_work_time_pct.nth(50) << " us, "
-                  << " commit_prepare " << this->local_txn_commit_prepare_time_pct.nth(50) << " us, "
-                  << " commit_persistence " << this->local_txn_commit_persistence_time_pct.nth(50) << " us, "
-                  << " commit_replication " << this->local_txn_commit_replication_time_pct.nth(50) << " us, "
-                  << " commit_write_back " << this->local_txn_commit_write_back_time_pct.nth(50) << " us, "
-                  << " commit_release_lock " << this->local_txn_commit_unlock_time_pct.nth(50) << " us \n"
+                  << " commit_prepare " << this->local_txn_commit_prepare_time_pct.nth(50)
+                  << " us, "
+                  << " commit_persistence " << this->local_txn_commit_persistence_time_pct.nth(50)
+                  << " us, "
+                  << " commit_replication " << this->local_txn_commit_replication_time_pct.nth(50)
+                  << " us, "
+                  << " commit_write_back " << this->local_txn_commit_write_back_time_pct.nth(50)
+                  << " us, "
+                  << " commit_release_lock " << this->local_txn_commit_unlock_time_pct.nth(50)
+                  << " us \n"
                   << " DIST txn stall " << this->dist_txn_stall_time_pct.nth(50) << " us, "
                   << " local_work " << this->dist_txn_local_work_time_pct.nth(50) << " us, "
                   << " remote_work " << this->dist_txn_remote_work_time_pct.nth(50) << " us, "
                   << " commit_work " << this->dist_txn_commit_work_time_pct.nth(50) << " us, "
                   << " commit_prepare " << this->dist_txn_commit_prepare_time_pct.nth(50) << " us, "
-                  << " commit_persistence " << this->dist_txn_commit_persistence_time_pct.nth(50) << " us, "
-                  << " commit_replication " << this->local_txn_commit_replication_time_pct.nth(50) << " us, "
-                  << " commit_write_back " << this->dist_txn_commit_write_back_time_pct.nth(50) << " us, "
-                  << " commit_release_lock " << this->dist_txn_commit_unlock_time_pct.nth(50) << " us \n";
+                  << " commit_persistence " << this->dist_txn_commit_persistence_time_pct.nth(50)
+                  << " us, "
+                  << " commit_replication " << this->local_txn_commit_replication_time_pct.nth(50)
+                  << " us, "
+                  << " commit_write_back " << this->dist_txn_commit_write_back_time_pct.nth(50)
+                  << " us, "
+                  << " commit_release_lock " << this->dist_txn_commit_unlock_time_pct.nth(50)
+                  << " us \n";
     }
 
-    void push_message(Message *message) override { in_queue.push(message); }
+    void push_message(Message* message) override { in_queue.push(message); }
 
-    void push_replica_message(Message *message) override {
+    void push_replica_message(Message* message) override {
         DCHECK(false);
         in_queue.push(message);
     }
 
-    Message *pop_message() override {
+    Message* pop_message() override {
         if (out_queue.empty())
             return nullptr;
 
-        Message *message = out_queue.front();
+        Message* message = out_queue.front();
 
         if (delay->delay_enabled()) {
             auto now = std::chrono::steady_clock::now();
-            if (std::chrono::duration_cast<std::chrono::microseconds>(now - message->time).count() <
-                delay->message_delay()) {
+            if (std::chrono::duration_cast<std::chrono::microseconds>(now - message->time).count()
+                < delay->message_delay()) {
                 return nullptr;
             }
         }
@@ -321,7 +353,7 @@ template <class Workload> class CalvinExecutor : public Worker {
         }
     }
 
-    void init_message(Message *message, std::size_t dest_node_id) {
+    void init_message(Message* message, std::size_t dest_node_id) {
         message->set_source_node_id(coordinator_id);
         message->set_dest_node_id(dest_node_id);
         message->set_worker_id(id);
@@ -331,7 +363,8 @@ template <class Workload> class CalvinExecutor : public Worker {
         std::size_t partition_id;
 
         auto partition_num_per_node = context.partition_num / context.coordinator_num;
-        partition_id = random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num + coordinator_id;
+        partition_id = random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num
+                       + coordinator_id;
         CHECK(partitioner.has_master_partition(partition_id));
         return partition_id;
     }
@@ -355,7 +388,8 @@ template <class Workload> class CalvinExecutor : public Worker {
         std::string txn_command_data;
 
         for (auto i = id; i < transactions.size(); i += context.worker_num) {
-            if (transactions[i] != nullptr && transactions[i]->abort_no_retry == false && !transactions[i]->processed) {
+            if (transactions[i] != nullptr && transactions[i]->abort_no_retry == false
+                && !transactions[i]->processed) {
                 transactions[i]->reset();
                 prepare_transaction(*transactions[i]);
                 continue;
@@ -365,11 +399,12 @@ template <class Workload> class CalvinExecutor : public Worker {
             transactions[i] = workload.next_transaction(context, partition_id, this->id);
             transactions[i]->transaction_id = next_transaction_id(epoch, this->coordinator_id);
             if (this->context.stragglers_per_batch) {
-                auto total_batch_size = this->partitioner.num_coordinator_for_one_replica() * this->context.batch_size;
+                auto total_batch_size =
+                    this->partitioner.num_coordinator_for_one_replica() * this->context.batch_size;
                 auto v = this->random.uniform_dist(1, total_batch_size);
                 if (v <= (uint64_t)this->context.stragglers_per_batch) {
-                    transactions[i]->straggler_wait_time =
-                        this->context.stragglers_total_wait_time / this->context.stragglers_per_batch;
+                    transactions[i]->straggler_wait_time = this->context.stragglers_total_wait_time
+                                                           / this->context.stragglers_per_batch;
                 }
             }
             if (context.straggler_zipf_factor > 0) {
@@ -383,10 +418,13 @@ template <class Workload> class CalvinExecutor : public Worker {
             prepare_transaction(*transactions[i]);
         }
 
-        this->logger->write(txn_command_data.data(), txn_command_data.size(), true, std::chrono::steady_clock::now());
+        this->logger->write(txn_command_data.data(),
+                            txn_command_data.size(),
+                            true,
+                            std::chrono::steady_clock::now());
     }
 
-    void prepare_transaction(TransactionType &txn) {
+    void prepare_transaction(TransactionType& txn) {
         setup_prepare_handlers(txn);
         // run execute to prepare read/write set
         auto result = txn.execute(id);
@@ -406,15 +444,15 @@ template <class Workload> class CalvinExecutor : public Worker {
         txn.execution_phase = true;
     }
 
-    void analyze_active_coordinator(TransactionType &transaction) {
+    void analyze_active_coordinator(TransactionType& transaction) {
         // assuming no blind write
-        auto &readSet = transaction.readSet;
-        auto &active_coordinators = transaction.active_coordinators;
+        auto& readSet = transaction.readSet;
+        auto& active_coordinators = transaction.active_coordinators;
         active_coordinators = std::vector<bool>(partitioner.total_coordinators(), false);
-        auto &lock_request_for_coordinators = transaction.lock_request_for_coordinators;
+        auto& lock_request_for_coordinators = transaction.lock_request_for_coordinators;
         CHECK(readSet.empty() == false);
         for (auto i = 0u; i < readSet.size(); i++) {
-            auto &readkey = readSet[i];
+            auto& readkey = readSet[i];
 
             auto partitionID = readkey.get_partition_id();
 
@@ -427,14 +465,16 @@ template <class Workload> class CalvinExecutor : public Worker {
         }
     }
 
-    std::size_t new_lock_request_message(Message &message, CalvinTransaction::TransactionLockRequest &lock_request,
+    std::size_t new_lock_request_message(Message& message,
+                                         CalvinTransaction::TransactionLockRequest& lock_request,
                                          int target_coordinator_id) {
         /*
          * The structure of a lock request: (tid, source_node, n_keys,
           [table_id, partition_id, read_or_write, key_size, key_bytes] * n_keys)
          */
-        auto message_size = MessagePiece::get_header_size() + sizeof(lock_request.tid) +
-                            sizeof(lock_request.source_coordinator) + sizeof(lock_request.keys.size());
+        auto message_size = MessagePiece::get_header_size() + sizeof(lock_request.tid)
+                            + sizeof(lock_request.source_coordinator)
+                            + sizeof(lock_request.keys.size());
 
         auto message_piece_header = MessagePiece::construct_message_piece_header(
             static_cast<uint32_t>(CalvinMessage::LOCK_REQUEST), message_size, 0, 0);
@@ -446,7 +486,7 @@ template <class Workload> class CalvinExecutor : public Worker {
         for (size_t i = 0; i < lock_request.keys.size(); ++i) {
             auto table_id = lock_request.table_ids[i];
             auto partition_id = lock_request.partition_ids[i];
-            ITable *table = this->db.find_table(table_id, partition_id);
+            ITable* table = this->db.find_table(table_id, partition_id);
             auto key_size = table->key_size();
             bool read_or_write = lock_request.read_writes[i];
             auto key = lock_request.keys[i];
@@ -454,13 +494,14 @@ template <class Workload> class CalvinExecutor : public Worker {
             encoder << table_id << partition_id << read_or_write << key_size;
             encoder.write_n_bytes(key.get_key(), key_size);
 
-            message_size +=
-                key_size + sizeof(table_id) + sizeof(partition_id) + sizeof(key_size) + sizeof(read_or_write);
+            message_size += key_size + sizeof(table_id) + sizeof(partition_id) + sizeof(key_size)
+                            + sizeof(read_or_write);
         }
 
         message_piece_header = MessagePiece::construct_message_piece_header(
             static_cast<uint32_t>(CalvinMessage::LOCK_REQUEST), message_size, 0, 0);
-        encoder.replace_bytes_range(start_off, (void *)&message_piece_header, sizeof(message_piece_header));
+        encoder.replace_bytes_range(
+            start_off, (void*)&message_piece_header, sizeof(message_piece_header));
         message.flush();
         // LOG(INFO) << " worker " <<  id << " sent a lock request of " <<
         // lock_request.keys.size() << " keys from source coordinator " <<
@@ -470,7 +511,7 @@ template <class Workload> class CalvinExecutor : public Worker {
         return message_size;
     }
 
-    std::size_t new_lock_request_done_message(Message &message, int source_coordinator) {
+    std::size_t new_lock_request_done_message(Message& message, int source_coordinator) {
         /*
          * The structure of a lock request: (source_coordinator)
          */
@@ -488,7 +529,7 @@ template <class Workload> class CalvinExecutor : public Worker {
         return message_size;
     }
 
-    std::size_t new_lock_response_message(Message &message, int64_t tid, bool success) {
+    std::size_t new_lock_response_message(Message& message, int64_t tid, bool success) {
         /*
          * The structure of a lock response: (tid, succees)
          */
@@ -514,18 +555,20 @@ template <class Workload> class CalvinExecutor : public Worker {
                 continue;
             if (transactions[i]->processed)
                 continue;
-            auto &txn = transactions[i];
+            auto& txn = transactions[i];
             for (std::size_t j = 0; j < this->context.coordinator_num; ++j) {
                 if (j == coordinator_id) {
                     if (!txn->lock_request_for_coordinators[j].empty()) {
-                        lock_requests_current_batch.push_back(txn->lock_request_for_coordinators[j]);
+                        lock_requests_current_batch.push_back(
+                            txn->lock_request_for_coordinators[j]);
                         sent_lock_requests++;
                     }
                     continue;
                 }
                 if (txn->lock_request_for_coordinators[j].empty())
                     continue;
-                auto sz = new_lock_request_message(*messages[j], txn->lock_request_for_coordinators[j], j);
+                auto sz = new_lock_request_message(
+                    *messages[j], txn->lock_request_for_coordinators[j], j);
                 txn->network_size.fetch_add(sz);
                 txn->distributed_transaction = true;
                 sent_lock_requests++;
@@ -553,14 +596,15 @@ template <class Workload> class CalvinExecutor : public Worker {
         received_lock_responses++;
     }
 
-    void send_lock_responses(const std::vector<bool> &all_locks_obtained) {
+    void send_lock_responses(const std::vector<bool>& all_locks_obtained) {
         DCHECK(all_locks_obtained.size() == lock_requests_current_batch.size());
         for (size_t i = 0; i < lock_requests_current_batch.size(); ++i) {
-            auto &req = lock_requests_current_batch[i];
+            auto& req = lock_requests_current_batch[i];
             if (req.source_coordinator == (int)coordinator_id) {
                 collect_vote_for_txn(req.tid, all_locks_obtained[i]);
             } else {
-                auto sz = new_lock_response_message(*messages[req.source_coordinator], req.tid, all_locks_obtained[i]);
+                auto sz = new_lock_response_message(
+                    *messages[req.source_coordinator], req.tid, all_locks_obtained[i]);
                 flush_messages();
             }
         }
@@ -570,9 +614,11 @@ template <class Workload> class CalvinExecutor : public Worker {
         std::size_t request_id = 0;
 
         // Sort the transactions based on tid to obtain the global serial order.
-        std::sort(lock_requests_current_batch.begin(), lock_requests_current_batch.end(),
-                  [](const TransactionType::TransactionLockRequest &lhs,
-                     const TransactionType::TransactionLockRequest &rhs) { return lhs.tid < rhs.tid; });
+        std::sort(
+            lock_requests_current_batch.begin(),
+            lock_requests_current_batch.end(),
+            [](const TransactionType::TransactionLockRequest& lhs,
+               const TransactionType::TransactionLockRequest& rhs) { return lhs.tid < rhs.tid; });
 
         // Grant the locks serially to the transactions.
         // If one transaction can not get all its required locks,
@@ -582,20 +628,21 @@ template <class Workload> class CalvinExecutor : public Worker {
         for (size_t i = 0; i < lock_requests_current_batch.size(); ++i) {
             if (i > 0)
                 DCHECK(lock_requests_current_batch[i].tid > lock_requests_current_batch[i - 1].tid);
-            auto &req = lock_requests_current_batch[i];
+            auto& req = lock_requests_current_batch[i];
             bool can_obtain_all_the_locks = true;
             for (size_t j = 0; j < req.keys.size() && can_obtain_all_the_locks; ++j) {
                 auto key = req.keys[j];
                 auto partition_id = key.get_partition_id();
                 auto table_id = key.get_table_id();
                 auto table = db.find_table(table_id, partition_id);
-                const std::atomic<uint64_t> &meta = *table->search_metadata(key.get_key());
+                const std::atomic<uint64_t>& meta = *table->search_metadata(key.get_key());
                 if (key.get_read_lock_bit()) {
                     if (CalvinHelper::is_write_locked(meta.load())) {
                         can_obtain_all_the_locks = false;
                     }
                 } else {
-                    if (CalvinHelper::is_write_locked(meta.load()) || CalvinHelper::is_read_locked(meta.load())) {
+                    if (CalvinHelper::is_write_locked(meta.load())
+                        || CalvinHelper::is_read_locked(meta.load())) {
                         can_obtain_all_the_locks = false;
                     }
                 }
@@ -608,7 +655,7 @@ template <class Workload> class CalvinExecutor : public Worker {
                     auto partition_id = key.get_partition_id();
                     auto table_id = key.get_table_id();
                     auto table = db.find_table(table_id, partition_id);
-                    std::atomic<uint64_t> &meta = *table->search_metadata(key.get_key());
+                    std::atomic<uint64_t>& meta = *table->search_metadata(key.get_key());
 
                     if (key.get_read_lock_bit()) {
                         DCHECK(CalvinHelper::is_write_locked(meta.load()) == false);
@@ -616,8 +663,9 @@ template <class Workload> class CalvinExecutor : public Worker {
                         CHECK(CalvinHelper::is_read_locked(meta.load()));
                     } else {
                         DCHECK(CalvinHelper::is_read_locked(meta.load()) == false);
-                        if (CalvinHelper::is_write_locked(meta.load())) // Could have same keys from this
-                                                                        // transaction, one lock is enough
+                        if (CalvinHelper::is_write_locked(
+                                meta.load())) // Could have same keys from this
+                                              // transaction, one lock is enough
                             continue;
                         CalvinHelper::write_lock(meta);
                         CHECK(CalvinHelper::is_write_locked(meta.load()));
@@ -632,7 +680,7 @@ template <class Workload> class CalvinExecutor : public Worker {
         for (size_t i = 0; i < lock_requests_current_batch.size(); ++i) {
             if (i > 0)
                 DCHECK(lock_requests_current_batch[i].tid > lock_requests_current_batch[i - 1].tid);
-            auto &req = lock_requests_current_batch[i];
+            auto& req = lock_requests_current_batch[i];
             bool can_obtain_all_the_locks = all_locks_obtained[i];
 
             if (can_obtain_all_the_locks) {
@@ -642,7 +690,7 @@ template <class Workload> class CalvinExecutor : public Worker {
                     auto partition_id = key.get_partition_id();
                     auto table_id = key.get_table_id();
                     auto table = db.find_table(table_id, partition_id);
-                    std::atomic<uint64_t> &meta = *table->search_metadata(key.get_key());
+                    std::atomic<uint64_t>& meta = *table->search_metadata(key.get_key());
 
                     if (key.get_read_lock_bit()) {
                         DCHECK(CalvinHelper::is_write_locked(meta.load()) == false);
@@ -669,14 +717,14 @@ template <class Workload> class CalvinExecutor : public Worker {
         DCHECK(received_lock_responses == sent_lock_requests);
     }
 
-    std::size_t need_vote_count(TransactionType *txn) {
+    std::size_t need_vote_count(TransactionType* txn) {
         std::size_t cnt = 0;
         for (size_t i = 0; i < txn->lock_request_for_coordinators.size(); ++i)
             cnt += txn->lock_request_for_coordinators[i].empty() == false;
         return cnt;
     }
 
-    std::size_t good_vote_count(TransactionType *txn) {
+    std::size_t good_vote_count(TransactionType* txn) {
         std::size_t cnt = 0;
         for (size_t i = 0; i < txn->votes.size(); ++i)
             cnt += txn->votes[i];
@@ -716,7 +764,7 @@ template <class Workload> class CalvinExecutor : public Worker {
         round_concurrency.add(transactions.size());
     }
 
-    void record_txn_breakdown_stats(TransactionType &txn) {
+    void record_txn_breakdown_stats(TransactionType& txn) {
         if (txn.is_single_partition()) {
             local_txn_stall_time_pct.add(txn.get_stall_time());
             local_txn_commit_work_time_pct.add(txn.get_commit_work_time());
@@ -742,20 +790,20 @@ template <class Workload> class CalvinExecutor : public Worker {
 
     void run_transactions() {
         size_t cc = 0;
-        std::vector<TransactionType *> outbound_transactions;
+        std::vector<TransactionType*> outbound_transactions;
         while (!get_lock_manager_bit(lock_manager_id) || !transaction_queue.empty()) {
             if (transaction_queue.empty()) {
                 process_request();
                 continue;
             }
             cc++;
-            TransactionType *transaction = transaction_queue.front();
+            TransactionType* transaction = transaction_queue.front();
             bool ok = transaction_queue.pop();
             transaction->async = true;
             DCHECK(ok);
             outbound_transactions.push_back(transaction);
-            auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() -
-                                                                             transaction->startTime)
+            auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
+                           std::chrono::steady_clock::now() - transaction->startTime)
                            .count();
             transaction->set_stall_time(ltc);
             active_txns[transaction->transaction_id] = transaction;
@@ -776,15 +824,21 @@ template <class Workload> class CalvinExecutor : public Worker {
                         if (commit) {
                             transaction->record_commit_work_time(us);
                         } else {
-                            auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
-                                           std::chrono::steady_clock::now() - transaction->startTime)
-                                           .count();
+                            auto ltc =
+                                std::chrono::duration_cast<std::chrono::microseconds>(
+                                    std::chrono::steady_clock::now() - transaction->startTime)
+                                    .count();
                             transaction->set_stall_time(ltc);
                         }
                     });
                     {
-                        ScopedTimer t([&, this](uint64_t us) { transaction->record_commit_write_back_time(us); });
-                        commit = protocol.commit(messages, *transaction, lock_manager_id, n_lock_manager,
+                        ScopedTimer t([&, this](uint64_t us) {
+                            transaction->record_commit_write_back_time(us);
+                        });
+                        commit = protocol.commit(messages,
+                                                 *transaction,
+                                                 lock_manager_id,
+                                                 n_lock_manager,
                                                  partitioner.replica_group_size);
                         flush_messages();
                     }
@@ -801,7 +855,11 @@ template <class Workload> class CalvinExecutor : public Worker {
                 }
             } else if (result == TransactionResult::ABORT) {
                 // non-active transactions, release lock
-                protocol.abort(messages, *transaction, lock_manager_id, n_lock_manager, partitioner.replica_group_size);
+                protocol.abort(messages,
+                               *transaction,
+                               lock_manager_id,
+                               n_lock_manager,
+                               partitioner.replica_group_size);
             } else {
                 CHECK(false) << "abort no retry transaction should not be scheduled.";
             }
@@ -820,11 +878,16 @@ template <class Workload> class CalvinExecutor : public Worker {
         this->effective_round_concurrency.add(cc);
     }
 
-    void setup_execute_handlers(TransactionType &txn) {
-        txn.read_handler = [this, &txn](std::size_t worker_id, std::size_t table_id, std::size_t partition_id,
-                                        std::size_t id, uint32_t key_offset, const void *key, void *value) {
-            auto *worker = this->all_executors[worker_id];
-            ITable *table = worker->db.find_table(table_id, partition_id);
+    void setup_execute_handlers(TransactionType& txn) {
+        txn.read_handler = [this, &txn](std::size_t worker_id,
+                                        std::size_t table_id,
+                                        std::size_t partition_id,
+                                        std::size_t id,
+                                        uint32_t key_offset,
+                                        const void* key,
+                                        void* value) {
+            auto* worker = this->all_executors[worker_id];
+            ITable* table = worker->db.find_table(table_id, partition_id);
             if (worker->partitioner.has_master_partition(partition_id)) {
                 CalvinHelper::read(table->search(key), value, table->value_size());
 
@@ -832,37 +895,40 @@ template <class Workload> class CalvinExecutor : public Worker {
             } else {
                 auto coordinator_id = partitioner.master_coordinator(partition_id);
                 worker->messages[coordinator_id]->set_transaction_id(txn.transaction_id);
-                auto sz = MessageFactoryType::new_read_message(*worker->messages[coordinator_id], *table, id,
-                                                               key_offset, key);
+                auto sz = MessageFactoryType::new_read_message(
+                    *worker->messages[coordinator_id], *table, id, key_offset, key);
                 txn.network_size.fetch_add(sz);
                 txn.distributed_transaction = true;
             }
         };
 
-        txn.setup_process_requests_in_execution_phase(n_lock_manager, n_workers, partitioner.replica_group_size);
+        txn.setup_process_requests_in_execution_phase(
+            n_lock_manager, n_workers, partitioner.replica_group_size);
         txn.remote_request_handler = [this](std::size_t worker_id) {
-            auto *worker = this->all_executors[worker_id];
+            auto* worker = this->all_executors[worker_id];
             return worker->process_request();
         };
         txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
             return this->db.find_table(tableId, partitionId);
         };
         txn.message_flusher = [this](std::size_t worker_id) {
-            auto *worker = this->all_executors[worker_id];
+            auto* worker = this->all_executors[worker_id];
             worker->flush_messages();
         };
     };
 
-    void setup_prepare_handlers(TransactionType &txn) {
-        txn.local_index_read_handler = [this](std::size_t table_id, std::size_t partition_id, const void *key,
-                                              void *value) {
-            ITable *table = this->db.find_table(table_id, partition_id);
-            CalvinHelper::read(table->search(key), value, table->value_size());
-        };
+    void setup_prepare_handlers(TransactionType& txn) {
+        txn.local_index_read_handler =
+            [this](std::size_t table_id, std::size_t partition_id, const void* key, void* value) {
+                ITable* table = this->db.find_table(table_id, partition_id);
+                CalvinHelper::read(table->search(key), value, table->value_size());
+            };
         txn.setup_process_requests_in_prepare_phase();
     };
 
-    void set_all_executors(const std::vector<CalvinExecutor *> &executors) { all_executors = executors; }
+    void set_all_executors(const std::vector<CalvinExecutor*>& executors) {
+        all_executors = executors;
+    }
 
     std::size_t get_available_worker(std::size_t request_id) {
         // assume there are n lock managers and m workers
@@ -897,16 +963,21 @@ template <class Workload> class CalvinExecutor : public Worker {
 
             for (auto it = message->begin(); it != message->end(); it++) {
                 auto tid = message->get_transaction_id();
-                TransactionType *this_transaction = nullptr;
+                TransactionType* this_transaction = nullptr;
                 if (active_txns.count(tid) > 0) {
                     this_transaction = active_txns[tid];
                 }
                 MessagePiece messagePiece = *it;
                 auto type = messagePiece.get_message_type();
                 DCHECK(type < messageHandlers.size());
-                ITable *table = db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
-                messageHandlers[type](*message, messagePiece, *messages[message->get_source_node_id()], *table,
-                                      this_transaction, this);
+                ITable* table =
+                    db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
+                messageHandlers[type](*message,
+                                      messagePiece,
+                                      *messages[message->get_source_node_id()],
+                                      *table,
+                                      this_transaction,
+                                      this);
             }
 
             size += message->get_message_count();
@@ -915,12 +986,12 @@ template <class Workload> class CalvinExecutor : public Worker {
         return size;
     }
 
-    DatabaseType &db;
+    DatabaseType& db;
     ContextType context;
-    std::vector<std::unique_ptr<TransactionType>> &transactions;
-    std::vector<StorageType> &storages;
-    std::atomic<uint32_t> &lock_manager_status, &worker_status;
-    std::atomic<uint32_t> &n_complete_workers, &n_started_workers;
+    std::vector<std::unique_ptr<TransactionType>>& transactions;
+    std::vector<StorageType>& storages;
+    std::atomic<uint32_t>&lock_manager_status, &worker_status;
+    std::atomic<uint32_t>&n_complete_workers, &n_started_workers;
     CalvinPartitioner partitioner;
     WorkloadType workload;
     std::size_t n_lock_manager, n_workers;
@@ -929,16 +1000,16 @@ template <class Workload> class CalvinExecutor : public Worker {
     RandomType random;
     ProtocolType protocol;
     std::unique_ptr<Delay> delay;
-    std::atomic<uint64_t> &active_transactions;
-    WALLogger *logger = nullptr;
+    std::atomic<uint64_t>& active_transactions;
+    WALLogger* logger = nullptr;
     std::vector<std::unique_ptr<Message>> messages;
-    std::vector<std::function<void(Message &, MessagePiece, Message &, ITable &, TransactionType *,
-                                   CalvinExecutor<Workload> *)>>
+    std::vector<std::function<void(
+        Message&, MessagePiece, Message&, ITable&, TransactionType*, CalvinExecutor<Workload>*)>>
         messageHandlers;
-    LockfreeQueue<Message *> in_queue, out_queue;
-    LockfreeQueue<TransactionType *> transaction_queue;
-    std::vector<CalvinExecutor *> all_executors;
-    std::unordered_map<long long, TransactionType *> active_txns;
+    LockfreeQueue<Message*> in_queue, out_queue;
+    LockfreeQueue<TransactionType*> transaction_queue;
+    std::vector<CalvinExecutor*> all_executors;
+    std::unordered_map<long long, TransactionType*> active_txns;
     Percentile<int64_t> percentile, dist_latency, local_latency, commit_latency;
     Percentile<int64_t> effective_round_concurrency;
     Percentile<int64_t> round_concurrency;
@@ -949,11 +1020,14 @@ template <class Workload> class CalvinExecutor : public Worker {
     Percentile<int64_t> locking_stage_time;
     Percentile<int64_t> execution_stage_time;
     Percentile<uint64_t> local_txn_stall_time_pct, local_txn_commit_work_time_pct,
-        local_txn_commit_persistence_time_pct, local_txn_commit_prepare_time_pct, local_txn_commit_replication_time_pct,
-        local_txn_commit_write_back_time_pct, local_txn_commit_unlock_time_pct, local_txn_local_work_time_pct,
+        local_txn_commit_persistence_time_pct, local_txn_commit_prepare_time_pct,
+        local_txn_commit_replication_time_pct, local_txn_commit_write_back_time_pct,
+        local_txn_commit_unlock_time_pct, local_txn_local_work_time_pct,
         local_txn_remote_work_time_pct;
-    Percentile<uint64_t> dist_txn_stall_time_pct, dist_txn_commit_work_time_pct, dist_txn_commit_persistence_time_pct,
-        dist_txn_commit_prepare_time_pct, dist_txn_commit_write_back_time_pct, dist_txn_commit_unlock_time_pct,
-        dist_txn_local_work_time_pct, dist_txn_commit_replication_time_pct, dist_txn_remote_work_time_pct;
+    Percentile<uint64_t> dist_txn_stall_time_pct, dist_txn_commit_work_time_pct,
+        dist_txn_commit_persistence_time_pct, dist_txn_commit_prepare_time_pct,
+        dist_txn_commit_write_back_time_pct, dist_txn_commit_unlock_time_pct,
+        dist_txn_local_work_time_pct, dist_txn_commit_replication_time_pct,
+        dist_txn_remote_work_time_pct;
 };
 } // namespace star

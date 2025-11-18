@@ -17,7 +17,7 @@ class CalvinHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    static std::vector<std::size_t> string_to_vint(const std::string &str) {
+    static std::vector<std::size_t> string_to_vint(const std::string& str) {
         std::vector<std::string> vstr;
         boost::algorithm::split(vstr, str, boost::is_any_of(","));
         std::vector<std::size_t> vint;
@@ -27,8 +27,9 @@ class CalvinHelper {
         return vint;
     }
 
-    static std::size_t n_lock_manager(std::size_t replica_group_id, std::size_t id,
-                                      const std::vector<std::size_t> &lock_managers) {
+    static std::size_t n_lock_manager(std::size_t replica_group_id,
+                                      std::size_t id,
+                                      const std::vector<std::size_t>& lock_managers) {
         CHECK(replica_group_id < lock_managers.size());
         return lock_managers[replica_group_id];
     }
@@ -40,7 +41,8 @@ class CalvinHelper {
     // (4, 2, 4) => 1
     // (5, 2, 4) => 1
 
-    static std::size_t worker_id_to_lock_manager_id(std::size_t id, std::size_t n_lock_manager, std::size_t n_worker) {
+    static std::size_t
+    worker_id_to_lock_manager_id(std::size_t id, std::size_t n_lock_manager, std::size_t n_worker) {
         if (id < n_lock_manager) {
             return id;
         }
@@ -54,14 +56,15 @@ class CalvinHelper {
     // the function first maps all partition id to 0, 1, 2 and then use % hash
     // to assign each partition to a lock manager.
 
-    static std::size_t partition_id_to_lock_manager_id(std::size_t partition_id, std::size_t n_lock_manager,
+    static std::size_t partition_id_to_lock_manager_id(std::size_t partition_id,
+                                                       std::size_t n_lock_manager,
                                                        std::size_t replica_group_size) {
         return partition_id / replica_group_size % n_lock_manager;
     }
 
-    static void read(const std::tuple<MetaDataType *, void *> &row, void *dest, std::size_t size) {
-        MetaDataType &tid = *std::get<0>(row);
-        void *src = std::get<1>(row);
+    static void read(const std::tuple<MetaDataType*, void*>& row, void* dest, std::size_t size) {
+        MetaDataType& tid = *std::get<0>(row);
+        void* src = std::get<1>(row);
         std::memcpy(dest, src, size);
     }
 
@@ -75,15 +78,21 @@ class CalvinHelper {
      *
      */
 
-    static bool is_read_locked(uint64_t value) { return value & (READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
+    static bool is_read_locked(uint64_t value) {
+        return value & (READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);
+    }
 
-    static bool is_write_locked(uint64_t value) { return value & (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
+    static bool is_write_locked(uint64_t value) {
+        return value & (WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
+    }
 
-    static uint64_t read_lock_num(uint64_t value) { return (value >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
+    static uint64_t read_lock_num(uint64_t value) {
+        return (value >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK;
+    }
 
     static uint64_t read_lock_max() { return READ_LOCK_BIT_MASK; }
 
-    static uint64_t read_lock(std::atomic<uint64_t> &a) {
+    static uint64_t read_lock(std::atomic<uint64_t>& a) {
         uint64_t old_value, new_value;
         do {
             do {
@@ -94,7 +103,7 @@ class CalvinHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t write_lock(std::atomic<uint64_t> &a) {
+    static uint64_t write_lock(std::atomic<uint64_t>& a) {
         uint64_t old_value, new_value;
 
         do {
@@ -108,7 +117,7 @@ class CalvinHelper {
         return remove_lock_bit(old_value);
     }
 
-    static void read_lock_release(std::atomic<uint64_t> &a) {
+    static void read_lock_release(std::atomic<uint64_t>& a) {
         uint64_t old_value, new_value;
         do {
             old_value = a.load();
@@ -118,7 +127,7 @@ class CalvinHelper {
         } while (!a.compare_exchange_weak(old_value, new_value));
     }
 
-    static void write_lock_release(std::atomic<uint64_t> &a) {
+    static void write_lock_release(std::atomic<uint64_t>& a) {
         uint64_t old_value, new_value;
         old_value = a.load();
         DCHECK(!is_read_locked(old_value));
@@ -128,7 +137,9 @@ class CalvinHelper {
         DCHECK(ok);
     }
 
-    static uint64_t remove_lock_bit(uint64_t value) { return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET); }
+    static uint64_t remove_lock_bit(uint64_t value) {
+        return value & ~(LOCK_BIT_MASK << LOCK_BIT_OFFSET);
+    }
 
     static uint64_t remove_read_lock_bit(uint64_t value) {
         return value & ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET);

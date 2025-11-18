@@ -15,7 +15,9 @@ struct FunctionTraits<ReturnType (ClassType::*)(Args...) const> {
 
     typedef ReturnType return_type;
 
-    template <size_t i> struct arg { typedef typename std::tuple_element<i, std::tuple<Args...>>::type type; };
+    template <size_t i> struct arg {
+        typedef typename std::tuple_element<i, std::tuple<Args...>>::type type;
+    };
 };
 
 template <class Functor> using ReturnType = typename FunctionTraits<Functor>::return_type;

@@ -34,7 +34,7 @@ class Random {
         return next() % (b - a + 1) + a;
     }
 
-    std::string rand_str(std::size_t length, const std::string &str) {
+    std::string rand_str(std::size_t length, const std::string& str) {
         std::string result;
         auto str_len = str.length();
         for (auto i = 0u; i < length; i++) {
@@ -50,8 +50,9 @@ class Random {
     }
 
   private:
-    static const std::string &alpha() {
-        static std::string alpha_ = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static const std::string& alpha() {
+        static std::string alpha_ =
+            "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
         return alpha_;
     };
 

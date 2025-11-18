@@ -26,8 +26,12 @@ enum class AriaMessage {
 
 class AriaMessageFactory {
   public:
-    static std::size_t new_search_message(Message &message, ITable &table, uint32_t tid, uint32_t tid_offset,
-                                          const void *key, uint32_t key_offset) {
+    static std::size_t new_search_message(Message& message,
+                                          ITable& table,
+                                          uint32_t tid,
+                                          uint32_t tid_offset,
+                                          const void* key,
+                                          uint32_t key_offset) {
         /*
          * The structure of a search request: (primary key, tid, tid_offset,
          * read key offset)
@@ -35,10 +39,13 @@ class AriaMessageFactory {
 
         auto key_size = table.key_size();
 
-        auto message_size =
-            MessagePiece::get_header_size() + key_size + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(key_offset);
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(uint32_t)
+                            + sizeof(uint32_t) + sizeof(key_offset);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(AriaMessage::SEARCH_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(AriaMessage::SEARCH_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -48,8 +55,12 @@ class AriaMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_reserve_message(Message &message, ITable &table, uint32_t tid, const void *key,
-                                           uint32_t epoch, bool is_write) {
+    static std::size_t new_reserve_message(Message& message,
+                                           ITable& table,
+                                           uint32_t tid,
+                                           const void* key,
+                                           uint32_t epoch,
+                                           bool is_write) {
         /*
          * The structure of a reserve request: (primary key, tid, epoch,
          * is_write)
@@ -57,10 +68,13 @@ class AriaMessageFactory {
 
         auto key_size = table.key_size();
 
-        auto message_size =
-            MessagePiece::get_header_size() + key_size + sizeof(uint32_t) + sizeof(epoch) + sizeof(bool);
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(uint32_t)
+                            + sizeof(epoch) + sizeof(bool);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(AriaMessage::RESERVE_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(AriaMessage::RESERVE_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -70,8 +84,13 @@ class AriaMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_check_message(Message &message, ITable &table, uint32_t tid, uint32_t tid_offset,
-                                         const void *key, uint32_t epoch, bool is_write) {
+    static std::size_t new_check_message(Message& message,
+                                         ITable& table,
+                                         uint32_t tid,
+                                         uint32_t tid_offset,
+                                         const void* key,
+                                         uint32_t epoch,
+                                         bool is_write) {
         /*
          * The structure of a check request: (primary key, tid, tid_offset,
          * epoch, is_write)
@@ -79,10 +98,13 @@ class AriaMessageFactory {
 
         auto key_size = table.key_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(uint32_t) + sizeof(uint32_t) +
-                            sizeof(epoch) + sizeof(bool);
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(uint32_t)
+                            + sizeof(uint32_t) + sizeof(epoch) + sizeof(bool);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(AriaMessage::CHECK_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(AriaMessage::CHECK_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -92,7 +114,8 @@ class AriaMessageFactory {
         return message_size;
     }
 
-    static std::size_t new_write_message(Message &message, ITable &table, const void *key, const void *value) {
+    static std::size_t
+    new_write_message(Message& message, ITable& table, const void* key, const void* value) {
         /*
          * The structure of a write request: (primary key, field value)
          */
@@ -102,7 +125,10 @@ class AriaMessageFactory {
 
         auto message_size = MessagePiece::get_header_size() + key_size + field_size;
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(AriaMessage::WRITE_REQUEST), message_size, table.tableID(), table.partitionID());
+            static_cast<uint32_t>(AriaMessage::WRITE_REQUEST),
+            message_size,
+            table.tableID(),
+            table.partitionID());
 
         Encoder encoder(message.data);
         encoder << message_piece_header;
@@ -117,8 +143,10 @@ class AriaMessageHandler {
     using Transaction = AriaTransaction;
 
   public:
-    static void search_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                       std::vector<std::unique_ptr<Transaction>> &txns) {
+    static void search_request_handler(MessagePiece inputPiece,
+                                       Message& responseMessage,
+                                       ITable& table,
+                                       std::vector<std::unique_ptr<Transaction>>& txns) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(AriaMessage::SEARCH_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
@@ -136,11 +164,12 @@ class AriaMessageHandler {
         auto stringPiece = inputPiece.toStringPiece();
         uint32_t tid, tid_offset, key_offset;
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size + sizeof(tid) + sizeof(tid_offset) + sizeof(key_offset));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(tid) + sizeof(tid_offset)
+                      + sizeof(key_offset));
 
         // get row, tid and offset
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         auto row = table.search(key);
 
         stringPiece.remove_prefix(key_size);
@@ -150,26 +179,32 @@ class AriaMessageHandler {
         DCHECK(dec.size() == 0);
 
         // prepare response message header
-        auto message_size =
-            MessagePiece::get_header_size() + value_size + sizeof(tid) + sizeof(tid_offset) + sizeof(key_offset);
+        auto message_size = MessagePiece::get_header_size() + value_size + sizeof(tid)
+                            + sizeof(tid_offset) + sizeof(key_offset);
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(AriaMessage::SEARCH_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(AriaMessage::SEARCH_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
 
         // reserve size for read
         responseMessage.data.append(value_size, 0);
-        void *dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
+        void* dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
         // read to message buffer
         AriaHelper::read(row, dest, value_size);
         encoder << tid << tid_offset << key_offset;
         responseMessage.flush();
     }
 
-    static void search_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                        std::vector<std::unique_ptr<Transaction>> &txns) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(AriaMessage::SEARCH_RESPONSE));
+    static void search_response_handler(MessagePiece inputPiece,
+                                        Message& responseMessage,
+                                        ITable& table,
+                                        std::vector<std::unique_ptr<Transaction>>& txns) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(AriaMessage::SEARCH_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -184,8 +219,9 @@ class AriaMessageHandler {
 
         uint32_t tid, tid_offset, key_offset;
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + value_size + sizeof(tid) + sizeof(tid_offset) + sizeof(key_offset));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + value_size + sizeof(tid) + sizeof(tid_offset)
+                      + sizeof(key_offset));
 
         StringPiece stringPiece = inputPiece.toStringPiece();
         stringPiece.remove_prefix(value_size);
@@ -196,16 +232,19 @@ class AriaMessageHandler {
         CHECK(txns[tid_offset]->id == tid);
         CHECK(key_offset < txns[tid_offset]->readSet.size());
 
-        AriaRWKey &readKey = txns[tid_offset]->readSet[key_offset];
+        AriaRWKey& readKey = txns[tid_offset]->readSet[key_offset];
         dec = Decoder(inputPiece.toStringPiece());
         dec.read_n_bytes(readKey.get_value(), value_size);
         txns[tid_offset]->pendingResponses--;
         txns[tid_offset]->network_size += inputPiece.get_message_length();
     }
 
-    static void reserve_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                        std::vector<std::unique_ptr<Transaction>> &txns) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(AriaMessage::RESERVE_REQUEST));
+    static void reserve_request_handler(MessagePiece inputPiece,
+                                        Message& responseMessage,
+                                        ITable& table,
+                                        std::vector<std::unique_ptr<Transaction>>& txns) {
+        DCHECK(inputPiece.get_message_type()
+               == static_cast<uint32_t>(AriaMessage::RESERVE_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
         DCHECK(table_id == table.tableID());
@@ -221,12 +260,13 @@ class AriaMessageHandler {
         uint32_t tid, epoch;
         bool is_write;
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + key_size + sizeof(tid) + sizeof(epoch) + sizeof(is_write));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(tid) + sizeof(epoch)
+                      + sizeof(is_write));
 
         // get metadata, tid, epoch and is_write
-        const void *key = stringPiece.data();
-        std::atomic<uint64_t> &metadata = *table.search_metadata(key);
+        const void* key = stringPiece.data();
+        std::atomic<uint64_t>& metadata = *table.search_metadata(key);
 
         stringPiece.remove_prefix(key_size);
         star::Decoder dec(stringPiece);
@@ -241,8 +281,10 @@ class AriaMessageHandler {
         }
     }
 
-    static void check_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                      std::vector<std::unique_ptr<Transaction>> &txns) {
+    static void check_request_handler(MessagePiece inputPiece,
+                                      Message& responseMessage,
+                                      ITable& table,
+                                      std::vector<std::unique_ptr<Transaction>>& txns) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(AriaMessage::CHECK_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
@@ -261,11 +303,12 @@ class AriaMessageHandler {
         uint32_t tid, tid_offset, epoch;
         bool is_write;
 
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(tid) +
-                                                      sizeof(tid_offset) + sizeof(epoch) + sizeof(is_write));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(tid) + sizeof(tid_offset)
+                      + sizeof(epoch) + sizeof(is_write));
 
         // get row, tid and offset
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         uint64_t metadata = table.search_metadata(key)->load();
 
         stringPiece.remove_prefix(key_size);
@@ -301,9 +344,13 @@ class AriaMessageHandler {
         }
 
         // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(tid) + sizeof(tid_offset) + sizeof(bool) * 4;
+        auto message_size =
+            MessagePiece::get_header_size() + sizeof(tid) + sizeof(tid_offset) + sizeof(bool) * 4;
         auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(AriaMessage::CHECK_RESPONSE), message_size, table_id, partition_id);
+            static_cast<uint32_t>(AriaMessage::CHECK_RESPONSE),
+            message_size,
+            table_id,
+            partition_id);
 
         star::Encoder encoder(responseMessage.data);
         encoder << message_piece_header;
@@ -311,8 +358,10 @@ class AriaMessageHandler {
         responseMessage.flush();
     }
 
-    static void check_response_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                       std::vector<std::unique_ptr<Transaction>> &txns) {
+    static void check_response_handler(MessagePiece inputPiece,
+                                       Message& responseMessage,
+                                       ITable& table,
+                                       std::vector<std::unique_ptr<Transaction>>& txns) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(AriaMessage::CHECK_RESPONSE));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
@@ -328,8 +377,9 @@ class AriaMessageHandler {
         bool is_write;
         bool waw, war, raw;
 
-        DCHECK(inputPiece.get_message_length() ==
-               MessagePiece::get_header_size() + sizeof(tid) + sizeof(tid_offset) + 4 * sizeof(bool));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(tid) + sizeof(tid_offset)
+                      + 4 * sizeof(bool));
 
         StringPiece stringPiece = inputPiece.toStringPiece();
         Decoder dec(stringPiece);
@@ -358,8 +408,10 @@ class AriaMessageHandler {
         txns[tid_offset]->network_size += inputPiece.get_message_length();
     }
 
-    static void write_request_handler(MessagePiece inputPiece, Message &responseMessage, ITable &table,
-                                      std::vector<std::unique_ptr<Transaction>> &txns) {
+    static void write_request_handler(MessagePiece inputPiece,
+                                      Message& responseMessage,
+                                      ITable& table,
+                                      std::vector<std::unique_ptr<Transaction>>& txns) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(AriaMessage::WRITE_REQUEST));
         auto table_id = inputPiece.get_table_id();
         auto partition_id = inputPiece.get_partition_id();
@@ -373,11 +425,12 @@ class AriaMessageHandler {
          * The structure of a write response: null
          */
 
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + field_size);
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + field_size);
 
         auto stringPiece = inputPiece.toStringPiece();
 
-        const void *key = stringPiece.data();
+        const void* key = stringPiece.data();
         stringPiece.remove_prefix(key_size);
         auto valueStringPiece = stringPiece;
         stringPiece.remove_prefix(field_size);
@@ -385,10 +438,11 @@ class AriaMessageHandler {
         table.deserialize_value(key, valueStringPiece);
     }
 
-    static std::vector<
-        std::function<void(MessagePiece, Message &, ITable &, std::vector<std::unique_ptr<Transaction>> &)>>
+    static std::vector<std::function<
+        void(MessagePiece, Message&, ITable&, std::vector<std::unique_ptr<Transaction>>&)>>
     get_message_handlers() {
-        std::vector<std::function<void(MessagePiece, Message &, ITable &, std::vector<std::unique_ptr<Transaction>> &)>>
+        std::vector<std::function<void(
+            MessagePiece, Message&, ITable&, std::vector<std::unique_ptr<Transaction>>&)>>
             v;
         v.resize(static_cast<int>(ControlMessage::NFIELDS));
         v.push_back(search_request_handler);

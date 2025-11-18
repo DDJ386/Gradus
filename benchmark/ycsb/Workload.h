@@ -23,7 +23,10 @@ template <class Transaction> class Workload {
     using RandomType = Random;
     using StorageType = Storage;
 
-    Workload(std::size_t coordinator_id, DatabaseType &db, RandomType &random, Partitioner &partitioner)
+    Workload(std::size_t coordinator_id,
+             DatabaseType& db,
+             RandomType& random,
+             Partitioner& partitioner)
         : coordinator_id(coordinator_id), db(db), random(random), partitioner(partitioner) {}
 
     static uint64_t next_transaction_id(uint64_t coordinator_id, uint64_t cluster_worker_id) {
@@ -31,11 +34,14 @@ template <class Transaction> class Workload {
         constexpr int worker_id_offset = 32;
         static std::atomic<int64_t> tid_static{1};
         auto tid = tid_static.fetch_add(1);
-        return (coordinator_id << coordinator_id_offset) | (cluster_worker_id << worker_id_offset) | tid;
+        return (coordinator_id << coordinator_id_offset) | (cluster_worker_id << worker_id_offset)
+               | tid;
     }
 
-    std::unique_ptr<TransactionType> next_transaction(ContextType &context, std::size_t partition_id,
-                                                      std::size_t worker_id, std::size_t granule_id = 0) {
+    std::unique_ptr<TransactionType> next_transaction(ContextType& context,
+                                                      std::size_t partition_id,
+                                                      std::size_t worker_id,
+                                                      std::size_t granule_id = 0) {
         int x = random.uniform_dist(1, 100);
         std::unique_ptr<TransactionType> p;
 
@@ -47,27 +53,27 @@ template <class Transaction> class Workload {
         random.set_seed(random_seed);
         if (context.workloadType == YCSBWorkloadType::MIXED) {
             if (x <= 80) {
-                p = std::make_unique<Scan<Transaction>>(coordinator_id, partition_id, granule_id, db, context, random,
-                                                        partitioner);
+                p = std::make_unique<Scan<Transaction>>(
+                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
             } else if (x <= 90) {
-                p = std::make_unique<Insert<Transaction>>(coordinator_id, partition_id, granule_id, db, context, random,
-                                                          partitioner);
+                p = std::make_unique<Insert<Transaction>>(
+                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
             } else {
-                p = std::make_unique<Delete<Transaction>>(coordinator_id, partition_id, granule_id, db, context, random,
-                                                          partitioner);
+                p = std::make_unique<Delete<Transaction>>(
+                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
             }
         } else if (context.workloadType == YCSBWorkloadType::RMW) {
-            p = std::make_unique<ReadModifyWrite<Transaction>>(coordinator_id, partition_id, granule_id, db, context,
-                                                               random, partitioner);
+            p = std::make_unique<ReadModifyWrite<Transaction>>(
+                coordinator_id, partition_id, granule_id, db, context, random, partitioner);
         } else if (context.workloadType == YCSBWorkloadType::SCAN) {
-            p = std::make_unique<Scan<Transaction>>(coordinator_id, partition_id, granule_id, db, context, random,
-                                                    partitioner);
+            p = std::make_unique<Scan<Transaction>>(
+                coordinator_id, partition_id, granule_id, db, context, random, partitioner);
         } else if (context.workloadType == YCSBWorkloadType::INSERT) {
-            p = std::make_unique<Insert<Transaction>>(coordinator_id, partition_id, granule_id, db, context, random,
-                                                      partitioner);
+            p = std::make_unique<Insert<Transaction>>(
+                coordinator_id, partition_id, granule_id, db, context, random, partitioner);
         } else if (context.workloadType == YCSBWorkloadType::DELETE) {
-            p = std::make_unique<Delete<Transaction>>(coordinator_id, partition_id, granule_id, db, context, random,
-                                                      partitioner);
+            p = std::make_unique<Delete<Transaction>>(
+                coordinator_id, partition_id, granule_id, db, context, random, partitioner);
         } else {
             CHECK(0);
         }
@@ -76,7 +82,8 @@ template <class Transaction> class Workload {
         return p;
     }
 
-    std::unique_ptr<TransactionType> deserialize_from_raw(ContextType &context, const std::string &data) {
+    std::unique_ptr<TransactionType> deserialize_from_raw(ContextType& context,
+                                                          const std::string& data) {
         Decoder decoder(data);
         uint64_t seed;
         std::size_t ith_replica;
@@ -88,8 +95,8 @@ template <class Transaction> class Workload {
 
         // std::vector<int32_t> partitions_from_command, granules_from_command;
         // int32_t granule_count = 0;
-        decoder >> transaction_id >> straggler_wait_time >> ith_replica >> seed >> partition_id >> granule_id >>
-            partition_count;
+        decoder >> transaction_id >> straggler_wait_time >> ith_replica >> seed >> partition_id
+            >> granule_id >> partition_count;
         // for (int32_t i = 0; i < partition_count; ++i){
         //   int32_t p;
         //   decoder >> p;
@@ -104,8 +111,15 @@ template <class Transaction> class Workload {
         RandomType random;
         random.set_seed(seed);
 
-        std::unique_ptr<TransactionType> p = std::make_unique<ReadModifyWrite<Transaction>>(
-            coordinator_id, partition_id, granule_id, db, context, random, partitioner, ith_replica);
+        std::unique_ptr<TransactionType> p =
+            std::make_unique<ReadModifyWrite<Transaction>>(coordinator_id,
+                                                           partition_id,
+                                                           granule_id,
+                                                           db,
+                                                           context,
+                                                           random,
+                                                           partitioner,
+                                                           ith_replica);
         p->txn_random_seed_start = seed;
         DCHECK(p->get_partition_count() == partition_count);
         // std::vector<int32_t> partitions, granules;
@@ -128,13 +142,13 @@ template <class Transaction> class Workload {
     }
 
     // this function is co-designed with the TEST workload
-    void perform_correctness_test(ContextType &context) {}
+    void perform_correctness_test(ContextType& context) {}
 
   private:
     std::size_t coordinator_id;
-    DatabaseType &db;
-    RandomType &random;
-    Partitioner &partitioner;
+    DatabaseType& db;
+    RandomType& random;
+    Partitioner& partitioner;
 };
 
 } // namespace ycsb

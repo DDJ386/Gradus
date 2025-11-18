@@ -13,8 +13,8 @@ class SpinLock {
     // constructors
     SpinLock() = default;
 
-    SpinLock(const SpinLock &) = delete;            // non construction-copyable
-    SpinLock &operator=(const SpinLock &) = delete; // non copyable
+    SpinLock(const SpinLock&) = delete;            // non construction-copyable
+    SpinLock& operator=(const SpinLock&) = delete; // non copyable
 
     // Modifiers
     void lock() {
@@ -25,7 +25,7 @@ class SpinLock {
     void unlock() { lock_.clear(std::memory_order_release); }
 
     // friend declaration
-    friend std::ostream &operator<<(std::ostream &, const SpinLock &);
+    friend std::ostream& operator<<(std::ostream&, const SpinLock&);
 
   private:
     std::atomic_flag lock_ = ATOMIC_FLAG_INIT;

@@ -57,7 +57,9 @@ DEFINE_bool(lotus_async_repl, false, "Lotus async replication");
 DEFINE_int32(lotus_checkpoint, 0, "Lotus COW checkpoint scheme");
 DEFINE_string(lotus_checkpoint_location, "", "Path to store checkpoint files");
 DEFINE_double(stragglers_zipf_factor, 0, "straggler zipfian factor");
-DEFINE_int32(sender_group_nop_count, 40000, "# nop insts to executes during TCP sender message grouping");
+DEFINE_int32(sender_group_nop_count,
+             40000,
+             "# nop insts to executes during TCP sender message grouping");
 DEFINE_int32(granule_count, 1, "# granules in a partition");
 DEFINE_bool(hstore_active_active, false, "H-Store style active-active replication");
 
@@ -71,8 +73,11 @@ DEFINE_string(migration_policy, "Eagerly", "Pasha data migration policy");
 DEFINE_string(when_to_move_out, "Reactive", "When to move data out");
 DEFINE_uint64(hw_cc_budget, 1024 * 1024 * 200, "budget for the hardware cache-coherent region");
 
-DEFINE_bool(enable_phantom_detection, true, "TwoPLPasha enables phantom detection (next-key locking)");
-DEFINE_bool(model_cxl_search_overhead, false,
+DEFINE_bool(enable_phantom_detection,
+            true,
+            "TwoPLPasha enables phantom detection (next-key locking)");
+DEFINE_bool(model_cxl_search_overhead,
+            false,
             "Model the overhead of local operations always searching through the CXL indexes");
 
 DEFINE_bool(enable_scc, true, "enable software cache-coherence");
@@ -98,13 +103,13 @@ DEFINE_int64(n_nop, 0, "total number of nop");
 // ./main --logtostderr=1 --id=1 --servers="127.0.0.1:10010;127.0.0.1:10011"
 // cmake -DCMAKE_BUILD_TYPE=Release
 
-void check_context(star::ycsb::Context &context) {
+void check_context(star::ycsb::Context& context) {
     // CXL transport supports single consumer only
     if (context.use_cxl_transport == true)
         DCHECK(context.io_thread_num == 1);
 }
 
-int main(int argc, char *argv[]) {
+int main(int argc, char* argv[]) {
     google::InitGoogleLogging(argv[0]);
     google::InstallFailureSignalHandler();
     google::ParseCommandLineFlags(&argc, &argv, true);
@@ -140,7 +145,8 @@ int main(int argc, char *argv[]) {
 
     LOG(INFO) << "RW_RATIO = " << context.readWriteRatio << ", ZIPF_THETA = " << FLAGS_zipf
               << ", CROSS_RATIO = " << context.crossPartitionProbability;
-    LOG(INFO) << "checkpoint " << context.lotus_checkpoint << " to " << context.lotus_checkpoint_location;
+    LOG(INFO) << "checkpoint " << context.lotus_checkpoint << " to "
+              << context.lotus_checkpoint_location;
     LOG(INFO) << "cross_part_num " << FLAGS_cross_part_num;
     LOG(INFO) << "lotus_sp_parallel_exec_commit " << FLAGS_lotus_sp_parallel_exec_commit;
     LOG(INFO) << "granules_per_partition " << context.granules_per_partition;
@@ -153,7 +159,8 @@ int main(int argc, char *argv[]) {
     }
 
     if (FLAGS_stragglers_zipf_factor > 0) {
-        star::Zipf::globalZipfForStraggler().init(context.straggler_num_txn_len, FLAGS_stragglers_zipf_factor);
+        star::Zipf::globalZipfForStraggler().init(context.straggler_num_txn_len,
+                                                  FLAGS_stragglers_zipf_factor);
     }
 
     check_context(context);
