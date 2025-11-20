@@ -14,6 +14,7 @@
 #include "core/Checkpoint.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
 #include "protocol/SundialPasha/SundialPashaMetadata.h"
 #include "protocol/TwoPL/TwoPLMetadata.h"
@@ -120,6 +121,13 @@ class Database {
                                                                       ycsb::ValueComparator,
                                                                       MetaInitFuncSundialPasha>>(
                     ycsbTableID, partitionID));
+            } else if (context.protocol == "Gradus") {
+                tbl_ycsb_vec.push_back(
+                    std::make_unique<TableBTreeOLC<ycsb::key,
+                                                   ycsb::value,
+                                                   ycsb::KeyComparator,
+                                                   ycsb::ValueComparator,
+                                                   MetaInitFuncGradus>>(ycsbTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_ycsb_vec.push_back(
                     std::make_unique<TableBTreeOLC<ycsb::key,

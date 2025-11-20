@@ -7,8 +7,8 @@ set(CMAKE_CXX_COMPILER clang++-15)
 set(CMAKE_C_COMPILER_LAUNCHER ccache)
 set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
 
-set(CMAKE_C_INCLUDE_WHAT_YOU_USE iwyu)
-set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE iwyu)
+# set(CMAKE_C_INCLUDE_WHAT_YOU_USE iwyu)
+# set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE iwyu)
 
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -64,3 +64,7 @@ add_custom_target(
     ${ALL_SOURCE_FILES}
 )
 
+add_executable(playground playground.cpp)
+target_link_libraries(playground PRIVATE tigon_build_options)
+
+add_subdirectory(tests)

@@ -4,12 +4,19 @@
 
 #pragma once
 
+#include "common/SpinLock.h"
 #include "cxlalloc.h"
+
+#include <glog/logging.h>
 
 #include <atomic>
 #include <cstddef>
-#include <glog/logging.h>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <new>
 #include <type_traits>
+#include <utility>
 
 namespace star {
 
@@ -230,5 +237,119 @@ class CXLMemory {
 };
 
 inline CXLMemory cxl_memory;
+/**
+ * @brief Helper tracking memory usage.
+ */
+struct MemoryUsage {
+    void add_usage(uint64_t usage) {
+        std::lock_guard<SpinLock> lock(_l);
+        current_usage += usage;
+        if (current_usage > peak_usage) {
+            peak_usage = current_usage;
+        }
+    }
+
+    void sub_usage(uint64_t usage) {
+        std::lock_guard<SpinLock> lock(_l);
+        current_usage -= usage;
+    }
+
+    uint64_t current_usage{0};
+    uint64_t peak_usage{0};
+
+  private:
+    SpinLock _l;
+};
+
+inline MemoryUsage HWcc; // Hardware CC usage tracker
+inline MemoryUsage SWcc; // Software CC usage tracker
+
+/**
+ * @brief STL-compatible allocator backed by CXL memory.
+ * @tparam T Object type.
+ * @tparam US MemoryUsage tracker instance.
+ */
+template <typename T, MemoryUsage& US> class CXLAllocator {
+
+  public:
+    using value_type = T;
+    using is_always_equal = std::true_type;
+
+    constexpr CXLAllocator() noexcept : usage_tracker(US) {}
+
+    constexpr CXLAllocator(const CXLAllocator&) noexcept = default;
+
+    template <class U> constexpr CXLAllocator(const CXLAllocator<U, US>& other) noexcept;
+
+    template <class U> struct rebind { using other = CXLAllocator<U, US>; };
+
+    constexpr value_type* allocate(std::size_t n) {
+        void* p = cxlalloc_malloc(n * sizeof(T));
+
+        if (!p)
+            throw std::bad_alloc();
+        usage_tracker.add_usage(n * sizeof(T));
+        return static_cast<value_type*>(p);
+    }
+
+    constexpr void deallocate(value_type* p, std::size_t n) const {
+        if (!p)
+            return;
+
+        cxlalloc_free(p);
+        usage_tracker.sub_usage(n * sizeof(T));
+    }
+
+    constexpr const MemoryUsage& get_usage_tracker() const { return usage_tracker; }
+
+  private:
+    MemoryUsage& usage_tracker;
+};
+
+/**
+ * @brief Deleter for std::unique_ptr using CXLAllocator.
+ * @tparam T Object type.
+ * @tparam US MemoryUsage tracker.
+ */
+template <typename T, MemoryUsage& US> class CXLDeleter {
+  public:
+    constexpr CXLDeleter() noexcept : allocator() {}
+    constexpr CXLDeleter(const CXLAllocator<T, US>& alloc) noexcept : allocator(alloc) {}
+    template <typename U, typename = std::enable_if_t<std::is_convertible_v<U*, T*>>>
+    constexpr CXLDeleter(const CXLDeleter<U, US>& d) noexcept {}
+
+    constexpr void operator()(T* ptr) noexcept {
+        if (ptr) {
+            std::allocator_traits<CXLAllocator<T, US>>::destroy(allocator, ptr);
+            std::allocator_traits<CXLAllocator<T, US>>::deallocate(allocator, ptr, 1);
+        }
+    }
+
+  private:
+    CXLAllocator<T, US> allocator;
+};
+
+/**
+ * @brief Convenience alias for unique_ptr with CXLDeleter.
+ */
+template <class T, MemoryUsage& US> using cxl_unique_ptr = std::unique_ptr<T, CXLDeleter<T, US>>;
+
+/**
+ * @brief Construct an object in CXL memory and wrap it in std::unique_ptr with CXLDeleter.
+ * @tparam T Object type.
+ * @tparam M MemoryUsage tracker.
+ * @param args Constructor arguments.
+ * @return CXLUniquePtr<T, M>
+ * @throws std::bad_alloc if allocation fails.
+ */
+template <typename T, MemoryUsage& M, typename... Args>
+cxl_unique_ptr<T, M> make_cxl_unique(Args&&... args) {
+    CXLAllocator<T, M> allocator;
+    T* raw_ptr = allocator.allocate(1);
+    if (!raw_ptr)
+        throw std::bad_alloc();
+    new (raw_ptr) T(std::forward<Args>(args)...);
+    return cxl_unique_ptr<T, M>(raw_ptr, CXLDeleter<T, M>(allocator));
+}
 
 } // namespace star

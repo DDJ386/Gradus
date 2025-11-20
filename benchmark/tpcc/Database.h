@@ -25,6 +25,7 @@
 #include "core/Checkpoint.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
 #include "protocol/SundialPasha/SundialPashaMetadata.h"
 #include "protocol/TwoPL/TwoPLMetadata.h"
@@ -48,7 +49,7 @@ class Database {
         return table_num;
     }
 
-    std::size_t get_table_num_per_partition() { return 11; }
+    std::size_t get_table_num_per_partition() { return TPCC_TABLE_NUM; }
 
     ITable* find_table(std::size_t table_id, std::size_t partition_id) {
         DCHECK(table_id < tbl_vecs.size());
@@ -142,7 +143,7 @@ class Database {
                   << " milliseconds.";
     }
 
-    void initialize(const Context& context) {
+    void initialize(const ContextType& context) {
         if (context.lotus_checkpoint
                 == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
             || context.lotus_checkpoint
@@ -165,686 +166,101 @@ class Database {
 
         for (auto partitionID = 0u; partitionID < partitionNum; partitionID++) {
             auto warehouseTableID = warehouse::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<warehouse::key,
-                                                   warehouse::value,
-                                                   warehouse::KeyComparator,
-                                                   warehouse::ValueComparator,
-                                                   MetaInitFuncSundial>>(warehouseTableID,
-                                                                         partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<warehouse::key,
-                                                   warehouse::value,
-                                                   warehouse::KeyComparator,
-                                                   warehouse::ValueComparator,
-                                                   MetaInitFuncSundialPasha>>(warehouseTableID,
-                                                                              partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<warehouse::key,
-                                                   warehouse::value,
-                                                   warehouse::KeyComparator,
-                                                   warehouse::ValueComparator,
-                                                   MetaInitFuncTwoPL>>(warehouseTableID,
-                                                                       partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<warehouse::key,
-                                                   warehouse::value,
-                                                   warehouse::KeyComparator,
-                                                   warehouse::ValueComparator,
-                                                   MetaInitFuncTwoPLPasha>>(warehouseTableID,
-                                                                            partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_warehouse_vec.push_back(
-                    std::make_unique<TableBTreeOLC<warehouse::key,
-                                                   warehouse::value,
-                                                   warehouse::KeyComparator,
-                                                   warehouse::ValueComparator>>(warehouseTableID,
-                                                                                partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_warehouse_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        warehouse::key,
-                                                        warehouse::value,
-                                                        warehouse::KeyComparator,
-                                                        warehouse::ValueComparator>>(
-                            warehouseTableID, partitionID));
-                } else {
-                    tbl_warehouse_vec.push_back(
-                        std::make_unique<HStoreTable<warehouse::key,
-                                                     warehouse::value,
-                                                     warehouse::KeyComparator,
-                                                     warehouse::ValueComparator>>(warehouseTableID,
-                                                                                  partitionID));
-                }
-            }
+            tbl_warehouse_vec.push_back(make_cxl_unique<TableBTreeOLC<warehouse::key,
+                                                                      warehouse::value,
+                                                                      warehouse::KeyComparator,
+                                                                      warehouse::ValueComparator,
+                                                                      MetaInitFuncGradus>,
+                                                        SWcc>(warehouseTableID, partitionID));
 
             auto districtTableID = district::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_district_vec.push_back(std::make_unique<TableBTreeOLC<district::key,
-                                                                          district::value,
-                                                                          district::KeyComparator,
-                                                                          district::ValueComparator,
-                                                                          MetaInitFuncSundial>>(
-                    districtTableID, partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_district_vec.push_back(
-                    std::make_unique<TableBTreeOLC<district::key,
-                                                   district::value,
-                                                   district::KeyComparator,
-                                                   district::ValueComparator,
-                                                   MetaInitFuncSundialPasha>>(districtTableID,
-                                                                              partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_district_vec.push_back(std::make_unique<TableBTreeOLC<district::key,
-                                                                          district::value,
-                                                                          district::KeyComparator,
-                                                                          district::ValueComparator,
-                                                                          MetaInitFuncTwoPL>>(
-                    districtTableID, partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_district_vec.push_back(std::make_unique<TableBTreeOLC<district::key,
-                                                                          district::value,
-                                                                          district::KeyComparator,
-                                                                          district::ValueComparator,
-                                                                          MetaInitFuncTwoPLPasha>>(
-                    districtTableID, partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_district_vec.push_back(
-                    std::make_unique<TableBTreeOLC<district::key,
-                                                   district::value,
-                                                   district::KeyComparator,
-                                                   district::ValueComparator>>(districtTableID,
-                                                                               partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_district_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        district::key,
-                                                        district::value,
-                                                        district::KeyComparator,
-                                                        district::ValueComparator>>(districtTableID,
-                                                                                    partitionID));
-                } else {
-                    tbl_district_vec.push_back(
-                        std::make_unique<HStoreTable<district::key,
-                                                     district::value,
-                                                     district::KeyComparator,
-                                                     district::ValueComparator>>(districtTableID,
-                                                                                 partitionID));
-                }
-            }
+            tbl_district_vec.push_back(make_cxl_unique<TableBTreeOLC<district::key,
+                                                                     district::value,
+                                                                     district::KeyComparator,
+                                                                     district::ValueComparator,
+                                                                     MetaInitFuncGradus>,
+                                                       SWcc>(districtTableID, partitionID));
 
             auto customerTableID = customer::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_customer_vec.push_back(std::make_unique<TableBTreeOLC<customer::key,
-                                                                          customer::value,
-                                                                          customer::KeyComparator,
-                                                                          customer::ValueComparator,
-                                                                          MetaInitFuncSundial>>(
-                    customerTableID, partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_customer_vec.push_back(
-                    std::make_unique<TableBTreeOLC<customer::key,
-                                                   customer::value,
-                                                   customer::KeyComparator,
-                                                   customer::ValueComparator,
-                                                   MetaInitFuncSundialPasha>>(customerTableID,
-                                                                              partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_customer_vec.push_back(std::make_unique<TableBTreeOLC<customer::key,
-                                                                          customer::value,
-                                                                          customer::KeyComparator,
-                                                                          customer::ValueComparator,
-                                                                          MetaInitFuncTwoPL>>(
-                    customerTableID, partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_customer_vec.push_back(std::make_unique<TableBTreeOLC<customer::key,
-                                                                          customer::value,
-                                                                          customer::KeyComparator,
-                                                                          customer::ValueComparator,
-                                                                          MetaInitFuncTwoPLPasha>>(
-                    customerTableID, partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_customer_vec.push_back(
-                    std::make_unique<TableBTreeOLC<customer::key,
-                                                   customer::value,
-                                                   customer::KeyComparator,
-                                                   customer::ValueComparator>>(customerTableID,
-                                                                               partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_customer_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        customer::key,
-                                                        customer::value,
-                                                        customer::KeyComparator,
-                                                        customer::ValueComparator>>(customerTableID,
-                                                                                    partitionID));
-                } else {
-                    tbl_customer_vec.push_back(
-                        std::make_unique<HStoreTable<customer::key,
-                                                     customer::value,
-                                                     customer::KeyComparator,
-                                                     customer::ValueComparator>>(customerTableID,
-                                                                                 partitionID));
-                }
-            }
+            tbl_customer_vec.push_back(make_cxl_unique<TableBTreeOLC<customer::key,
+                                                                     customer::value,
+                                                                     customer::KeyComparator,
+                                                                     customer::ValueComparator,
+                                                                     MetaInitFuncGradus>,
+                                                       SWcc>(customerTableID, partitionID));
 
             auto customerNameIdxTableID = customer_name_idx::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  customer_name_idx::key,
-                                                  customer_name_idx::value,
-                                                  customer_name_idx::KeyComparator,
-                                                  customer_name_idx::ValueComparator,
-                                                  MetaInitFuncSundial>>(customerNameIdxTableID,
-                                                                        partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  customer_name_idx::key,
-                                                  customer_name_idx::value,
-                                                  customer_name_idx::KeyComparator,
-                                                  customer_name_idx::ValueComparator,
-                                                  MetaInitFuncSundialPasha>>(customerNameIdxTableID,
-                                                                             partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  customer_name_idx::key,
-                                                  customer_name_idx::value,
-                                                  customer_name_idx::KeyComparator,
-                                                  customer_name_idx::ValueComparator,
-                                                  MetaInitFuncTwoPL>>(customerNameIdxTableID,
-                                                                      partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  customer_name_idx::key,
-                                                  customer_name_idx::value,
-                                                  customer_name_idx::KeyComparator,
-                                                  customer_name_idx::ValueComparator,
-                                                  MetaInitFuncTwoPLPasha>>(customerNameIdxTableID,
-                                                                           partitionID));
-            } else {
-                tbl_customer_name_idx_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  customer_name_idx::key,
-                                                  customer_name_idx::value,
-                                                  customer_name_idx::KeyComparator,
-                                                  customer_name_idx::ValueComparator>>(
-                        customerNameIdxTableID, partitionID));
-            }
+            tbl_customer_name_idx_vec.push_back(
+                make_cxl_unique<TableHashMap<997,
+                                             customer_name_idx::key,
+                                             customer_name_idx::value,
+                                             customer_name_idx::KeyComparator,
+                                             customer_name_idx::ValueComparator,
+                                             MetaInitFuncGradus>,
+                                SWcc>(customerNameIdxTableID, partitionID));
 
             auto historyTableID = history::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_history_vec.push_back(std::make_unique<TableBTreeOLC<history::key,
-                                                                         history::value,
-                                                                         history::KeyComparator,
-                                                                         history::ValueComparator,
-                                                                         MetaInitFuncSundial>>(
-                    historyTableID, partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_history_vec.push_back(std::make_unique<TableBTreeOLC<history::key,
-                                                                         history::value,
-                                                                         history::KeyComparator,
-                                                                         history::ValueComparator,
-                                                                         MetaInitFuncSundialPasha>>(
-                    historyTableID, partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_history_vec.push_back(std::make_unique<TableBTreeOLC<history::key,
-                                                                         history::value,
-                                                                         history::KeyComparator,
-                                                                         history::ValueComparator,
-                                                                         MetaInitFuncTwoPL>>(
-                    historyTableID, partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_history_vec.push_back(std::make_unique<TableBTreeOLC<history::key,
-                                                                         history::value,
-                                                                         history::KeyComparator,
-                                                                         history::ValueComparator,
-                                                                         MetaInitFuncTwoPLPasha>>(
-                    historyTableID, partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_history_vec.push_back(std::make_unique<TableBTreeOLC<history::key,
-                                                                         history::value,
-                                                                         history::KeyComparator,
-                                                                         history::ValueComparator>>(
-                    historyTableID, partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_history_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        history::key,
-                                                        history::value,
-                                                        history::KeyComparator,
-                                                        history::ValueComparator>>(historyTableID,
-                                                                                   partitionID));
-                } else {
-                    tbl_history_vec.push_back(
-                        std::make_unique<HStoreTable<history::key,
-                                                     history::value,
-                                                     history::KeyComparator,
-                                                     history::ValueComparator>>(historyTableID,
-                                                                                partitionID));
-                }
-            }
+            tbl_history_vec.push_back(make_cxl_unique<TableBTreeOLC<history::key,
+                                                                    history::value,
+                                                                    history::KeyComparator,
+                                                                    history::ValueComparator,
+                                                                    MetaInitFuncGradus>,
+                                                      SWcc>(historyTableID, partitionID));
 
             auto newOrderTableID = new_order::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<new_order::key,
-                                                   new_order::value,
-                                                   new_order::KeyComparator,
-                                                   new_order::ValueComparator,
-                                                   MetaInitFuncSundial>>(newOrderTableID,
-                                                                         partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<new_order::key,
-                                                   new_order::value,
-                                                   new_order::KeyComparator,
-                                                   new_order::ValueComparator,
-                                                   MetaInitFuncSundialPasha>>(newOrderTableID,
-                                                                              partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<new_order::key,
-                                                   new_order::value,
-                                                   new_order::KeyComparator,
-                                                   new_order::ValueComparator,
-                                                   MetaInitFuncTwoPL>>(newOrderTableID,
-                                                                       partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<new_order::key,
-                                                   new_order::value,
-                                                   new_order::KeyComparator,
-                                                   new_order::ValueComparator,
-                                                   MetaInitFuncTwoPLPasha>>(newOrderTableID,
-                                                                            partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_new_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<new_order::key,
-                                                   new_order::value,
-                                                   new_order::KeyComparator,
-                                                   new_order::ValueComparator>>(newOrderTableID,
-                                                                                partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_new_order_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        new_order::key,
-                                                        new_order::value,
-                                                        new_order::KeyComparator,
-                                                        new_order::ValueComparator>>(
-                            newOrderTableID, partitionID));
-                } else {
-                    tbl_new_order_vec.push_back(
-                        std::make_unique<HStoreTable<new_order::key,
-                                                     new_order::value,
-                                                     new_order::KeyComparator,
-                                                     new_order::ValueComparator>>(newOrderTableID,
-                                                                                  partitionID));
-                }
-            }
+            tbl_new_order_vec.push_back(make_cxl_unique<TableBTreeOLC<new_order::key,
+                                                                      new_order::value,
+                                                                      new_order::KeyComparator,
+                                                                      new_order::ValueComparator,
+                                                                      MetaInitFuncGradus>,
+                                                        SWcc>(newOrderTableID, partitionID));
 
             auto orderTableID = order::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key,
-                                                                       order::value,
-                                                                       order::KeyComparator,
-                                                                       order::ValueComparator,
-                                                                       MetaInitFuncSundial>>(
-                    orderTableID, partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key,
-                                                                       order::value,
-                                                                       order::KeyComparator,
-                                                                       order::ValueComparator,
-                                                                       MetaInitFuncSundialPasha>>(
-                    orderTableID, partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_order_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order::key,
-                                                   order::value,
-                                                   order::KeyComparator,
-                                                   order::ValueComparator,
-                                                   MetaInitFuncTwoPL>>(orderTableID, partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key,
-                                                                       order::value,
-                                                                       order::KeyComparator,
-                                                                       order::ValueComparator,
-                                                                       MetaInitFuncTwoPLPasha>>(
-                    orderTableID, partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key,
-                                                                       order::value,
-                                                                       order::KeyComparator,
-                                                                       order::ValueComparator>>(
-                    orderTableID, partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_order_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        order::key,
-                                                        order::value,
-                                                        order::KeyComparator,
-                                                        order::ValueComparator>>(orderTableID,
-                                                                                 partitionID));
-                } else {
-                    tbl_order_vec.push_back(std::make_unique<HStoreTable<order::key,
-                                                                         order::value,
-                                                                         order::KeyComparator,
-                                                                         order::ValueComparator>>(
-                        orderTableID, partitionID));
-                }
-            }
+            tbl_order_vec.push_back(make_cxl_unique<TableBTreeOLC<order::key,
+                                                                  order::value,
+                                                                  order::KeyComparator,
+                                                                  order::ValueComparator,
+                                                                  MetaInitFuncGradus>,
+                                                    SWcc>(orderTableID, partitionID));
 
             auto orderCustTableID = order_customer::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_customer::key,
-                                                   order_customer::value,
-                                                   order_customer::KeyComparator,
-                                                   order_customer::ValueComparator,
-                                                   MetaInitFuncSundial>>(orderCustTableID,
-                                                                         partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_customer::key,
-                                                   order_customer::value,
-                                                   order_customer::KeyComparator,
-                                                   order_customer::ValueComparator,
-                                                   MetaInitFuncSundialPasha>>(orderCustTableID,
-                                                                              partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_customer::key,
-                                                   order_customer::value,
-                                                   order_customer::KeyComparator,
-                                                   order_customer::ValueComparator,
-                                                   MetaInitFuncTwoPL>>(orderCustTableID,
-                                                                       partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_customer::key,
-                                                   order_customer::value,
-                                                   order_customer::KeyComparator,
-                                                   order_customer::ValueComparator,
-                                                   MetaInitFuncTwoPLPasha>>(orderCustTableID,
-                                                                            partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_order_cust_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_customer::key,
-                                                   order_customer::value,
-                                                   order_customer::KeyComparator,
-                                                   order_customer::ValueComparator>>(
-                        orderCustTableID, partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_order_cust_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        order_customer::key,
-                                                        order_customer::value,
-                                                        order_customer::KeyComparator,
-                                                        order_customer::ValueComparator>>(
-                            orderCustTableID, partitionID));
-                } else {
-                    tbl_order_cust_vec.push_back(
-                        std::make_unique<HStoreTable<order_customer::key,
-                                                     order_customer::value,
-                                                     order_customer::KeyComparator,
-                                                     order_customer::ValueComparator>>(
-                            orderCustTableID, partitionID));
-                }
-            }
+            tbl_order_cust_vec.push_back(
+                make_cxl_unique<TableBTreeOLC<order_customer::key,
+                                              order_customer::value,
+                                              order_customer::KeyComparator,
+                                              order_customer::ValueComparator,
+                                              MetaInitFuncGradus>,
+                                SWcc>(orderCustTableID, partitionID));
 
             auto orderLineTableID = order_line::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_line::key,
-                                                   order_line::value,
-                                                   order_line::KeyComparator,
-                                                   order_line::ValueComparator,
-                                                   MetaInitFuncSundial>>(orderLineTableID,
-                                                                         partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_line::key,
-                                                   order_line::value,
-                                                   order_line::KeyComparator,
-                                                   order_line::ValueComparator,
-                                                   MetaInitFuncSundialPasha>>(orderLineTableID,
-                                                                              partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_line::key,
-                                                   order_line::value,
-                                                   order_line::KeyComparator,
-                                                   order_line::ValueComparator,
-                                                   MetaInitFuncTwoPL>>(orderLineTableID,
-                                                                       partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_line::key,
-                                                   order_line::value,
-                                                   order_line::KeyComparator,
-                                                   order_line::ValueComparator,
-                                                   MetaInitFuncTwoPLPasha>>(orderLineTableID,
-                                                                            partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_order_line_vec.push_back(
-                    std::make_unique<TableBTreeOLC<order_line::key,
-                                                   order_line::value,
-                                                   order_line::KeyComparator,
-                                                   order_line::ValueComparator>>(orderLineTableID,
-                                                                                 partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_order_line_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        order_line::key,
-                                                        order_line::value,
-                                                        order_line::KeyComparator,
-                                                        order_line::ValueComparator>>(
-                            orderLineTableID, partitionID));
-                } else {
-                    tbl_order_line_vec.push_back(
-                        std::make_unique<HStoreTable<order_line::key,
-                                                     order_line::value,
-                                                     order_line::KeyComparator,
-                                                     order_line::ValueComparator>>(orderLineTableID,
-                                                                                   partitionID));
-                }
-            }
+            tbl_order_line_vec.push_back(make_cxl_unique<TableBTreeOLC<order_line::key,
+                                                                       order_line::value,
+                                                                       order_line::KeyComparator,
+                                                                       order_line::ValueComparator,
+                                                                       MetaInitFuncGradus>,
+                                                         SWcc>(orderLineTableID, partitionID));
 
             auto stockTableID = stock::tableID;
-            if (context.protocol == "Sundial") {
-                tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key,
-                                                                       stock::value,
-                                                                       stock::KeyComparator,
-                                                                       stock::ValueComparator,
-                                                                       MetaInitFuncSundial>>(
-                    stockTableID, partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key,
-                                                                       stock::value,
-                                                                       stock::KeyComparator,
-                                                                       stock::ValueComparator,
-                                                                       MetaInitFuncSundialPasha>>(
-                    stockTableID, partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_stock_vec.push_back(
-                    std::make_unique<TableBTreeOLC<stock::key,
-                                                   stock::value,
-                                                   stock::KeyComparator,
-                                                   stock::ValueComparator,
-                                                   MetaInitFuncTwoPL>>(stockTableID, partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
-                tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key,
-                                                                       stock::value,
-                                                                       stock::KeyComparator,
-                                                                       stock::ValueComparator,
-                                                                       MetaInitFuncTwoPLPasha>>(
-                    stockTableID, partitionID));
-            } else if (context.protocol != "HStore") {
-                tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key,
-                                                                       stock::value,
-                                                                       stock::KeyComparator,
-                                                                       stock::ValueComparator>>(
-                    stockTableID, partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_stock_vec.push_back(
-                        std::make_unique<HStoreCOWTable<997,
-                                                        stock::key,
-                                                        stock::value,
-                                                        stock::KeyComparator,
-                                                        stock::ValueComparator>>(stockTableID,
-                                                                                 partitionID));
-                } else {
-                    tbl_stock_vec.push_back(std::make_unique<HStoreTable<stock::key,
-                                                                         stock::value,
-                                                                         stock::KeyComparator,
-                                                                         stock::ValueComparator>>(
-                        stockTableID, partitionID));
-                }
-            }
+            tbl_stock_vec.push_back(make_cxl_unique<TableBTreeOLC<stock::key,
+                                                                  stock::value,
+                                                                  stock::KeyComparator,
+                                                                  stock::ValueComparator,
+                                                                  MetaInitFuncGradus>,
+                                                    SWcc>(stockTableID, partitionID));
         }
 
         auto itemTableID = item::tableID;
-        if (context.protocol == "Sundial") {
-            tbl_item_vec.push_back(
-                std::make_unique<TableBTreeOLC<item::key,
-                                               item::value,
-                                               item::KeyComparator,
-                                               item::ValueComparator,
-                                               MetaInitFuncSundial>>(itemTableID, 0));
-        } else if (context.protocol == "SundialPasha") {
-            tbl_item_vec.push_back(
-                std::make_unique<TableBTreeOLC<item::key,
-                                               item::value,
-                                               item::KeyComparator,
-                                               item::ValueComparator,
-                                               MetaInitFuncSundialPasha>>(itemTableID, 0));
-        } else if (context.protocol == "TwoPL") {
-            tbl_item_vec.push_back(
-                std::make_unique<TableBTreeOLC<item::key,
-                                               item::value,
-                                               item::KeyComparator,
-                                               item::ValueComparator,
-                                               MetaInitFuncTwoPL>>(itemTableID, 0));
-        } else if (context.protocol == "TwoPLPasha") {
-            tbl_item_vec.push_back(
-                std::make_unique<TableBTreeOLC<item::key,
-                                               item::value,
-                                               item::KeyComparator,
-                                               item::ValueComparator,
-                                               MetaInitFuncTwoPLPasha>>(itemTableID, 0));
-        } else if (context.protocol != "HStore") {
-            tbl_item_vec.push_back(
-                std::make_unique<TableBTreeOLC<item::key,
-                                               item::value,
-                                               item::KeyComparator,
-                                               item::ValueComparator>>(itemTableID, 0));
-        } else {
-            if (context.lotus_checkpoint
-                    == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                || context.lotus_checkpoint
-                       == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                || context.lotus_checkpoint
-                       == static_cast<int>(
-                           LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                tbl_item_vec.push_back(
-                    std::make_unique<HStoreCOWTable<997,
-                                                    item::key,
-                                                    item::value,
-                                                    item::KeyComparator,
-                                                    item::ValueComparator>>(itemTableID, 0));
-            } else {
-                tbl_item_vec.push_back(
-                    std::make_unique<HStoreTable<item::key,
-                                                 item::value,
-                                                 item::KeyComparator,
-                                                 item::ValueComparator>>(itemTableID, 0));
-            }
-        }
+        tbl_item_vec.push_back(make_cxl_unique<TableBTreeOLC<item::key,
+                                                             item::value,
+                                                             item::KeyComparator,
+                                                             item::ValueComparator,
+                                                             MetaInitFuncGradus>,
+                                               SWcc>(itemTableID, 0));
 
         // there are 11 tables in tpcc
-        tbl_vecs.resize(11);
+        tbl_vecs.resize(TPCC_TABLE_NUM);
 
-        auto tFunc = [](std::unique_ptr<ITable>& table) { return table.get(); };
+        auto tFunc = [](cxl_unique_ptr<ITable, SWcc>& table) { return table.get(); };
 
         std::transform(tbl_warehouse_vec.begin(),
                        tbl_warehouse_vec.end(),
@@ -954,7 +370,7 @@ class Database {
             partitioner.get());
     }
 
-    void check_consistency(const Context& context) {
+    void check_consistency(const ContextType& context) {
         auto partitioner = PartitionerFactory::create_partitioner(
             context.partitioner, context.coordinator_id, context.coordinator_num);
 
@@ -1411,7 +827,8 @@ class Database {
         }
     }
 
-    std::vector<std::vector<CXLTableBase*>>& create_or_retrieve_cxl_tables(const Context& context) {
+    std::vector<std::vector<CXLTableBase*>>&
+    create_or_retrieve_cxl_tables(const ContextType& context) {
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partitionNum = context.partition_num;
         std::size_t table_num_per_partition = get_table_num_per_partition();
@@ -2116,19 +1533,21 @@ class Database {
 
     std::vector<std::vector<ITable*>> tbl_vecs;
 
-    std::vector<std::unique_ptr<ITable>> tbl_warehouse_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_district_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_customer_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_customer_name_idx_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_history_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_new_order_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_order_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_order_cust_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_order_line_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_item_vec;
-    std::vector<std::unique_ptr<ITable>> tbl_stock_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_warehouse_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_district_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_customer_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_customer_name_idx_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_history_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_new_order_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_order_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_order_cust_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_order_line_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_item_vec;
+    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_stock_vec;
 
     std::vector<std::vector<CXLTableBase*>> cxl_tbl_vecs;
+
+    static constexpr int TPCC_TABLE_NUM = 11;
 };
 } // namespace tpcc
 } // namespace star

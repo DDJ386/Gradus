@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 namespace star {
 
@@ -20,9 +21,8 @@ class GradusTransaction {
                       std::size_t partition_id,
                       Partitioner& partitioner,
                       std::size_t ith_replica)
-        : coordinator_id(coordinator_id), partition_id(partition_id),
-          startTime(std::chrono::steady_clock::now()), partitioner(partitioner),
-          ith_replica(ith_replica) {
+        : coordinator_id(coordinator_id), partition_id(partition_id), partitioner(partitioner),
+          startTime(std::chrono::steady_clock::now()), ith_replica(ith_replica) {
         reset();
     }
 
@@ -35,6 +35,7 @@ class GradusTransaction {
     virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
     virtual size_t get_commit_replication_time() { return commit_replication_time_us; }
+
     virtual void record_commit_persistence_time(uint64_t us) { commit_persistence_time_us += us; }
 
     virtual size_t get_commit_persistence_time() { return commit_persistence_time_us; }
@@ -98,28 +99,74 @@ class GradusTransaction {
                             const KeyType& key,
                             ValueType& value,
                             bool readonly,
-                            std::size_t granule_id = 0) {}
+                            std::size_t granule_id = 0) {
+        GradusRWKey readKey;
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value(&value);
+
+        readKey.set_local_index_read_bit();
+        readKey.set_read_request_bit();
+
+        add_to_read_set(readKey);
+    }
 
     template <class KeyType, class ValueType>
     void search_for_read(std::size_t table_id,
                          std::size_t partition_id,
                          const KeyType& key,
                          ValueType& value,
-                         std::size_t granule_id = 0) {}
+                         std::size_t granule_id = 0) {
+        GradusRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value(&value);
+
+        readKey.set_read_request_bit();
+
+        add_to_read_set(readKey);
+    }
 
     template <class KeyType, class ValueType>
     void search_for_update(std::size_t table_id,
                            std::size_t partition_id,
                            const KeyType& key,
                            ValueType& value,
-                           std::size_t granule_id = 0) {}
+                           std::size_t granule_id = 0) {
+        GradusRWKey readKey;
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value(&value);
+
+        readKey.set_read_request_bit();
+        readKey.set_write_request_bit();
+
+        add_to_read_set(readKey);
+    }
 
     template <class KeyType, class ValueType>
     void update(std::size_t table_id,
                 std::size_t partition_id,
                 const KeyType& key,
                 ValueType& value,
-                std::size_t granule_id = 0) {}
+                std::size_t granule_id = 0) {
+        GradusRWKey writeKey;
+
+        writeKey.set_table_id(table_id);
+        writeKey.set_partition_id(partition_id);
+
+        writeKey.set_key(&key);
+        writeKey.set_value(&value);
+
+        add_to_write_set(writeKey);
+    }
 
     template <class KeyType>
     void scan_for_read(std::size_t table_id,
@@ -128,7 +175,16 @@ class GradusTransaction {
                        const KeyType& max_key,
                        uint64_t limit,
                        void* results,
-                       std::size_t granule_id = 0) {}
+                       std::size_t granule_id = 0) {
+
+        GradusRWKey scanKey;
+        scanKey.set_table_id(table_id);
+        scanKey.set_partition_id(partition_id);
+
+        scanKey.set_scan_args(&min_key, &max_key, limit, results);
+
+        add_to_scan_set(scanKey);
+    }
 
     template <class KeyType>
     void scan_for_update(std::size_t table_id,
@@ -137,7 +193,16 @@ class GradusTransaction {
                          const KeyType& max_key,
                          uint64_t limit,
                          void* results,
-                         std::size_t granule_id = 0) {}
+                         std::size_t granule_id = 0) {
+        GradusRWKey scanKey;
+
+        scanKey.set_table_id(table_id);
+        scanKey.set_partition_id(partition_id);
+
+        scanKey.set_scan_args(&min_key, &max_key, limit, results);
+
+        add_to_scan_set(scanKey);
+    }
 
     template <class KeyType>
     void scan_for_insert(std::size_t table_id,
@@ -146,7 +211,16 @@ class GradusTransaction {
                          const KeyType& max_key,
                          uint64_t limit,
                          void* results,
-                         std::size_t granule_id = 0) {}
+                         std::size_t granule_id = 0) {
+        GradusRWKey scanKey;
+
+        scanKey.set_table_id(table_id);
+        scanKey.set_partition_id(partition_id);
+
+        scanKey.set_scan_args(&min_key, &max_key, limit, results);
+
+        add_to_scan_set(scanKey);
+    }
 
     template <class KeyType>
     void scan_for_delete(std::size_t table_id,
@@ -155,55 +229,239 @@ class GradusTransaction {
                          const KeyType& max_key,
                          uint64_t limit,
                          void* results,
-                         std::size_t granule_id = 0) {}
+                         std::size_t granule_id = 0) {
+        GradusRWKey scanKey;
+
+        scanKey.set_table_id(table_id);
+        scanKey.set_partition_id(partition_id);
+
+        scanKey.set_scan_args(&min_key, &max_key, limit, results);
+
+        add_to_scan_set(scanKey);
+    }
 
     template <class KeyType, class ValueType>
     void insert_row(std::size_t table_id,
                     std::size_t partition_id,
                     const KeyType& key,
                     ValueType& value,
-                    std::size_t granule_id = 0) {}
+                    std::size_t granule_id = 0) {
+        GradusRWKey insertKey;
+
+        insertKey.set_table_id(table_id);
+        insertKey.set_partition_id(partition_id);
+
+        insertKey.set_key(&key);
+        insertKey.set_value(&value);
+
+        add_to_insert_set(insertKey);
+    }
 
     template <class KeyType>
     void delete_row(std::size_t table_id,
                     std::size_t partition_id,
                     const KeyType& key,
-                    std::size_t granule_id = 0) {}
+                    std::size_t granule_id = 0) {
+        GradusRWKey deleteKey;
+
+        deleteKey.set_table_id(table_id);
+        deleteKey.set_partition_id(partition_id);
+
+        deleteKey.set_key(&key);
+
+        add_to_delete_set(deleteKey);
+    }
+
+    void process_net_request() {
+        if (pendingResponses > 0) {
+            ScopedTimer t_remote_work(
+                [&, this](uint64_t us) { this->record_remote_work_time(us); });
+            message_flusher();
+            while (pendingResponses > 0) {
+                remote_request_handler(0);
+            }
+        }
+    }
 
     bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
-        return true;
+        bool ret = false;
+
+        // processing read requests
+        for (int i = int(readSet.size()) - 1; i >= 0; i--) {
+            // early return
+            if (readSet[i].get_processed() == true) {
+                break;
+            }
+
+            const GradusRWKey& readKey = readSet[i];
+            bool success = readRequestHandler(readKey.get_table_id(),
+                                              readKey.get_partition_id(),
+                                              i,
+                                              readKey.get_key(),
+                                              readKey.get_value(),
+                                              readKey.get_local_index_read_bit(),
+                                              readKey.get_write_request_bit());
+            if (success == false) {
+                this->abort_lock = true;
+                process_net_request();
+                return true;
+            }
+            readSet[i].set_processed();
+        }
+
+        // processing scan requests
+        for (int i = int(scanSet.size()) - 1; i >= 0; i--) {
+            // early return
+            if (scanSet[i].get_processed() == true) {
+                break;
+            }
+
+            const GradusRWKey& scanKey = scanSet[i];
+            bool success = scanRequestHandler(scanKey.get_table_id(),
+                                              scanKey.get_partition_id(),
+                                              i,
+                                              scanKey.get_scan_min_key(),
+                                              scanKey.get_scan_max_key(),
+                                              scanKey.get_scan_limit(),
+                                              scanKey.get_scan_res_vec());
+            if (success == false) {
+                this->abort_lock = true;
+                process_net_request();
+                return true;
+            }
+            scanSet[i].set_processed();
+        }
+
+        // processing insert requests
+        for (int i = int(insertSet.size()) - 1; i >= 0; i--) {
+            // early return
+            if (insertSet[i].get_processed() == true) {
+                break;
+            }
+
+            const GradusRWKey& insertKey = insertSet[i];
+            bool success = insertRequestHandler(insertKey.get_table_id(),
+                                                insertKey.get_partition_id(),
+                                                i,
+                                                insertKey.get_key(),
+                                                insertKey.get_value());
+            if (success == false) {
+                this->abort_insert = true;
+                process_net_request();
+                return true;
+            }
+            insertSet[i].set_processed();
+        }
+
+        // processing delete requests
+        for (int i = int(deleteSet.size()) - 1; i >= 0; i--) {
+            // early return
+            if (deleteSet[i].get_processed() == true) {
+                break;
+            }
+
+            const GradusRWKey& deleteKey = deleteSet[i];
+            bool success = deleteRequestHandler(
+                deleteKey.get_table_id(), deleteKey.get_partition_id(), i, deleteKey.get_key());
+            if (success == false) {
+                this->abort_delete = true;
+                process_net_request();
+                return true;
+            }
+            deleteSet[i].set_processed();
+        }
+
+        return ret;
+    }
+
+    int get_read_key_pos(const void* key) {
+        for (auto i = 0u; i < readSet.size(); i++) {
+            if (readSet[i].get_key() == key) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    std::size_t add_to_read_set(const GradusRWKey& key) {
+        readSet.push_back(key);
+        return readSet.size() - 1;
+    }
+
+    std::size_t add_to_write_set(const GradusRWKey& key) {
+        writeSet.push_back(key);
+        return writeSet.size() - 1;
+    }
+
+    std::size_t add_to_scan_set(const GradusRWKey& key) {
+        scanSet.push_back(key);
+        return scanSet.size() - 1;
+    }
+
+    std::size_t add_to_insert_set(const GradusRWKey& key) {
+        insertSet.push_back(key);
+        return insertSet.size() - 1;
+    }
+
+    std::size_t add_to_delete_set(const GradusRWKey& key) {
+        deleteSet.push_back(key);
+        return deleteSet.size() - 1;
     }
 
   public:
-    size_t coordinator_id, partition_id, id;
+    size_t coordinator_id, partition_id;
     uint64_t transaction_id;
-    uint64_t txn_random_seed_start = 0;
-    uint64_t straggler_wait_time = 0;
-    std::chrono::steady_clock::time_point startTime;
-    std::atomic<int32_t> network_size;
     Partitioner& partitioner;
-    size_t ith_replica;
-    bool abort_lock, abort_read_validation, abort_insert, abort_delete, local_validated,
-        si_in_serializable;
+    std::size_t pendingResponses;
+    bool abort_lock, abort_read_validation, abort_insert, abort_delete,
+        local_validated /* , si_in_serializable */;
     bool distributed_transaction;
-    bool execution_phase;
-    Operation operation;
 
+    std::vector<GradusRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;
+
+    WALLogger* logger = nullptr;
+
+    // table id, partition id, key_offset, key, value, local index read?, write_lock?
+    std::function<bool(std::size_t, std::size_t, uint32_t, const void*, void*, bool, bool)>
+        readRequestHandler;
+    // table id, partition id, key_offset, min_key, max_key, results
+    std::function<bool(
+        std::size_t, std::size_t, uint32_t, const void*, const void*, uint64_t, void*)>
+        scanRequestHandler;
+    // table id, partition id, key_offset, key, value
+    std::function<bool(std::size_t, std::size_t, uint32_t, const void*, void*)>
+        insertRequestHandler;
+    // table id, partition id, key_offset, key
+    std::function<bool(std::size_t, std::size_t, uint32_t, const void*)> deleteRequestHandler;
+    // processed a request?
     std::function<std::size_t(std::size_t)> remote_request_handler;
 
-  private:
+    std::function<void()> message_flusher;
+
+    // The following variables are used for logging purposes and are not required by the protocol
+    // itself.
+    std::atomic<int32_t> network_size;
+    std::chrono::steady_clock::time_point startTime;
     size_t commit_unlock_time_us = 0;
     size_t commit_work_time_us = 0;
     size_t commit_write_back_time_us = 0;
     size_t remote_work_time_us = 0;
-    size_t local_work_time_us = 0;
-    size_t stall_time_us = 0;
-
     size_t commit_prepare_time_us = 0;
     size_t commit_persistence_time_us = 0;
     size_t commit_replication_time_us = 0;
+    size_t local_work_time_us = 0;
+    size_t stall_time_us = 0;
 
-    WALLogger* logger = nullptr;
+    // Some of the following variables are used by other protocols in the project, while others I'm
+    // not yet sure about their purpose. They are retained here for compatibility.
+
+    size_t ith_replica;   // Seems only Lutos(H-store) uses this variable for specific optimization.
+    Operation operation;  // Used to replicate the operation. May be used in Star.
+    bool execution_phase; // Used in Lutos.
+    bool si_in_serializable;
+    uint64_t txn_random_seed_start = 0;
+    uint64_t straggler_wait_time = 0;
 };
 
 } // namespace star

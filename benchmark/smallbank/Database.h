@@ -14,6 +14,7 @@
 #include "core/Checkpoint.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
 #include "protocol/SundialPasha/SundialPashaMetadata.h"
 #include "protocol/TwoPL/TwoPLMetadata.h"
@@ -123,6 +124,15 @@ class Database {
                                                   smallbank::savings::ValueComparator,
                                                   MetaInitFuncSundialPasha>>(savingsTableID,
                                                                              partitionID));
+            } else if (context.protocol == "Gradus") {
+                tbl_savings_vec.push_back(
+                    std::make_unique<TableHashMap<997,
+                                                  smallbank::savings::key,
+                                                  smallbank::savings::value,
+                                                  smallbank::savings::KeyComparator,
+                                                  smallbank::savings::ValueComparator,
+                                                  MetaInitFuncGradus>>(savingsTableID,
+                                                                       partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_savings_vec.push_back(
                     std::make_unique<TableHashMap<997,
@@ -166,6 +176,15 @@ class Database {
                                                   smallbank::checking::ValueComparator,
                                                   MetaInitFuncSundialPasha>>(checkingTableID,
                                                                              partitionID));
+            } else if (context.protocol == "Gradus") {
+                tbl_checking_vec.push_back(
+                    std::make_unique<TableHashMap<997,
+                                                  smallbank::checking::key,
+                                                  smallbank::checking::value,
+                                                  smallbank::checking::KeyComparator,
+                                                  smallbank::checking::ValueComparator,
+                                                  MetaInitFuncGradus>>(checkingTableID,
+                                                                       partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_checking_vec.push_back(
                     std::make_unique<TableHashMap<997,
