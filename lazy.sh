@@ -62,7 +62,7 @@ if [ $ACTION = "CLEAN" ]; then
 fi
 
 if [ $ACTION = "RESTART_VM" ]; then
-    start_vm
+    clean && start_vm
     exit 0
 fi
 
