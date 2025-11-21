@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <glog/logging.h>
 
@@ -14,11 +15,13 @@
 // https://en.wikipedia.org/wiki/Percentile
 
 namespace star {
-inline bool warmed_up = false;
+extern bool warmed_up;
 template <class T> class Percentile {
   public:
-    Percentile() : rand((uint64_t)this) {}
     using element_type = T;
+
+    Percentile() : rand((uint64_t)this) {}
+
     void add(const element_type& value) {
         if (warmed_up == false || rand.uniform_dist(0, 100) > 10) // record 2% of the data
             return;

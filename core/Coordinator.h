@@ -27,7 +27,7 @@
 #include <vector>
 
 namespace star {
-extern bool warmed_up;
+inline bool warmed_up = false;
 class Coordinator {
   public:
     template <class Database, class Context>
@@ -75,9 +75,9 @@ class Coordinator {
                     CXLMemory::commit_shared_data_initialization(
                         CXLMemory::cxl_global_epoch_root_index, cxl_global_epoch);
                 } else {
-                    void* tmp = NULL;
+                    void* tmp = nullptr;
                     CXLMemory::wait_and_retrieve_cxl_shared_data(
-                        CXLMemory::cxl_global_epoch_root_index, &tmp);
+                        CXLMemory::cxl_global_epoch_root_index, tmp);
                     cxl_global_epoch = reinterpret_cast<std::atomic<uint64_t>*>(tmp);
                 }
 
@@ -475,9 +475,10 @@ class Coordinator {
 
     void initCXLTransport() {
         if (id == 0) {
-            cxl_ringbuffers = reinterpret_cast<MPSCRingBuffer*>(cxl_memory.cxlalloc_malloc_wrapper(
+            cxl_ringbuffers = static_cast<MPSCRingBuffer*>(cxl_memory.cxlalloc_malloc_wrapper(
                 sizeof(MPSCRingBuffer) * coordinator_num, CXLMemory::TRANSPORT_ALLOCATION));
-            for (auto i = 0u; i < coordinator_num; i++)
+
+            for (auto i = 0u; i < coordinator_num; ++i)
                 new (&cxl_ringbuffers[i]) MPSCRingBuffer(context.cxl_trans_entry_struct_size,
                                                          context.cxl_trans_entry_num);
             cxl_transport = new CXLTransport(cxl_ringbuffers);
@@ -489,7 +490,7 @@ class Coordinator {
                       << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
         } else {
             void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_transport_root_index, &tmp);
+            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_transport_root_index, tmp);
             cxl_ringbuffers = reinterpret_cast<MPSCRingBuffer*>(tmp);
             cxl_transport = new CXLTransport(cxl_ringbuffers);
             LOG(INFO) << "Coordinator " << id << " retrieves CXL transport metadata ("
@@ -510,7 +511,7 @@ class Coordinator {
         } else {
             void* tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_global_ebr_meta_root_index,
-                                                         &tmp);
+                                                         tmp);
             global_ebr_meta = reinterpret_cast<CXL_EBR*>(tmp);
             LOG(INFO) << "retrieved global CXL EBR metadata";
         }

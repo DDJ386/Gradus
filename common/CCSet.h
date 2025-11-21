@@ -5,8 +5,9 @@
 
 #pragma once
 
-#include "stdint.h"
 #include <boost/interprocess/offset_ptr.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <glog/logging.h>
 
 namespace star {

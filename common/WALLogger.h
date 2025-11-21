@@ -14,11 +14,10 @@
 #include <string>
 #include <thread>
 
+#include "common/Time.h"
+#include "common/BufferedFileWriter.h"
 #include "common/LockfreeQueue.h"
 #include "common/Percentile.h"
-
-#include "BufferedFileWriter.h"
-#include "Time.h"
 
 namespace star {
 
