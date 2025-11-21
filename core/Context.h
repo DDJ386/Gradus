@@ -8,10 +8,8 @@
 #include <string>
 #include <vector>
 
-#include "common/WALLogger.h"
-#include "protocol/Pasha/MigrationManager.h"
-
 namespace star {
+class WALLogger;
 class Context {
   public:
     void set_star_partitioner() {
