@@ -109,6 +109,6 @@ class Context : public star::Context {
 
     PartitionStrategy strategy = PartitionStrategy::RANGE;
 };
-bool Context::tested = false;
+inline bool Context::tested = false;
 } // namespace ycsb
 } // namespace star
