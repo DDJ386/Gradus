@@ -61,7 +61,7 @@ void* cxlalloc_memalign(size_t size, size_t alignment);
 
 void* cxlalloc_get_root(size_t index);
 
-void cxlalloc_set_root(size_t index, void* pointer);
+void cxlalloc_set_root(size_t index, const void* pointer);
 
 void cxlalloc_close(void);
 
