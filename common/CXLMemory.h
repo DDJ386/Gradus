@@ -178,19 +178,16 @@ class CXLMemory {
         }
     }
 
-    static void commit_shared_data_initialization(uint64_t root_index, void* shared_data) {
+    static void commit_shared_data_initialization(uint64_t root_index, const void* shared_data) {
         cxlalloc_set_root(root_index, shared_data);
     }
 
-    static void wait_and_retrieve_cxl_shared_data(uint64_t root_index, void** shared_data) {
-        void* addr = NULL;
+    static void wait_and_retrieve_cxl_shared_data(uint64_t root_index, void*& shared_data) {
         while (true) {
-            addr = cxlalloc_get_root(root_index);
-            if (addr)
+            shared_data = cxlalloc_get_root(root_index);
+            if (shared_data != nullptr)
                 break;
         }
-
-        *shared_data = addr;
     }
 
     uint64_t get_stats(int category) {
@@ -237,6 +234,108 @@ class CXLMemory {
 };
 
 inline CXLMemory cxl_memory;
+
+class cxl_addr_base {
+  public:
+    template <typename T, typename = std::enable_if_t<std::is_same_v<T, std::ptrdiff_t>>>
+    T operator+(const T& offset) const {
+        return static_cast<ptrdiff_t>(offset) + static_cast<char*>(get());
+    }
+
+    static void* get() {
+        static void* addr = cxlalloc_offset_to_pointer(0);
+        return addr;
+    }
+};
+
+template <typename T> class CXLOffsetPtr {
+  public:
+    using element_type = T;
+    using pointer = T*;
+    using reference = T&;
+    using value_type = std::remove_volatile_t<std::remove_const_t<T>>;
+    using difference_type = std::ptrdiff_t;
+    using iterator_category = std::random_access_iterator_tag;
+
+    CXLOffsetPtr() : _offset(0) {}
+
+    CXLOffsetPtr(std::nullptr_t) : _offset(0) {}
+
+    template <typename U>
+    CXLOffsetPtr(U* ptr) : _offset(ptr ? difference(ptr, cxl_addr_base::get()) : 0) {}
+
+    CXLOffsetPtr(const CXLOffsetPtr& other) = default;
+
+    template <typename U> CXLOffsetPtr(const CXLOffsetPtr<U>& other) : _offset(other.offset()) {}
+
+    T* get() const {
+        return reinterpret_cast<T*>(reinterpret_cast<char*>(cxl_addr_base::get()) + _offset);
+    }
+    T& operator*() const { return *get(); }
+    T* operator->() const { return get(); }
+    T& operator[](difference_type idx) const { return get()[idx]; }
+    explicit operator bool() const { return get() != nullptr; }
+
+    CXLOffsetPtr& operator=(T* ptr) {
+        _offset = ptr ? difference(ptr, cxl_addr_base::get()) : 0;
+        return *this;
+    }
+    CXLOffsetPtr& operator=(const CXLOffsetPtr& other) = default;
+    CXLOffsetPtr& operator+=(difference_type n) {
+        _offset += n * sizeof(T);
+        return *this;
+    }
+    CXLOffsetPtr& operator-=(difference_type n) {
+        _offset -= n * sizeof(T);
+        return *this;
+    }
+    CXLOffsetPtr operator+(difference_type n) const {
+        CXLOffsetPtr tmp(*this);
+        tmp += n;
+        return tmp;
+    }
+    CXLOffsetPtr operator-(difference_type n) const {
+        CXLOffsetPtr tmp(*this);
+        tmp -= n;
+        return tmp;
+    }
+    difference_type operator-(const CXLOffsetPtr& other) const {
+        return (_offset - other._offset) / sizeof(T);
+    }
+    CXLOffsetPtr& operator++() {
+        _offset += sizeof(T);
+        return *this;
+    }
+    CXLOffsetPtr operator++(int) {
+        CXLOffsetPtr tmp(*this);
+        ++(*this);
+        return tmp;
+    }
+    CXLOffsetPtr& operator--() {
+        _offset -= sizeof(T);
+        return *this;
+    }
+    CXLOffsetPtr operator--(int) {
+        CXLOffsetPtr tmp(*this);
+        --(*this);
+        return tmp;
+    }
+
+    static CXLOffsetPtr pointer_to(T& r) { return CXLOffsetPtr(CXLOffsetPtr<T>(&r)); }
+
+    friend auto operator<=>(const CXLOffsetPtr& a, const CXLOffsetPtr& b) = default;
+
+    template <class U> using rebind = CXLOffsetPtr<U>;
+
+    std::ptrdiff_t offset() const { return _offset; }
+
+  private:
+    constexpr std::ptrdiff_t difference(void* a, void* b) {
+        return reinterpret_cast<char*>(a) - reinterpret_cast<char*>(b);
+    }
+    std::ptrdiff_t _offset;
+};
+
 /**
  * @brief Helper tracking memory usage.
  */
@@ -273,30 +372,36 @@ template <typename T, MemoryUsage& US> class CXLAllocator {
 
   public:
     using value_type = T;
+    using pointer = CXLOffsetPtr<T>;
     using is_always_equal = std::true_type;
 
     constexpr CXLAllocator() noexcept : usage_tracker(US) {}
 
     constexpr CXLAllocator(const CXLAllocator&) noexcept = default;
 
-    template <class U> constexpr CXLAllocator(const CXLAllocator<U, US>& other) noexcept;
+    template <class U>
+    constexpr CXLAllocator(const CXLAllocator<U, US>& other) noexcept : usage_tracker(US){};
 
     template <class U> struct rebind { using other = CXLAllocator<U, US>; };
 
-    constexpr value_type* allocate(std::size_t n) {
-        void* p = cxlalloc_malloc(n * sizeof(T));
+    template <typename... Args> pointer create(Args&&... args) {
+        pointer p = allocate(1);
+        new (p.get()) T(std::forward<Args>(args)...);
+        return p;
+    }
 
+    constexpr pointer allocate(std::size_t n) {
+        void* p = cxlalloc_malloc(n * sizeof(T));
         if (!p)
             throw std::bad_alloc();
         usage_tracker.add_usage(n * sizeof(T));
-        return static_cast<value_type*>(p);
+        return pointer(p);
     }
 
-    constexpr void deallocate(value_type* p, std::size_t n) const {
+    constexpr void deallocate(pointer p, std::size_t n) const {
         if (!p)
             return;
-
-        cxlalloc_free(p);
+        cxlalloc_free(p.get());
         usage_tracker.sub_usage(n * sizeof(T));
     }
 
@@ -333,6 +438,7 @@ template <typename T, MemoryUsage& US> class CXLDeleter {
  * @brief Convenience alias for unique_ptr with CXLDeleter.
  */
 template <class T, MemoryUsage& US> using cxl_unique_ptr = std::unique_ptr<T, CXLDeleter<T, US>>;
+template <class T, MemoryUsage& US> using cxl_vector = std::vector<T, CXLAllocator<T, US>>;
 
 /**
  * @brief Construct an object in CXL memory and wrap it in std::unique_ptr with CXLDeleter.
@@ -345,11 +451,11 @@ template <class T, MemoryUsage& US> using cxl_unique_ptr = std::unique_ptr<T, CX
 template <typename T, MemoryUsage& M, typename... Args>
 cxl_unique_ptr<T, M> make_cxl_unique(Args&&... args) {
     CXLAllocator<T, M> allocator;
-    T* raw_ptr = allocator.allocate(1);
+    CXLOffsetPtr<T> raw_ptr = allocator.allocate(1);
     if (!raw_ptr)
         throw std::bad_alloc();
-    new (raw_ptr) T(std::forward<Args>(args)...);
-    return cxl_unique_ptr<T, M>(raw_ptr, CXLDeleter<T, M>(allocator));
+    new (raw_ptr.get()) T(std::forward<Args>(args)...);
+    return cxl_unique_ptr<T, M>(raw_ptr.get(), CXLDeleter<T, M>(allocator));
 }
 
 } // namespace star
