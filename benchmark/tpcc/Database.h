@@ -26,10 +26,10 @@
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
-#include "protocol/Sundial/SundialMetadata.h"
-#include "protocol/SundialPasha/SundialPashaMetadata.h"
-#include "protocol/TwoPL/TwoPLMetadata.h"
-#include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
+// #include "protocol/Sundial/SundialMetadata.h"
+// #include "protocol/SundialPasha/SundialPashaMetadata.h"
+// #include "protocol/TwoPL/TwoPLMetadata.h"
+// #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
 namespace star {
 namespace tpcc {
@@ -40,119 +40,9 @@ class Database {
     using ContextType = Context;
     using RandomType = Random;
 
-    std::size_t get_total_table_num() {
-        std::size_t table_num = 0;
-        for (int i = 0; i < tbl_vecs.size(); i++) {
-            LOG(INFO) << "table " << i << " = " << tbl_vecs[i].size();
-            table_num += tbl_vecs[i].size();
-        }
-        return table_num;
-    }
+    explicit Database() noexcept = default;
 
-    std::size_t get_table_num_per_partition() { return TPCC_TABLE_NUM; }
-
-    ITable* find_table(std::size_t table_id, std::size_t partition_id) {
-        DCHECK(table_id < tbl_vecs.size());
-        DCHECK(partition_id < tbl_vecs[table_id].size());
-        return tbl_vecs[table_id][partition_id];
-    }
-
-    ITable* tbl_warehouse(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_warehouse_vec.size());
-        return tbl_warehouse_vec[partition_id].get();
-    }
-
-    ITable* tbl_district(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_district_vec.size());
-        return tbl_district_vec[partition_id].get();
-    }
-
-    ITable* tbl_customer(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_customer_vec.size());
-        return tbl_customer_vec[partition_id].get();
-    }
-
-    ITable* tbl_customer_name_idx(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_customer_name_idx_vec.size());
-        return tbl_customer_name_idx_vec[partition_id].get();
-    }
-
-    ITable* tbl_history(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_history_vec.size());
-        return tbl_history_vec[partition_id].get();
-    }
-
-    ITable* tbl_new_order(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_new_order_vec.size());
-        return tbl_new_order_vec[partition_id].get();
-    }
-
-    ITable* tbl_order(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_order_vec.size());
-        return tbl_order_vec[partition_id].get();
-    }
-
-    ITable* tbl_order_line(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_order_line_vec.size());
-        return tbl_order_line_vec[partition_id].get();
-    }
-
-    ITable* tbl_item(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_item_vec.size());
-        return tbl_item_vec[partition_id].get();
-    }
-
-    ITable* tbl_stock(std::size_t partition_id) {
-        DCHECK(partition_id < tbl_stock_vec.size());
-        return tbl_stock_vec[partition_id].get();
-    }
-
-    template <class InitFunc>
-    void initTables(const std::string& name,
-                    InitFunc initFunc,
-                    std::size_t partitionNum,
-                    std::size_t threadsNum,
-                    Partitioner* partitioner) {
-        std::vector<int> all_parts;
-
-        for (auto i = 0u; i < partitionNum; i++) {
-            if (partitioner == nullptr || partitioner->is_partition_replicated_on_me(i)) {
-                all_parts.push_back(i);
-            }
-        }
-
-        std::vector<std::thread> v;
-        auto now = std::chrono::steady_clock::now();
-
-        for (auto threadID = 0u; threadID < threadsNum; threadID++) {
-            v.emplace_back([=]() {
-                for (auto i = threadID; i < all_parts.size(); i += threadsNum) {
-                    auto partitionID = all_parts[i];
-                    initFunc(partitionID);
-                }
-            });
-        }
-
-        for (auto& t : v) {
-            t.join();
-        }
-        LOG(INFO) << name << " initialization finished in "
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
-                         std::chrono::steady_clock::now() - now)
-                         .count()
-                  << " milliseconds.";
-    }
-
-    void initialize(const ContextType& context) {
-        if (context.lotus_checkpoint
-                == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-            || context.lotus_checkpoint
-                   == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-            for (int i = 0; i < 6; ++i) {
-                threadpools.push_back(new ThreadPool(1));
-            }
-            checkpoint_file_writer = new SimpleWALLogger(context.lotus_checkpoint_location);
-        }
+    explicit Database(const ContextType& context) noexcept {
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partitionNum = context.partition_num;
         std::size_t threadsNum = context.worker_num;
@@ -160,7 +50,7 @@ class Database {
         auto partitioner = PartitionerFactory::create_partitioner(
             context.partitioner, coordinator_id, context.coordinator_num);
 
-        auto now = std::chrono::steady_clock::now();
+        auto start_time = std::chrono::steady_clock::now();
 
         LOG(INFO) << "creating hash tables for database...";
 
@@ -299,12 +189,6 @@ class Database {
         std::transform(
             tbl_stock_vec.begin(), tbl_stock_vec.end(), std::back_inserter(tbl_vecs[10]), tFunc);
 
-        DLOG(INFO) << "hash tables created in "
-                   << std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::steady_clock::now() - now)
-                          .count()
-                   << " milliseconds.";
-
         using std::placeholders::_1;
         initTables(
             "warehouse",
@@ -368,6 +252,12 @@ class Database {
             partitionNum,
             threadsNum,
             partitioner.get());
+
+        LOG(INFO) << "Database initialized in " << std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - start_time)
+                          .count()
+                   << " milliseconds.";
+
     }
 
     void check_consistency(const ContextType& context) {
@@ -659,6 +549,42 @@ class Database {
         LOG(INFO) << "TPC-C consistency check passed!";
     }
 
+    template <class InitFunc>
+    void initTables(const std::string& name,
+                    InitFunc initFunc,
+                    std::size_t partitionNum,
+                    std::size_t threadsNum,
+                    Partitioner* partitioner) {
+        std::vector<int> all_parts;
+
+        for (auto i = 0u; i < partitionNum; i++) {
+            if (partitioner == nullptr || partitioner->is_partition_replicated_on_me(i)) {
+                all_parts.push_back(i);
+            }
+        }
+
+        std::vector<std::thread> v;
+        auto now = std::chrono::steady_clock::now();
+
+        for (auto threadID = 0u; threadID < threadsNum; threadID++) {
+            v.emplace_back([=]() {
+                for (auto i = threadID; i < all_parts.size(); i += threadsNum) {
+                    auto partitionID = all_parts[i];
+                    initFunc(partitionID);
+                }
+            });
+        }
+
+        for (auto& t : v) {
+            t.join();
+        }
+        LOG(INFO) << name << " initialization finished in "
+                  << std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::steady_clock::now() - now)
+                         .count()
+                  << " milliseconds.";
+    }
+
     void apply_operation(const Operation& operation) {
         Decoder dec(operation.data);
         bool is_neworder;
@@ -886,9 +812,9 @@ class Database {
             LOG(INFO) << "TPCC initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
-            void* tmp = NULL;
+            void* tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index,
-                                                         &tmp);
+                                                         tmp);
             boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
                 reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
 
@@ -939,6 +865,73 @@ class Database {
         for (int i = 0; i < tbl_stock_vec.size(); i++) {
             tbl_stock_vec[i]->move_all_into_cxl(move_in_func);
         }
+    }
+
+    std::size_t get_total_table_num() {
+        std::size_t table_num = 0;
+        for (int i = 0; i < tbl_vecs.size(); i++) {
+            LOG(INFO) << "table " << i << " = " << tbl_vecs[i].size();
+            table_num += tbl_vecs[i].size();
+        }
+        return table_num;
+    }
+
+    std::size_t get_table_num_per_partition() { return TPCC_TABLE_NUM; }
+
+    ITable* find_table(std::size_t table_id, std::size_t partition_id) {
+        DCHECK(table_id < tbl_vecs.size());
+        DCHECK(partition_id < tbl_vecs[table_id].size());
+        return tbl_vecs[table_id][partition_id];
+    }
+
+    ITable* tbl_warehouse(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_warehouse_vec.size());
+        return tbl_warehouse_vec[partition_id].get();
+    }
+
+    ITable* tbl_district(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_district_vec.size());
+        return tbl_district_vec[partition_id].get();
+    }
+
+    ITable* tbl_customer(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_customer_vec.size());
+        return tbl_customer_vec[partition_id].get();
+    }
+
+    ITable* tbl_customer_name_idx(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_customer_name_idx_vec.size());
+        return tbl_customer_name_idx_vec[partition_id].get();
+    }
+
+    ITable* tbl_history(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_history_vec.size());
+        return tbl_history_vec[partition_id].get();
+    }
+
+    ITable* tbl_new_order(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_new_order_vec.size());
+        return tbl_new_order_vec[partition_id].get();
+    }
+
+    ITable* tbl_order(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_order_vec.size());
+        return tbl_order_vec[partition_id].get();
+    }
+
+    ITable* tbl_order_line(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_order_line_vec.size());
+        return tbl_order_line_vec[partition_id].get();
+    }
+
+    ITable* tbl_item(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_item_vec.size());
+        return tbl_item_vec[partition_id].get();
+    }
+
+    ITable* tbl_stock(std::size_t partition_id) {
+        DCHECK(partition_id < tbl_stock_vec.size());
+        return tbl_stock_vec[partition_id].get();
     }
 
   private:

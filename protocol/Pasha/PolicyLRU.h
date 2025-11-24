@@ -164,9 +164,9 @@ class PolicyLRU : public MigrationManager {
             CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_lru_trackers_root_index,
                                                          lru_trackers);
         } else {
-            void* tmp = NULL;
+            void* tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_lru_trackers_root_index,
-                                                         &tmp);
+                                                         tmp);
             lru_trackers = reinterpret_cast<LRUTracker*>(tmp);
         }
     }

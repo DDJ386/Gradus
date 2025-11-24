@@ -10,6 +10,7 @@
 #include "common/CXLMemory.h"
 #include "common/Operation.h"
 #include "common/ThreadPool.h"
+#include "common/WALLogger.h"
 #include "core/CXLTable.h"
 #include "core/Checkpoint.h"
 #include "core/Partitioner.h"
@@ -292,9 +293,9 @@ class Database {
             LOG(INFO) << "YCSB initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
-            void* tmp = NULL;
+            void* tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index,
-                                                         &tmp);
+                                                         tmp);
             boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
                 reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
 
