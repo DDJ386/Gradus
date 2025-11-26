@@ -18,8 +18,14 @@ class SpinLock {
 
     // Modifiers
     void lock() {
-        while (lock_.test_and_set(std::memory_order_acquire))
-            ;
+        while (true) {
+            if (!lock_.test_and_set(std::memory_order_acquire)) {
+                return;
+            }
+            while (lock_.test(std::memory_order_relaxed)) {
+                __builtin_ia32_pause();
+            }
+        }
     }
 
     void unlock() { lock_.clear(std::memory_order_release); }
