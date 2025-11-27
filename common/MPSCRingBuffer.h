@@ -15,6 +15,7 @@
 #include <stddef.h>
 #include <vector>
 #include <x86intrin.h>
+#include <xmmintrin.h>
 
 namespace star {
 
@@ -70,7 +71,7 @@ class MPSCRingBuffer {
         uint64_t entry_num = entries_buffer.size();
 
         // try to gain access to the queue
-        uint64_t cur_count = count.fetch_add(1, std::memory_order_relaxed);
+        uint64_t cur_count = count.fetch_add(1, std::memory_order_acquire);
         if (cur_count >= entry_num) {
             // back off since queue is full
             count.fetch_sub(1, std::memory_order_relaxed);
@@ -126,7 +127,7 @@ class MPSCRingBuffer {
             dequeue_size = entry.remaining_size;
 
         // partial dequeue is not supported for now
-        DCHECK(dequeue_size == entry.remaining_size)  << "Partial dequeue is not supported";
+        DCHECK(dequeue_size == entry.remaining_size) << "Partial dequeue is not supported";
 
         // memcpy the data to the user-provided buffer and update the metadata
         clflush(entry.data.data(), dequeue_size);
