@@ -24,7 +24,7 @@ BraceWrapping:
 BreakBeforeBraces: Attach   # Place opening brace attached to previous line 
 
 # Line length
-ColumnLimit: 100
+ColumnLimit: 120
 
 # Alignment and spacing
 AlignConsecutiveMacros: true           # Align consecutive macro definitions
