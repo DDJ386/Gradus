@@ -22,7 +22,6 @@
 #include "common/Time.h"
 #include "common/WALLogger.h"
 #include "core/CXLTable.h"
-#include "core/Checkpoint.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"

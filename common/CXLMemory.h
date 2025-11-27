@@ -261,16 +261,13 @@ template <typename T> class CXLOffsetPtr {
 
     CXLOffsetPtr(std::nullptr_t) : _offset(0) {}
 
-    template <typename U>
-    CXLOffsetPtr(U* ptr) : _offset(ptr ? difference(ptr, cxl_addr_base::get()) : 0) {}
+    template <typename U> CXLOffsetPtr(U* ptr) : _offset(ptr ? difference(ptr, cxl_addr_base::get()) : 0) {}
 
     CXLOffsetPtr(const CXLOffsetPtr& other) = default;
 
     template <typename U> CXLOffsetPtr(const CXLOffsetPtr<U>& other) : _offset(other.offset()) {}
 
-    T* get() const {
-        return reinterpret_cast<T*>(reinterpret_cast<char*>(cxl_addr_base::get()) + _offset);
-    }
+    T* get() const { return reinterpret_cast<T*>(reinterpret_cast<char*>(cxl_addr_base::get()) + _offset); }
     T& operator*() const { return *get(); }
     T* operator->() const { return get(); }
     T& operator[](difference_type idx) const { return get()[idx]; }
@@ -299,9 +296,7 @@ template <typename T> class CXLOffsetPtr {
         tmp -= n;
         return tmp;
     }
-    difference_type operator-(const CXLOffsetPtr& other) const {
-        return (_offset - other._offset) / sizeof(T);
-    }
+    difference_type operator-(const CXLOffsetPtr& other) const { return (_offset - other._offset) / sizeof(T); }
     CXLOffsetPtr& operator++() {
         _offset += sizeof(T);
         return *this;
@@ -330,8 +325,8 @@ template <typename T> class CXLOffsetPtr {
     std::ptrdiff_t offset() const { return _offset; }
 
   private:
-    constexpr std::ptrdiff_t difference(void* a, void* b) {
-        return reinterpret_cast<char*>(a) - reinterpret_cast<char*>(b);
+    constexpr std::ptrdiff_t difference(const void* a, const void* b) const {
+        return reinterpret_cast<const char*>(a) - reinterpret_cast<const char*>(b);
     }
     std::ptrdiff_t _offset;
 };
@@ -410,6 +405,9 @@ template <typename T, MemoryUsage& US> class CXLAllocator {
   private:
     MemoryUsage& usage_tracker;
 };
+
+template<typename T > using HWccAllocator = CXLAllocator<T, HWcc>;
+template<typename T > using SWccAllocator = CXLAllocator<T, SWcc>;
 
 /**
  * @brief Deleter for std::unique_ptr using CXLAllocator.

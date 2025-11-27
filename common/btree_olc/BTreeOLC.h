@@ -2,24 +2,23 @@
 // Adapted from
 // https://github.com/zxjcarrot/spitfire/blob/main/include/engine/btreeolc.h
 // Contributors: Jie Hou, Yilin Chen, Xinjing ZHou
-#include <immintrin.h>
-#include <sched.h>
+#include "common/btree_olc/EBR.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cstring>
 #include <functional>
+#include <glog/logging.h>
+#include <immintrin.h>
 #include <iostream>
 #include <queue>
 #include <random>
+#include <sched.h>
 #include <thread>
 #include <type_traits> // std::{enable_if,is_trivial}
 #include <utility>
 #include <vector>
-
-#include "common/btree_olc/EBR.h"
-
-#include "glog/logging.h"
 
 namespace btreeolc {
 
@@ -115,14 +114,11 @@ class OLTPRWSpinLatch : public LatchBase {
     }
 
     inline uint64_t makeNewWord(uint32_t readerCount, uint32_t writerId) {
-        uint64_t w = (((uint64_t)readerCount) << kReaderCountOffset)
-                     | (((uint64_t)writerId) << kWriterIdOffset);
+        uint64_t w = (((uint64_t)readerCount) << kReaderCountOffset) | (((uint64_t)writerId) << kWriterIdOffset);
         return w;
     }
 
-    inline uint64_t getReaderCount(uint64_t w) {
-        return (w >> kReaderCountOffset) & kReaderCountMask;
-    }
+    inline uint64_t getReaderCount(uint64_t w) { return (w >> kReaderCountOffset) & kReaderCountMask; }
 
     inline uint64_t getWriterId(uint64_t w) { return (w >> kWriterIdOffset) & kWriterIdMask; }
 
@@ -132,17 +128,8 @@ class OLTPRWSpinLatch : public LatchBase {
     static constexpr uint64_t kWriterIdMask = 0xffffffff;
 };
 
-enum class RemovePredicateResult {
-    GOOD = 0,
-    VALUE_HAS_OTHER_REFERENCE,
-    VALUE_NOT_SATISFYING_PREDICATE
-};
-enum class RemoveResult {
-    GOOD = 0,
-    KEY_NOT_FOUND,
-    VALUE_HAS_OTHER_REFERENCE,
-    VALUE_NOT_SATISFYING_PREDICATE
-};
+enum class RemovePredicateResult { GOOD = 0, VALUE_HAS_OTHER_REFERENCE, VALUE_NOT_SATISFYING_PREDICATE };
+enum class RemoveResult { GOOD = 0, KEY_NOT_FOUND, VALUE_HAS_OTHER_REFERENCE, VALUE_NOT_SATISFYING_PREDICATE };
 
 [[gnu::unused]] static inline void prefetch(char* ptr, size_t len) {
     // if (ptr == nullptr) return;
@@ -386,8 +373,7 @@ class BPlusTree {
                 return false;
             assert(readerCount == 1);
             uint64_t neww = makeNewWord(0, RWSpinLatchThreadId);
-            return word.compare_exchange_strong(
-                w, neww); // Try acquire write lock when we are the last reader
+            return word.compare_exchange_strong(w, neww); // Try acquire write lock when we are the last reader
         }
 
         void RWLockDowngradeToReadLock() {
@@ -405,8 +391,7 @@ class BPlusTree {
             uint64_t neww = makeNewWord(1, 0);
             // word.store(neww);
             // return true;
-            return word.compare_exchange_strong(
-                w, neww); // Try acquire write lock when we are the last reader
+            return word.compare_exchange_strong(w, neww); // Try acquire write lock when we are the last reader
         }
 
         bool tryAcqurieWrite() {
@@ -447,14 +432,11 @@ class BPlusTree {
         }
 
         inline uint64_t makeNewWord(uint32_t readerCount, uint32_t writerId) {
-            uint64_t w = (((uint64_t)readerCount) << kReaderCountOffset)
-                         | (((uint64_t)writerId) << kWriterIdOffset);
+            uint64_t w = (((uint64_t)readerCount) << kReaderCountOffset) | (((uint64_t)writerId) << kWriterIdOffset);
             return w;
         }
 
-        inline uint64_t getReaderCount(uint64_t w) {
-            return (w >> kReaderCountOffset) & kReaderCountMask;
-        }
+        inline uint64_t getReaderCount(uint64_t w) { return (w >> kReaderCountOffset) & kReaderCountMask; }
 
         inline uint64_t getWriterId(uint64_t w) { return (w >> kWriterIdOffset) & kWriterIdMask; }
 
@@ -563,10 +545,7 @@ class BPlusTree {
          *
          * return true if erase successfully
          */
-        bool erase(int pos,
-                   const KeyComparator& keyComp_,
-                   const ValueComparator& valueComp_,
-                   bool flag) {
+        bool erase(int pos, const KeyComparator& keyComp_, const ValueComparator& valueComp_, bool flag) {
             // assert(keyComp_(keys_[pos], element.first) == 0);
             bool res = false;
 
@@ -580,11 +559,13 @@ class BPlusTree {
          * @note Used when KeyType is trivial, e.g. `OLTPBtreeFixedLenKey`.
          */
         template <typename T = KeyType>
-        typename std::enable_if<std::is_trivial<T>::value == true, void>::type
-        __adjust_elements_in_erase(int pos) {
+        typename std::enable_if<std::is_trivial<T>::value == true, void>::type __adjust_elements_in_erase(int pos) {
             memmove(keys_ + pos, keys_ + pos + 1, sizeof(KeyType) * (this->getCount() - pos - 1));
-            memmove(
-                values_ + pos, values_ + pos + 1, sizeof(ValueType) * (this->getCount() - pos - 1));
+            // memmove(
+            //     values_ + pos, values_ + pos + 1, sizeof(ValueType) * (this->getCount() - pos - 1));
+            for (int i = 0; i < this->getCount() - pos - 1; i++) {
+                values_[pos + i] = values_[pos + 1 + i];
+            }
             // for (uint16_t i = pos; i < this->getCount() - 1u; i++) {
             //     keys_[i] = keys_[i + 1];
             //     values_[i] = values_[i + 1];
@@ -597,9 +578,8 @@ class BPlusTree {
          * @note Used when KeyType is non-trivial, e.g. `OLTPBtreeVarlenKey`.
          */
         template <typename T = KeyType>
-        typename std::enable_if<std::is_trivial<T>::value == false, void>::type
-        __adjust_elements_in_erase(int pos) {
-            assert(false);
+        typename std::enable_if<std::is_trivial<T>::value == false, void>::type __adjust_elements_in_erase(int pos) {
+            DCHECK(false) << "Non-trivial KeyType not supported in erase yet.";
             /*
              * Here wants to erase key at `pos`, should transfer the pointer
              * first.
@@ -736,8 +716,7 @@ class BPlusTree {
          * return v (in the b+tree) and false , if <k, v> already exists
          * otherwise return v and true
          */
-        ValueType
-        insert(const KeyType& k, ValueType v, const KeyComparator& keyComp_, bool& success) {
+        ValueType insert(const KeyType& k, ValueType v, const KeyComparator& keyComp_, bool& success) {
             assert(this->getCount() < maxEntries);
             unsigned pos = -1;
             pos = lowerBound(k, keyComp_);
@@ -814,9 +793,8 @@ class BPlusTree {
             next_ = newLeaf;
 
             for (uint16_t i = 0; i < newLeaf->getCount(); i++) {
-                new (&newLeaf->keys_[i]) KeyType{keys_[i + this->getCount()]}; // Placement new
-                new (&newLeaf->values_[i])
-                    ValueType{values_[i + this->getCount()]}; // Placement new
+                new (&newLeaf->keys_[i]) KeyType{keys_[i + this->getCount()]};       // Placement new
+                new (&newLeaf->values_[i]) ValueType{values_[i + this->getCount()]}; // Placement new
                 keys_[i + this->getCount()].~KeyType();
                 values_[i + this->getCount()].~ValueType(); // call dtor manually
             }
@@ -873,8 +851,7 @@ class BPlusTree {
         BTreeInner() : NodeBase(NodeType::BTreeInner) {}
 
         KeyType& keyAt(size_t i) {
-            return *reinterpret_cast<KeyType*>(reinterpret_cast<intptr_t>(data_)
-                                               + i * sizeof(KeyType));
+            return *reinterpret_cast<KeyType*>(reinterpret_cast<intptr_t>(data_) + i * sizeof(KeyType));
         }
 
         NodeBase*& childAt(size_t i) {
@@ -906,8 +883,7 @@ class BPlusTree {
          * @note Used when KeyType is trivial, e.g. `OLTPBtreeFixedLenKey`.
          */
         template <typename T = KeyType>
-        typename std::enable_if<std::is_trivial<T>::value == true, void>::type
-        __adjust_elements_in_erase(int pos) {
+        typename std::enable_if<std::is_trivial<T>::value == true, void>::type __adjust_elements_in_erase(int pos) {
             for (int i = pos; i < this->getCount() - 1; i++) {
                 keyAt(i) = keyAt(i + 1);
             }
@@ -915,16 +891,13 @@ class BPlusTree {
 
             // always merge nodes to the left node, so remove the `pos + 1`
             // child
-            memmove(&childAt(pos + 1),
-                    &childAt(pos + 2),
-                    sizeof(NodeBase*) * (this->getCount() - pos - 1));
+            memmove(&childAt(pos + 1), &childAt(pos + 2), sizeof(NodeBase*) * (this->getCount() - pos - 1));
         }
         /**
          * @note Used when KeyType is non-trivial, e.g. `OLTPBtreeVarlenKey`.
          */
         template <typename T = KeyType>
-        typename std::enable_if<std::is_trivial<T>::value == false, void>::type
-        __adjust_elements_in_erase(int pos) {
+        typename std::enable_if<std::is_trivial<T>::value == false, void>::type __adjust_elements_in_erase(int pos) {
             assert(false);
             /*
              * Here wants to erase key at `pos`, should transfer the pointer
@@ -946,9 +919,7 @@ class BPlusTree {
 
             // always merge nodes to the left node, so remove the `pos + 1`
             // child
-            memmove(&childAt(pos + 1),
-                    &childAt(pos + 2),
-                    sizeof(NodeBase*) * (this->getCount() - pos - 1));
+            memmove(&childAt(pos + 1), &childAt(pos + 2), sizeof(NodeBase*) * (this->getCount() - pos - 1));
         }
 
         void merge(BTreeInner* sibling, const KeyType& subTreeMaxKey) {
@@ -973,9 +944,8 @@ class BPlusTree {
                 sibling->keyAt(i).~KeyType(); // call dtor manually
             }
 
-            memmove(&childAt(this->getCount() + 1),
-                    &sibling->childAt(0),
-                    sizeof(NodeBase*) * (sibling->getCount() + 1));
+            memmove(
+                &childAt(this->getCount() + 1), &sibling->childAt(0), sizeof(NodeBase*) * (sibling->getCount() + 1));
         }
         /**
          * @note Used when KeyType is non-trivial, e.g. `OLTPBtreeVarlenKey`.
@@ -995,9 +965,8 @@ class BPlusTree {
                 sibling->keyAt(i).~KeyType(); // call dtor manually
             }
 
-            memmove(&childAt(this->getCount() + 1),
-                    &sibling->childAt(0),
-                    sizeof(NodeBase*) * (sibling->getCount() + 1));
+            memmove(
+                &childAt(this->getCount() + 1), &sibling->childAt(0), sizeof(NodeBase*) * (sibling->getCount() + 1));
         }
 
         __attribute__((deprecated)) void
@@ -1007,8 +976,7 @@ class BPlusTree {
             keyAt(pos) = newKey;
         }
 
-        __attribute__((deprecated)) void removeKey(const KeyType& key,
-                                                   const KeyComparator& keyComp_) {
+        __attribute__((deprecated)) void removeKey(const KeyType& key, const KeyComparator& keyComp_) {
             unsigned pos = lowerBound(key, keyComp_);
             assert(pos >= 0 && pos < this->getCount());
             for (uint16_t i = pos; i < this->getCount() - 1u; i++) {
@@ -1016,9 +984,7 @@ class BPlusTree {
             }
             keyAt(this->getCount() - 1u).~KeyType(); // call dtor manually
 
-            memmove(&childAt(pos + 1),
-                    &childAt(pos + 2),
-                    sizeof(KeyType) * (this->getCount() - pos + 1));
+            memmove(&childAt(pos + 1), &childAt(pos + 2), sizeof(KeyType) * (this->getCount() - pos + 1));
             setCount(this->getCount() - 1);
         }
 
@@ -1072,9 +1038,8 @@ class BPlusTree {
                 newInner->newKey(i, keyAt(this->getCount() + 1 + i));
                 keyAt(this->getCount() + 1 + i).~KeyType(); // call dtor manually
             }
-            memcpy(&newInner->childAt(0),
-                   &childAt(this->getCount() + 1),
-                   sizeof(NodeBase*) * (newInner->getCount() + 1));
+            memcpy(
+                &newInner->childAt(0), &childAt(this->getCount() + 1), sizeof(NodeBase*) * (newInner->getCount() + 1));
 
             return newInner;
         }
@@ -1097,8 +1062,7 @@ class BPlusTree {
                 keyAt(pos) = k;
             }
 
-            memmove(
-                &childAt(pos + 1), &childAt(pos), sizeof(NodeBase*) * (this->getCount() - pos + 1));
+            memmove(&childAt(pos + 1), &childAt(pos), sizeof(NodeBase*) * (this->getCount() - pos + 1));
             childAt(pos) = child;
 
             std::swap(childAt(pos), childAt(pos + 1));
@@ -1180,14 +1144,12 @@ class BPlusTree {
          * NOTE: developing
          */
         bool operator==(const BPlusTreeIterator& itr) {
-            bool result =
-                (curNode_ == itr.curNode_ && curPos_ == itr.curPos_ && state_ == itr.state_);
+            bool result = (curNode_ == itr.curNode_ && curPos_ == itr.curPos_ && state_ == itr.state_);
             return result;
         }
 
         bool operator!=(const BPlusTreeIterator& itr) {
-            bool result =
-                (curNode_ == itr.curNode_ && curPos_ == itr.curPos_ && state_ == itr.state_);
+            bool result = (curNode_ == itr.curNode_ && curPos_ == itr.curPos_ && state_ == itr.state_);
             return !result;
         }
 
@@ -1937,10 +1899,9 @@ class BPlusTree {
     bool insert_and_process_adjacent_tuples(
         const KeyType& k,
         const ValueType& v,
-        std::function<bool(const KeyType* prev_key,
-                           ValueType* prev_value,
-                           const KeyType* next_key,
-                           ValueType* next_value)> adjacent_tuples_processor) {
+        std::function<
+            bool(const KeyType* prev_key, ValueType* prev_value, const KeyType* next_key, ValueType* next_value)>
+            adjacent_tuples_processor) {
         // EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().enterCritical();
         // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
@@ -2132,8 +2093,7 @@ class BPlusTree {
 
                 // now we've taken the write locks for all the necessary leaf
                 // nodes
-                bool should_insert =
-                    adjacent_tuples_processor(prev_key, prev_value, next_key, next_value);
+                bool should_insert = adjacent_tuples_processor(prev_key, prev_value, next_key, next_value);
 
                 if (should_insert == true) {
                     success = leaf->insert(k, v, keyComp_);
@@ -2503,9 +2463,8 @@ class BPlusTree {
      *        RemoveResult::VALUE_NOT_SATISFYING_PREDICATE if the value does not
      * pass value_predicate check
      */
-    btreeolc::RemoveResult
-    remove(const KeyType& key,
-           std::function<btreeolc::RemovePredicateResult(const ValueType&)> value_predicate) {
+    btreeolc::RemoveResult remove(const KeyType& key,
+                                  std::function<btreeolc::RemovePredicateResult(const ValueType&)> value_predicate) {
         ValueType v;
         return _remove_with_value_predicate(std::make_pair(key, v), value_predicate);
     }
@@ -2514,30 +2473,25 @@ class BPlusTree {
      * Delete key and its corresponding value
      * return true if key exists and delete successfully
      */
-    bool remove(const KeyType& key) {
-        return _remove(key);
-    }
+    bool remove(const KeyType& key) { return _remove(key); }
 
     /**
      * Delete <key, value>
      * return true if <key, value> exists and delete successfully
      */
-    bool remove(const KeyType& key, ValueType value) {
-        return _remove(key);
-    }
+    bool remove(const KeyType& key, ValueType value) { return _remove(key); }
 
     /**
      * Delete key and process its adjacent keys atomically
      * return true if key exists and delete successfully
      */
-    bool remove_and_process_adjacent_keys(
-        const KeyType& key,
-        std::function<bool(const KeyType* prev_key,
-                           ValueType* prev_value,
-                           const KeyType* cur_key,
-                           ValueType* cur_value,
-                           const KeyType* next_key,
-                           ValueType* next_value)> adjacent_tuples_processor) {
+    bool remove_and_process_adjacent_keys(const KeyType& key,
+                                          std::function<bool(const KeyType* prev_key,
+                                                             ValueType* prev_value,
+                                                             const KeyType* cur_key,
+                                                             ValueType* cur_value,
+                                                             const KeyType* next_key,
+                                                             ValueType* next_value)> adjacent_tuples_processor) {
         return _remove_and_process_adjacent_tuples(key, adjacent_tuples_processor);
     }
 
@@ -2647,8 +2601,7 @@ class BPlusTree {
      * Leaves will be write-locked.
      * The scan ends when processor returns true or all items are traversed.
      */
-    void scanForUpdate(const KeyType& startKey,
-                       std::function<bool(const KeyType&, ValueType&, bool)> processor) {
+    void scanForUpdate(const KeyType& startKey, std::function<bool(const KeyType&, ValueType&, bool)> processor) {
         // EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().enterCritical();
         // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
@@ -2749,9 +2702,8 @@ class BPlusTree {
      * Leaves will be write-locked.
      * The scan ends when processor returns true or all items are traversed.
      */
-    void
-    scanForUpdateNoContention(const KeyType& startKey,
-                              std::function<bool(const KeyType&, ValueType&, bool)> processor) {
+    void scanForUpdateNoContention(const KeyType& startKey,
+                                   std::function<bool(const KeyType&, ValueType&, bool)> processor) {
         // EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().enterCritical();
         // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
@@ -3024,8 +2976,7 @@ class BPlusTree {
                 // if (changeRoot && parentNode == root_.load()) {
                 if (changeRoot && parentNode == root_) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(
-                        parentNode);
+                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
                     root_.store(child);
                     // if (parentNode == root_) root_.store(child);
                 }
@@ -3038,8 +2989,7 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(
-                        parentNode);
+                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
                     root_.store(sibling);
                 }
             } else if (opt == MergeOperation::BorrowFromRight) {
@@ -3059,21 +3009,18 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(
-                        parentNode);
+                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
                     root_.store(child);
                 }
             } else if (opt == MergeOperation::RightToLeft) {
-                const KeyType& subTreeMaxKey =
-                    _getSubTreeMaxKey(sibling->childAt(sibling->getCount()));
+                const KeyType& subTreeMaxKey = _getSubTreeMaxKey(sibling->childAt(sibling->getCount()));
                 sibling->merge(child, subTreeMaxKey);
                 stats_.inner_nodes--;
                 changeRoot = parentNode->erase(siblingPos);
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(
-                        parentNode);
+                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
                     root_.store(sibling);
                 }
             } else if (opt == MergeOperation::BorrowFromRight) {
@@ -3109,17 +3056,14 @@ class BPlusTree {
      * find key and all its corresponding values
      * return true if key exists
      */
-    bool lookup(const KeyType& key, ValueType& result) {
-        return _lookup(key, result);
-    }
+    bool lookup(const KeyType& key, ValueType& result) { return _lookup(key, result); }
 
     /**
      * find key and all its corresponding values
      * return true if key exists
      */
-    bool
-    lookupForUpdate(const KeyType& key,
-                    std::function<void(const KeyType& key, ValueType& value)> update_processor) {
+    bool lookupForUpdate(const KeyType& key,
+                         std::function<void(const KeyType& key, ValueType& value)> update_processor) {
         return _lookupForUpdate(key, update_processor);
     }
 
@@ -3149,36 +3093,22 @@ class BPlusTree {
     /**
      * Returns retryItr() iterator for the B+ Tree
      */
-    BPlusTreeIterator retryItr() {
-        return BPlusTreeIterator::getRetryIterator();
-    }
+    BPlusTreeIterator retryItr() { return BPlusTreeIterator::getRetryIterator(); }
 
     /**
      * Returns endItr() iterator for the B+ Tree
      */
-    BPlusTreeIterator endItr() {
-        return BPlusTreeIterator::getEndIterator();
-    }
+    BPlusTreeIterator endItr() { return BPlusTreeIterator::getEndIterator(); }
 
-    uint64_t getInnerNodeSize() const {
-        return InnerPageSize;
-    }
+    uint64_t getInnerNodeSize() const { return InnerPageSize; }
 
-    uint64_t getLeafNodeSize() const {
-        return sizeof(BTreeLeaf);
-    }
+    uint64_t getLeafNodeSize() const { return sizeof(BTreeLeaf); }
 
-    uint64_t getNumInnerNodes() const {
-        return stats_.inner_nodes.load();
-    }
+    uint64_t getNumInnerNodes() const { return stats_.inner_nodes.load(); }
 
-    uint64_t getNumLeafNodes() const {
-        return stats_.leaf_nodes.load();
-    }
+    uint64_t getNumLeafNodes() const { return stats_.leaf_nodes.load(); }
 
-    std::size_t size() const {
-        return stats_.num_items;
-    }
+    std::size_t size() const { return stats_.num_items; }
 
     double getAverageFillFactor() const {
         auto numLeaves = getNumLeafNodes();
@@ -3186,13 +3116,9 @@ class BPlusTree {
         return stats_.num_items / (maximumItems * 1.0);
     }
 
-    void EBREnter() {
-        EBR<UpdateThreshold, Deallocator>::getLocalThreadData().enterCritical();
-    }
+    void EBREnter() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().enterCritical(); }
 
-    void EBRExit() {
-        EBR<UpdateThreshold, Deallocator>::getLocalThreadData().leaveCritical();
-    }
+    void EBRExit() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().leaveCritical(); }
 
   private:
     const KeyComparator keyComp_;
@@ -3267,16 +3193,15 @@ class BPlusTree {
         return res;
     }
 
-    btreeolc::RemoveResult _remove_with_value_predicate(
-        const KeyValuePair& element,
-        std::function<btreeolc::RemovePredicateResult(const ValueType&)> predicate) {
+    btreeolc::RemoveResult
+    _remove_with_value_predicate(const KeyValuePair& element,
+                                 std::function<btreeolc::RemovePredicateResult(const ValueType&)> predicate) {
         // EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().enterCritical();
         // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().leaveCritical(); });
         int restartCount = 0;
-        btreeolc::RemoveResult saved_result =
-            btreeolc::RemoveResult::VALUE_NOT_SATISFYING_PREDICATE;
+        btreeolc::RemoveResult saved_result = btreeolc::RemoveResult::VALUE_NOT_SATISFYING_PREDICATE;
         bool result_saved = false;
     restart:
         if (restartCount++)
@@ -3364,8 +3289,7 @@ class BPlusTree {
                     leafNode->erase(pos, keyComp_, valueComp_, false);
                     result = btreeolc::RemoveResult::GOOD;
                     stats_.num_items--;
-                } else if (predicate_result
-                           == btreeolc::RemovePredicateResult::VALUE_HAS_OTHER_REFERENCE) {
+                } else if (predicate_result == btreeolc::RemovePredicateResult::VALUE_HAS_OTHER_REFERENCE) {
                     result = btreeolc::RemoveResult::VALUE_HAS_OTHER_REFERENCE;
                 } else {
                     result = btreeolc::RemoveResult::VALUE_NOT_SATISFYING_PREDICATE;
@@ -3578,14 +3502,13 @@ class BPlusTree {
     /**
      * @param flag Delete key and all its corresponding values when flag is true
      */
-    bool _remove_and_process_adjacent_tuples(
-        const KeyType& deleteKey,
-        std::function<bool(const KeyType* prev_key,
-                           ValueType* prev_value,
-                           const KeyType* cur_key,
-                           ValueType* cur_value,
-                           const KeyType* next_key,
-                           ValueType* next_value)> adjacent_tuples_processor) {
+    bool _remove_and_process_adjacent_tuples(const KeyType& deleteKey,
+                                             std::function<bool(const KeyType* prev_key,
+                                                                ValueType* prev_value,
+                                                                const KeyType* cur_key,
+                                                                ValueType* cur_value,
+                                                                const KeyType* next_key,
+                                                                ValueType* next_value)> adjacent_tuples_processor) {
         // EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().enterCritical();
         // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
@@ -3718,8 +3641,8 @@ class BPlusTree {
 
                 // now we've taken the write locks for all the necessary leaf
                 // nodes
-                bool should_remove = adjacent_tuples_processor(
-                    prev_key, prev_value, cur_key, cur_value, next_key, next_value);
+                bool should_remove =
+                    adjacent_tuples_processor(prev_key, prev_value, cur_key, cur_value, next_key, next_value);
 
                 if (should_remove == true) {
                     assert(keyComp_(leafNode->keys_[pos], deleteKey) == 0);
@@ -3777,9 +3700,8 @@ class BPlusTree {
         return saved_success;
     }
 
-    bool
-    _lookupForUpdate(const KeyType& key,
-                     std::function<void(const KeyType& key, ValueType& value)> update_processor) {
+    bool _lookupForUpdate(const KeyType& key,
+                          std::function<void(const KeyType& key, ValueType& value)> update_processor) {
         // EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().enterCritical();
         // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
