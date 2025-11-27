@@ -15,7 +15,6 @@
 #include <stddef.h>
 #include <vector>
 #include <x86intrin.h>
-#include <xmmintrin.h>
 
 namespace star {
 
