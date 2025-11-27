@@ -80,7 +80,7 @@ static bool test_make_cxl_unique_tracker() {
 static bool test_cxlallocator_direct_allocate_deallocate() {
     // Allocate raw storage for 3 ints
     CXLAllocator<int, HWcc> allocator = CXLAllocator<int, HWcc>{};
-    int* buf = allocator.allocate(3);
+    int* buf = allocator.allocate(3).get();
     ASSERT_TRUE(buf != nullptr);
     // Construct values
     new (buf + 0) int(1);
@@ -100,7 +100,7 @@ static bool test_cxldeleter_unique_ptr() {
     reset_tracker();
     {
         CXLAllocator<Tracker, HWcc> allocator = CXLAllocator<Tracker, HWcc>{};
-        Tracker* raw = allocator.allocate(1);
+        Tracker* raw = allocator.allocate(1).get();
         ASSERT_TRUE(raw != nullptr);
         new (raw) Tracker(42);
         ASSERT_EQ(Tracker::ctor_count.load(), 1);
