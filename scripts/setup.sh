@@ -35,7 +35,7 @@ if [ $TASK_TYPE = "HOST" ]; then
 
         # required by VM-based emulation
         sudo apt-get install -y python3 python3-pip mkosi ovmf numactl
-        sudo pip3 install pyroute2      # use sudo because root user needs it
+        sudo pip3 install pyroute2 qemu.qmp     # use sudo because root user needs it
 
         # required by parsing and plotting
         pip3 install pandas matplotlib
