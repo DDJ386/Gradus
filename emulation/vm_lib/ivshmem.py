@@ -1,8 +1,6 @@
 import os
 import sys
 import time
-import random
-import string
 import subprocess as sp
 from const import SCRIPT_DIR
 from run_command import run_local_command, run_local_command_allow_fail, run_local_shell_command
@@ -19,9 +17,8 @@ def setup_cxl_host(cxl_host_dir: str, cxl_host_dir_size_mb: int, shmem_dir_numa:
 
 
 def cleanup_ivshmem_setup(cxl_host_dir: str):
-    run_local_command_allow_fail(f"pkill -9 qemu".split())
-    run_local_command_allow_fail(f"pkill -9 ivshmem".split())
-    time.sleep(3)
+    run_local_command_allow_fail(["pkill", "-9", "qemu"])
+    run_local_command_allow_fail(["pkill", "-9", "ivshmem"])
     if os.path.ismount(cxl_host_dir):
         run_local_command(f"sudo umount {cxl_host_dir}".split())
 
