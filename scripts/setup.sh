@@ -44,7 +44,7 @@ if [ $TASK_TYPE = "HOST" ]; then
 
         # setup ssh key
         [ -f $HOME/.ssh/id_rsa ] || ssh-keygen -t rsa -N "" -f $HOME/.ssh/id_rsa
-        cat $HOME/.ssh/id_rsa.pub >> $HOME/.ssh/authorized_keys
+        grep -qF "$(cat $HOME/.ssh/id_rsa.pub)" $HOME/.ssh/authorized_keys || cat $HOME/.ssh/id_rsa.pub >> $HOME/.ssh/authorized_keys
 
         exit 0
 elif [ $TASK_TYPE = "VMS" ]; then
