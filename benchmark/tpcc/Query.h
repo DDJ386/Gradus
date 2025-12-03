@@ -9,7 +9,7 @@
 #include "benchmark/tpcc/Schema.h"
 #include "common/FixedString.h"
 #include <string>
-#include <vector>
+#include <type_traits>
 
 namespace star {
 
@@ -79,36 +79,33 @@ struct NewOrderQuery {
     }
 
     int number_of_parts() { return num_parts; }
-};
 
-class makeNewOrderQuery {
-  public:
-    NewOrderQuery operator()(const Context& context, int32_t W_ID, Random& random) const {
-        NewOrderQuery query;
+    NewOrderQuery() = default;
+    NewOrderQuery(const Context& context, int32_t W_ID, Random& random) {
         // W_ID is constant over the whole measurement interval
-        query.W_ID = W_ID;
+        this->W_ID = W_ID;
 
-        query.num_parts = 1;
+        this->num_parts = 1;
 
-        query.parts[0] = W_ID - 1;
-        query.part_granule_count[0] = query.part_granule_count[1] = 0;
+        this->parts[0] = W_ID - 1;
+        this->part_granule_count[0] = this->part_granule_count[1] = 0;
 
         // The district number (D_ID) is randomly selected within [1 .. 10] from
         // the home warehouse (D_W_ID = W_ID).
-        query.D_ID = random.uniform_dist(1, 10);
+        this->D_ID = random.uniform_dist(1, 10);
 
         // The non-uniform random customer number (C_ID) is selected using the
         // NURand(1023,1,3000) function from the selected district number
         // (C_D_ID = D_ID) and the home warehouse number (C_W_ID = W_ID).
-        query.C_ID = random.non_uniform_distribution(1023, 1, 3000);
+        this->C_ID = random.non_uniform_distribution(1023, 1, 3000);
 
         // The number of items in the order (ol_cnt) is randomly selected within
         // [5 .. 15] (an average of 10).
-        query.O_OL_CNT = random.uniform_dist(5, 15);
+        this->O_OL_CNT = random.uniform_dist(5, 15);
 
         int rbk = random.uniform_dist(1, 100);
 
-        for (auto i = 0; i < query.O_OL_CNT; i++) {
+        for (auto i = 0; i < this->O_OL_CNT; i++) {
             // A non-uniform random item number (OL_I_ID) is selected using the
             // NURand(8191,1,100000) function. If this is the last item on the
             // order and rbk = 1 (see Clause 2.4.1.4), then the item number is
@@ -116,17 +113,17 @@ class makeNewOrderQuery {
             bool retry;
             do {
                 retry = false;
-                query.INFO[i].OL_I_ID = random.non_uniform_distribution(8191, 1, 100000);
+                this->INFO[i].OL_I_ID = random.non_uniform_distribution(8191, 1, 100000);
                 for (int k = 0; k < i; k++) {
-                    if (query.INFO[k].OL_I_ID == query.INFO[i].OL_I_ID) {
+                    if (this->INFO[k].OL_I_ID == this->INFO[i].OL_I_ID) {
                         retry = true;
                         break;
                     }
                 }
             } while (retry);
 
-            if (i == query.O_OL_CNT - 1 && rbk == 1) {
-                query.INFO[i].OL_I_ID = 0;
+            if (i == this->O_OL_CNT - 1 && rbk == 1) {
+                this->INFO[i].OL_I_ID = 0;
             }
 
             // TODO: The method for generating cross-partition here does not comply
@@ -145,55 +142,54 @@ class makeNewOrderQuery {
                     while (OL_SUPPLY_W_ID == W_ID) {
                         OL_SUPPLY_W_ID = random.uniform_dist(1, context.partition_num);
                     }
-                    query.INFO[i].OL_SUPPLY_W_ID = OL_SUPPLY_W_ID;
-                    query.num_parts = 2;
-                    query.parts[0] = OL_SUPPLY_W_ID - 1;
-                    query.parts[1] = W_ID - 1;
-                    DCHECK(query.part_granule_count[1] == 0);
-                    query.granules[1][query.part_granule_count[1]++] =
+                    this->INFO[i].OL_SUPPLY_W_ID = OL_SUPPLY_W_ID;
+                    this->num_parts = 2;
+                    this->parts[0] = OL_SUPPLY_W_ID - 1;
+                    this->parts[1] = W_ID - 1;
+                    DCHECK(this->part_granule_count[1] == 0);
+                    this->granules[1][this->part_granule_count[1]++] =
                         wid_to_granule_id(W_ID, context);
                     part_idx = 0;
                 } else {
-                    query.INFO[i].OL_SUPPLY_W_ID = W_ID;
-                    query.granules[0][query.part_granule_count[0]++] =
+                    this->INFO[i].OL_SUPPLY_W_ID = W_ID;
+                    this->granules[0][this->part_granule_count[0]++] =
                         wid_to_granule_id(W_ID, context);
                     part_idx = 0;
                 }
             } else {
-                query.INFO[i].OL_SUPPLY_W_ID = W_ID;
-                part_idx = query.num_parts == 2 ? 1 : 0;
+                this->INFO[i].OL_SUPPLY_W_ID = W_ID;
+                part_idx = this->num_parts == 2 ? 1 : 0;
             }
 
-            query.INFO[i].OL_QUANTITY = random.uniform_dist(1, 10);
+            this->INFO[i].OL_QUANTITY = random.uniform_dist(1, 10);
 
-            auto g = id_to_granule_id(query.INFO[i].OL_I_ID, context);
+            auto g = id_to_granule_id(this->INFO[i].OL_I_ID, context);
             bool exist = false;
 
-            for (auto k = 0; k < query.part_granule_count[part_idx]; ++k) {
-                if ((int)g == query.granules[part_idx][k]) {
+            for (auto k = 0; k < this->part_granule_count[part_idx]; ++k) {
+                if ((int)g == this->granules[part_idx][k]) {
                     exist = true;
                     break;
                 }
             }
             if (exist == false) {
-                query.granules[part_idx][query.part_granule_count[part_idx]++] = g;
+                this->granules[part_idx][this->part_granule_count[part_idx]++] = g;
             }
         }
 
-        int part_idx = query.num_parts == 2 ? 1 : 0;
-        auto g = did_to_granule_id(query.D_ID, context);
+        int part_idx = this->num_parts == 2 ? 1 : 0;
+        auto g = did_to_granule_id(this->D_ID, context);
         bool exist = false;
 
-        for (auto k = 0; k < query.part_granule_count[part_idx]; ++k) {
-            if ((int)g == query.granules[part_idx][k]) {
+        for (auto k = 0; k < this->part_granule_count[part_idx]; ++k) {
+            if ((int)g == this->granules[part_idx][k]) {
                 exist = true;
                 break;
             }
         }
         if (exist == false) {
-            query.granules[part_idx][query.part_granule_count[part_idx]++] = g;
+            this->granules[part_idx][this->part_granule_count[part_idx]++] = g;
         }
-        return query;
     }
 };
 
@@ -229,31 +225,27 @@ struct PaymentQuery {
     }
 
     int number_of_parts() { return num_parts; }
-};
 
-class makePaymentQuery {
-  public:
-    PaymentQuery operator()(const Context& context, int32_t W_ID, Random& random) const {
-        PaymentQuery query;
-
+    PaymentQuery() = default;
+    PaymentQuery(const Context& context, int32_t W_ID, Random& random) {
         // W_ID is constant over the whole measurement interval
 
-        query.W_ID = W_ID;
+        this->W_ID = W_ID;
 
-        query.parts[0] = W_ID - 1;
-        query.part_granule_count[0] = query.part_granule_count[1] = 0;
-        query.num_parts = 1;
+        this->parts[0] = W_ID - 1;
+        this->part_granule_count[0] = this->part_granule_count[1] = 0;
+        this->num_parts = 1;
 
         // The district number (D_ID) is randomly selected within [1 ..10] from
         // the home warehouse (D_W_ID) = W_ID).
 
-        query.D_ID = random.uniform_dist(1, 10);
+        this->D_ID = random.uniform_dist(1, 10);
 
-        query.granules[0][query.part_granule_count[0]++] = did_to_granule_id(query.D_ID, context);
-        if (query.granules[0][query.part_granule_count[0] - 1]
-            != wid_to_granule_id(query.W_ID, context))
-            query.granules[0][query.part_granule_count[0]++] =
-                wid_to_granule_id(query.W_ID, context);
+        this->granules[0][this->part_granule_count[0]++] = did_to_granule_id(this->D_ID, context);
+        if (this->granules[0][this->part_granule_count[0] - 1]
+            != wid_to_granule_id(this->W_ID, context))
+            this->granules[0][this->part_granule_count[0]++] =
+                wid_to_granule_id(this->W_ID, context);
 
         // the customer resident warehouse is the home warehouse 85% of the time
         // and is a randomly selected remote warehouse 15% of the time.
@@ -278,22 +270,22 @@ class makePaymentQuery {
                 C_W_ID = random.uniform_dist(1, context.partition_num);
             }
 
-            query.parts[1] = C_W_ID - 1;
-            query.num_parts = 2;
-            query.C_W_ID = C_W_ID;
-            query.C_D_ID = random.uniform_dist(1, 10);
-            query.granules[1][query.part_granule_count[1]++] =
-                did_to_granule_id(query.C_D_ID, context);
+            this->parts[1] = C_W_ID - 1;
+            this->num_parts = 2;
+            this->C_W_ID = C_W_ID;
+            this->C_D_ID = random.uniform_dist(1, 10);
+            this->granules[1][this->part_granule_count[1]++] =
+                did_to_granule_id(this->C_D_ID, context);
 
             // always use C_ID for remote transactions
-            query.C_ID = random.non_uniform_distribution(1023, 1, 3000);
+            this->C_ID = random.non_uniform_distribution(1023, 1, 3000);
         } else {
             // If x > 15 a customer is selected from the selected district
             // number (C_D_ID = D_ID) and the home warehouse number (C_W_ID =
             // W_ID).
 
-            query.C_D_ID = query.D_ID;
-            query.C_W_ID = W_ID;
+            this->C_D_ID = this->D_ID;
+            this->C_W_ID = W_ID;
 
             int y = random.uniform_dist(1, 100);
 
@@ -308,12 +300,12 @@ class makePaymentQuery {
 
                 std::string last_name =
                     random.rand_last_name(random.non_uniform_distribution(255, 0, 999));
-                query.C_LAST.assign(last_name);
-                query.C_ID = 0;
+                this->C_LAST.assign(last_name);
+                this->C_ID = 0;
             } else {
                 // If y > 60 a non-uniform random customer number (C_ID) is
                 // selected using the NURand(1023,1,3000) function.
-                query.C_ID = random.non_uniform_distribution(1023, 1, 3000);
+                this->C_ID = random.non_uniform_distribution(1023, 1, 3000);
             }
         }
 
@@ -322,8 +314,7 @@ class makePaymentQuery {
         // However, float cannot precisely represent integers, which causes the
         // failure of the consistency test so we just use 1 here.
 
-        query.H_AMOUNT = 1;
-        return query;
+        this->H_AMOUNT = 1;
     }
 };
 
@@ -358,24 +349,20 @@ struct OrderStatusQuery {
     }
 
     int number_of_parts() { return num_parts; }
-};
 
-class makeOrderStatusQuery {
-  public:
-    OrderStatusQuery operator()(const Context& context, int32_t W_ID, Random& random) const {
-        OrderStatusQuery query;
-
+    OrderStatusQuery() = default;
+    OrderStatusQuery(const Context& context, int32_t W_ID, Random& random) {
         // W_ID is constant over the whole measurement interval
 
-        query.W_ID = W_ID;
+        this->W_ID = W_ID;
 
-        query.parts[0] = W_ID - 1;
-        query.num_parts = 1;
+        this->parts[0] = W_ID - 1;
+        this->num_parts = 1;
 
         // The district number (D_ID) is randomly selected within [1 ..10] from
         // the home warehouse (D_W_ID) = W_ID).
 
-        query.D_ID = random.uniform_dist(1, 10);
+        this->D_ID = random.uniform_dist(1, 10);
 
         // the customer warehouse is always the home warehouse
 
@@ -385,8 +372,8 @@ class makeOrderStatusQuery {
         // a customer is selected from the selected district number
         // (C_D_ID = D_ID) and the home warehouse number (C_W_ID = W_ID).
 
-        query.C_D_ID = query.D_ID;
-        query.C_W_ID = W_ID;
+        this->C_D_ID = this->D_ID;
+        this->C_W_ID = W_ID;
 
         int y = random.uniform_dist(1, 100);
 
@@ -401,15 +388,13 @@ class makeOrderStatusQuery {
 
             std::string last_name =
                 random.rand_last_name(random.non_uniform_distribution(255, 0, 999));
-            query.C_LAST.assign(last_name);
-            query.C_ID = 0;
+            this->C_LAST.assign(last_name);
+            this->C_ID = 0;
         } else {
             // If y > 60 a non-uniform random customer number (C_ID) is selected
             // using the NURand(1023,1,3000) function.
-            query.C_ID = random.non_uniform_distribution(1023, 1, 3000);
+            this->C_ID = random.non_uniform_distribution(1023, 1, 3000);
         }
-
-        return query;
     }
 };
 
@@ -443,34 +428,27 @@ struct DeliveryQuery {
     }
 
     int number_of_parts() { return num_parts; }
-};
 
-class makeDeliveryQuery {
-  public:
-    DeliveryQuery
-    operator()(const Context& context, int32_t W_ID, Random& random, uint64_t sub_query_id) const {
-        DeliveryQuery query;
-
+    DeliveryQuery() = default;
+    DeliveryQuery(const Context& context, int32_t W_ID, Random& random, uint64_t sub_query_id) {
         // W_ID is constant over the whole measurement interval
 
-        query.W_ID = W_ID;
+        this->W_ID = W_ID;
 
-        query.parts[0] = W_ID - 1;
-        query.num_parts = 1;
+        this->parts[0] = W_ID - 1;
+        this->num_parts = 1;
 
         // The carrier number (O_CARRIER_ID) is randomly selected within [1 ..
         // 10]
 
-        query.O_CARRIER_ID = random.uniform_dist(1, 10);
+        this->O_CARRIER_ID = random.uniform_dist(1, 10);
 
         // The delivery date (OL_DELIVERY_D) is generated within the SUT by
         // using the current system date and time
 
-        query.OL_DELIVERY_D = 2024;
+        this->OL_DELIVERY_D = 2024;
 
-        query.sub_query_id = sub_query_id; // support split execution mode
-
-        return query;
+        this->sub_query_id = sub_query_id; // support split execution mode
     }
 };
 
@@ -502,30 +480,24 @@ struct StockLevelQuery {
     }
 
     int number_of_parts() { return num_parts; }
-};
 
-class makeStockLevelQuery {
-  public:
-    StockLevelQuery operator()(const Context& context, int32_t W_ID, Random& random) const {
-        StockLevelQuery query;
-
+    StockLevelQuery() = default;
+    StockLevelQuery(const Context& context, int32_t W_ID, Random& random) {
         // Each terminal must use a unique value of (W_ID, D_ID) that is
         // constant over the whole measurement, i.e., D_IDs cannot be re-used
         // within a warehouse.
 
-        query.W_ID = W_ID;
+        this->W_ID = W_ID;
 
-        query.parts[0] = W_ID - 1;
-        query.num_parts = 1;
+        this->parts[0] = W_ID - 1;
+        this->num_parts = 1;
 
-        query.D_ID = random.uniform_dist(1, 10);
+        this->D_ID = random.uniform_dist(1, 10);
 
         // The threshold of minimum quantity in stock (threshold) is selected at
         // random within [10 .. 20].
 
-        query.threshold = random.uniform_dist(10, 20);
-
-        return query;
+        this->threshold = random.uniform_dist(10, 20);
     }
 };
 
@@ -557,22 +529,16 @@ struct TestQuery {
     }
 
     int number_of_parts() { return num_parts; }
-};
 
-class makeTestQuery {
-  public:
-    TestQuery operator()(const Context& context, int32_t W_ID, Random& random) const {
-        TestQuery query;
+    TestQuery() = default;
+    TestQuery(const Context& context, int32_t W_ID, Random& random) {
+        this->W_ID = W_ID;
 
-        query.W_ID = W_ID;
+        this->parts[0] = W_ID - 1;
+        this->num_parts = 1;
 
-        query.parts[0] = W_ID - 1;
-        query.num_parts = 1;
-
-        query.D_ID = 1;
-        query.C_ID = 1;
-
-        return query;
+        this->D_ID = 1;
+        this->C_ID = 1;
     }
 };
 

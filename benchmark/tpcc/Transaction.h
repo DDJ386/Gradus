@@ -55,7 +55,7 @@ template <class Transaction> class NewOrder : public Transaction {
              std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
           context(context), random(random), partition_id(partition_id),
-          query(makeNewOrderQuery()(context, partition_id + 1, random)) {
+          query(context, partition_id + 1, random) {
         storage = get_storage();
     }
 
@@ -386,7 +386,7 @@ template <class Transaction> class NewOrder : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override { query = makeNewOrderQuery()(context, partition_id, random); }
+    void reset_query() override { query = NewOrderQuery(context, partition_id, random); }
 
   private:
     DatabaseType& db;
@@ -415,7 +415,7 @@ template <class Transaction> class Payment : public Transaction {
             std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
           context(context), random(random), partition_id(partition_id),
-          query(makePaymentQuery()(context, partition_id + 1, random)) {
+          query(context, partition_id + 1, random) {
         storage = get_storage();
     }
 
@@ -646,7 +646,7 @@ template <class Transaction> class Payment : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override { query = makePaymentQuery()(context, partition_id, random); }
+    void reset_query() override { query = PaymentQuery(context, partition_id, random); }
 
   private:
     DatabaseType& db;
@@ -673,7 +673,7 @@ template <class Transaction> class OrderStatus : public Transaction {
                 std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
           context(context), random(random), partition_id(partition_id),
-          query(makeOrderStatusQuery()(context, partition_id + 1, random)) {
+          query(context, partition_id + 1, random) {
         storage = get_storage();
     }
 
@@ -805,7 +805,7 @@ template <class Transaction> class OrderStatus : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override { query = makeOrderStatusQuery()(context, partition_id, random); }
+    void reset_query() override { query = OrderStatusQuery(context, partition_id, random); }
 
   private:
     DatabaseType& db;
@@ -833,7 +833,7 @@ template <class Transaction> class Delivery : public Transaction {
              std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
           context(context), random(random), partition_id(partition_id),
-          query(makeDeliveryQuery()(context, partition_id + 1, random, sub_query_id)) {
+          query(context, partition_id + 1, random, sub_query_id) {
         storage = get_storage();
         CHECK(sub_query_id >= 0 && sub_query_id < DISTRICT_PER_WAREHOUSE);
     }
@@ -1014,7 +1014,7 @@ template <class Transaction> class Delivery : public Transaction {
     }
 
     void reset_query() override {
-        query = makeDeliveryQuery()(context, partition_id, random, query.sub_query_id);
+        query = DeliveryQuery(context, partition_id, random, query.sub_query_id);
     }
 
   private:
@@ -1042,7 +1042,7 @@ template <class Transaction> class StockLevel : public Transaction {
                std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
           context(context), random(random), partition_id(partition_id),
-          query(makeStockLevelQuery()(context, partition_id + 1, random)) {
+          query(context, partition_id + 1, random) {
         storage = get_storage();
     }
 
@@ -1163,7 +1163,7 @@ template <class Transaction> class StockLevel : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override { query = makeStockLevelQuery()(context, partition_id, random); }
+    void reset_query() override { query = StockLevelQuery(context, partition_id, random); }
 
   private:
     DatabaseType& db;
@@ -1190,7 +1190,7 @@ template <class Transaction> class Test : public Transaction {
          std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
           context(context), random(random), partition_id(partition_id),
-          query(makeTestQuery()(context, partition_id + 1, random)) {
+          query(context, partition_id + 1, random) {
         storage = get_storage();
     }
 
@@ -1262,7 +1262,7 @@ template <class Transaction> class Test : public Transaction {
         return TransactionResult::READY_TO_COMMIT;
     }
 
-    void reset_query() override { query = makeTestQuery()(context, partition_id, random); }
+    void reset_query() override { query = TestQuery(context, partition_id, random); }
 
   private:
     DatabaseType& db;
