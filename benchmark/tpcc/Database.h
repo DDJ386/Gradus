@@ -47,8 +47,8 @@ class Database {
         std::size_t partitionNum = context.partition_num;
         std::size_t threadsNum = context.worker_num;
 
-        auto partitioner = PartitionerFactory::create_partitioner(
-            context.partitioner, coordinator_id, context.coordinator_num);
+        auto partitioner =
+            PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num);
 
         auto start_time = std::chrono::steady_clock::now();
 
@@ -80,14 +80,13 @@ class Database {
                                                        SWcc>(customerTableID, partitionID));
 
             auto customerNameIdxTableID = customer_name_idx::tableID;
-            tbl_customer_name_idx_vec.push_back(
-                make_cxl_unique<TableHashMap<997,
-                                             customer_name_idx::key,
-                                             customer_name_idx::value,
-                                             customer_name_idx::KeyComparator,
-                                             customer_name_idx::ValueComparator,
-                                             MetaInitFuncGradus>,
-                                SWcc>(customerNameIdxTableID, partitionID));
+            tbl_customer_name_idx_vec.push_back(make_cxl_unique<TableHashMap<997,
+                                                                             customer_name_idx::key,
+                                                                             customer_name_idx::value,
+                                                                             customer_name_idx::KeyComparator,
+                                                                             customer_name_idx::ValueComparator,
+                                                                             MetaInitFuncGradus>,
+                                                                SWcc>(customerNameIdxTableID, partitionID));
 
             auto historyTableID = history::tableID;
             tbl_history_vec.push_back(make_cxl_unique<TableBTreeOLC<history::key,
@@ -114,13 +113,12 @@ class Database {
                                                     SWcc>(orderTableID, partitionID));
 
             auto orderCustTableID = order_customer::tableID;
-            tbl_order_cust_vec.push_back(
-                make_cxl_unique<TableBTreeOLC<order_customer::key,
-                                              order_customer::value,
-                                              order_customer::KeyComparator,
-                                              order_customer::ValueComparator,
-                                              MetaInitFuncGradus>,
-                                SWcc>(orderCustTableID, partitionID));
+            tbl_order_cust_vec.push_back(make_cxl_unique<TableBTreeOLC<order_customer::key,
+                                                                       order_customer::value,
+                                                                       order_customer::KeyComparator,
+                                                                       order_customer::ValueComparator,
+                                                                       MetaInitFuncGradus>,
+                                                         SWcc>(orderCustTableID, partitionID));
 
             auto orderLineTableID = order_line::tableID;
             tbl_order_line_vec.push_back(make_cxl_unique<TableBTreeOLC<order_line::key,
@@ -140,54 +138,28 @@ class Database {
         }
 
         auto itemTableID = item::tableID;
-        tbl_item_vec.push_back(make_cxl_unique<TableBTreeOLC<item::key,
-                                                             item::value,
-                                                             item::KeyComparator,
-                                                             item::ValueComparator,
-                                                             MetaInitFuncGradus>,
-                                               SWcc>(itemTableID, 0));
+        tbl_item_vec.push_back(
+            make_cxl_unique<
+                TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator, MetaInitFuncGradus>,
+                SWcc>(itemTableID, 0));
 
         // there are 11 tables in tpcc
         tbl_vecs.resize(TPCC_TABLE_NUM);
 
         auto tFunc = [](cxl_unique_ptr<ITable, SWcc>& table) { return table.get(); };
 
-        std::transform(tbl_warehouse_vec.begin(),
-                       tbl_warehouse_vec.end(),
-                       std::back_inserter(tbl_vecs[0]),
-                       tFunc);
-        std::transform(tbl_district_vec.begin(),
-                       tbl_district_vec.end(),
-                       std::back_inserter(tbl_vecs[1]),
-                       tFunc);
-        std::transform(tbl_customer_vec.begin(),
-                       tbl_customer_vec.end(),
-                       std::back_inserter(tbl_vecs[2]),
-                       tFunc);
-        std::transform(tbl_customer_name_idx_vec.begin(),
-                       tbl_customer_name_idx_vec.end(),
-                       std::back_inserter(tbl_vecs[3]),
-                       tFunc);
+        std::transform(tbl_warehouse_vec.begin(), tbl_warehouse_vec.end(), std::back_inserter(tbl_vecs[0]), tFunc);
+        std::transform(tbl_district_vec.begin(), tbl_district_vec.end(), std::back_inserter(tbl_vecs[1]), tFunc);
+        std::transform(tbl_customer_vec.begin(), tbl_customer_vec.end(), std::back_inserter(tbl_vecs[2]), tFunc);
         std::transform(
-            tbl_history_vec.begin(), tbl_history_vec.end(), std::back_inserter(tbl_vecs[4]), tFunc);
-        std::transform(tbl_new_order_vec.begin(),
-                       tbl_new_order_vec.end(),
-                       std::back_inserter(tbl_vecs[5]),
-                       tFunc);
-        std::transform(
-            tbl_order_vec.begin(), tbl_order_vec.end(), std::back_inserter(tbl_vecs[6]), tFunc);
-        std::transform(tbl_order_cust_vec.begin(),
-                       tbl_order_cust_vec.end(),
-                       std::back_inserter(tbl_vecs[7]),
-                       tFunc);
-        std::transform(tbl_order_line_vec.begin(),
-                       tbl_order_line_vec.end(),
-                       std::back_inserter(tbl_vecs[8]),
-                       tFunc);
-        std::transform(
-            tbl_item_vec.begin(), tbl_item_vec.end(), std::back_inserter(tbl_vecs[9]), tFunc);
-        std::transform(
-            tbl_stock_vec.begin(), tbl_stock_vec.end(), std::back_inserter(tbl_vecs[10]), tFunc);
+            tbl_customer_name_idx_vec.begin(), tbl_customer_name_idx_vec.end(), std::back_inserter(tbl_vecs[3]), tFunc);
+        std::transform(tbl_history_vec.begin(), tbl_history_vec.end(), std::back_inserter(tbl_vecs[4]), tFunc);
+        std::transform(tbl_new_order_vec.begin(), tbl_new_order_vec.end(), std::back_inserter(tbl_vecs[5]), tFunc);
+        std::transform(tbl_order_vec.begin(), tbl_order_vec.end(), std::back_inserter(tbl_vecs[6]), tFunc);
+        std::transform(tbl_order_cust_vec.begin(), tbl_order_cust_vec.end(), std::back_inserter(tbl_vecs[7]), tFunc);
+        std::transform(tbl_order_line_vec.begin(), tbl_order_line_vec.end(), std::back_inserter(tbl_vecs[8]), tFunc);
+        std::transform(tbl_item_vec.begin(), tbl_item_vec.end(), std::back_inserter(tbl_vecs[9]), tFunc);
+        std::transform(tbl_stock_vec.begin(), tbl_stock_vec.end(), std::back_inserter(tbl_vecs[10]), tFunc);
 
         using std::placeholders::_1;
         initTables(
@@ -253,11 +225,11 @@ class Database {
             threadsNum,
             partitioner.get());
 
-        LOG(INFO) << "Database initialized in " << std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::steady_clock::now() - start_time)
-                          .count()
-                   << " milliseconds.";
-
+        LOG(INFO) << "Database initialized in "
+                  << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()
+                                                                           - start_time)
+                         .count()
+                  << " milliseconds.";
     }
 
     void check_consistency(const ContextType& context) {
@@ -279,10 +251,8 @@ class Database {
             warehouse::key wh_max_key = warehouse::key(INT32_MAX);
             std::vector<ITable::row_entity> warehouse_scan_results;
 
-            auto warehouse_scan_processor = [&](const void* key,
-                                                std::atomic<uint64_t>* meta_ptr,
-                                                void* data_ptr,
-                                                bool is_last_tuple) -> bool {
+            auto warehouse_scan_processor =
+                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                 if (warehouse_table->compare_key(key, &wh_max_key) > 0)
                     return true;
 
@@ -290,11 +260,8 @@ class Database {
                 // assertion
                 CHECK(warehouse_table->compare_key(key, &wh_min_key) >= 0);
 
-                ITable::row_entity cur_row(key,
-                                           warehouse_table->key_size(),
-                                           meta_ptr,
-                                           data_ptr,
-                                           warehouse_table->value_size());
+                ITable::row_entity cur_row(
+                    key, warehouse_table->key_size(), meta_ptr, data_ptr, warehouse_table->value_size());
                 warehouse_scan_results.push_back(cur_row);
 
                 return false;
@@ -308,10 +275,8 @@ class Database {
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor = [&](const void* key,
-                                               std::atomic<uint64_t>* meta_ptr,
-                                               void* data_ptr,
-                                               bool is_last_tuple) -> bool {
+            auto district_scan_processor =
+                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
@@ -319,11 +284,8 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(key,
-                                           district_table->key_size(),
-                                           meta_ptr,
-                                           data_ptr,
-                                           district_table->value_size());
+                ITable::row_entity cur_row(
+                    key, district_table->key_size(), meta_ptr, data_ptr, district_table->value_size());
                 district_scan_results.push_back(cur_row);
 
                 return false;
@@ -332,14 +294,12 @@ class Database {
             district_table->scan(&district_min_key, district_scan_processor);
 
             // check consistency
-            const auto warehouse_row =
-                *reinterpret_cast<warehouse::value*>(warehouse_scan_results[0].data);
+            const auto warehouse_row = *reinterpret_cast<warehouse::value*>(warehouse_scan_results[0].data);
             float W_YTD = warehouse_row.W_YTD;
 
             float D_YTD_SUM = 0;
             for (auto i = 0u; i < district_scan_results.size(); i++) {
-                const auto district_row =
-                    *reinterpret_cast<district::value*>(district_scan_results[i].data);
+                const auto district_row = *reinterpret_cast<district::value*>(district_scan_results[i].data);
                 D_YTD_SUM += district_row.D_YTD;
             }
 
@@ -368,10 +328,8 @@ class Database {
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor = [&](const void* key,
-                                               std::atomic<uint64_t>* meta_ptr,
-                                               void* data_ptr,
-                                               bool is_last_tuple) -> bool {
+            auto district_scan_processor =
+                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
@@ -379,11 +337,8 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(key,
-                                           district_table->key_size(),
-                                           meta_ptr,
-                                           data_ptr,
-                                           district_table->value_size());
+                ITable::row_entity cur_row(
+                    key, district_table->key_size(), meta_ptr, data_ptr, district_table->value_size());
                 district_scan_results.push_back(cur_row);
 
                 return false;
@@ -397,10 +352,8 @@ class Database {
             order::key order_max_key = order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> order_scan_results;
 
-            auto order_scan_processor = [&](const void* key,
-                                            std::atomic<uint64_t>* meta_ptr,
-                                            void* data_ptr,
-                                            bool is_last_tuple) -> bool {
+            auto order_scan_processor =
+                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                 if (order_table->compare_key(key, &order_max_key) > 0)
                     return true;
 
@@ -408,8 +361,7 @@ class Database {
                 // assertion
                 CHECK(order_table->compare_key(key, &order_min_key) >= 0);
 
-                ITable::row_entity cur_row(
-                    key, order_table->key_size(), meta_ptr, data_ptr, order_table->value_size());
+                ITable::row_entity cur_row(key, order_table->key_size(), meta_ptr, data_ptr, order_table->value_size());
                 order_scan_results.push_back(cur_row);
 
                 return false;
@@ -423,10 +375,8 @@ class Database {
             new_order::key new_order_max_key = new_order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> new_order_scan_results;
 
-            auto new_order_scan_processor = [&](const void* key,
-                                                std::atomic<uint64_t>* meta_ptr,
-                                                void* data_ptr,
-                                                bool is_last_tuple) -> bool {
+            auto new_order_scan_processor =
+                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                 if (new_order_table->compare_key(key, &new_order_max_key) > 0)
                     return true;
 
@@ -434,11 +384,8 @@ class Database {
                 // assertion
                 CHECK(new_order_table->compare_key(key, &new_order_min_key) >= 0);
 
-                ITable::row_entity cur_row(key,
-                                           new_order_table->key_size(),
-                                           meta_ptr,
-                                           data_ptr,
-                                           new_order_table->value_size());
+                ITable::row_entity cur_row(
+                    key, new_order_table->key_size(), meta_ptr, data_ptr, new_order_table->value_size());
                 new_order_scan_results.push_back(cur_row);
 
                 return false;
@@ -449,14 +396,11 @@ class Database {
             // scan the order_line table and get NO_O_ID
             ITable* order_line_table = tbl_order_line_vec[partitionID].get();
             order_line::key order_line_min_key = order_line::key(0, 0, 0, 0);
-            order_line::key order_line_max_key =
-                order_line::key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
+            order_line::key order_line_max_key = order_line::key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
             std::vector<ITable::row_entity> order_line_scan_results;
 
-            auto order_line_scan_processor = [&](const void* key,
-                                                 std::atomic<uint64_t>* meta_ptr,
-                                                 void* data_ptr,
-                                                 bool is_last_tuple) -> bool {
+            auto order_line_scan_processor =
+                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                 if (order_line_table->compare_key(key, &order_line_max_key) > 0)
                     return true;
 
@@ -464,11 +408,8 @@ class Database {
                 // assertion
                 CHECK(order_line_table->compare_key(key, &order_line_min_key) >= 0);
 
-                ITable::row_entity cur_row(key,
-                                           order_line_table->key_size(),
-                                           meta_ptr,
-                                           data_ptr,
-                                           order_line_table->value_size());
+                ITable::row_entity cur_row(
+                    key, order_line_table->key_size(), meta_ptr, data_ptr, order_line_table->value_size());
                 order_line_scan_results.push_back(cur_row);
 
                 return false;
@@ -490,15 +431,13 @@ class Database {
             }
 
             for (int i = 0; i < district_scan_results.size(); i++) {
-                const auto district_row =
-                    *reinterpret_cast<district::value*>(district_scan_results[i].data);
+                const auto district_row = *reinterpret_cast<district::value*>(district_scan_results[i].data);
                 D_NEXT_O_ID_vec[i] = district_row.D_NEXT_O_ID;
             }
 
             for (int i = 0; i < order_scan_results.size(); i++) {
                 const auto order_key = *reinterpret_cast<order::key*>(order_scan_results[i].key);
-                const auto order_value =
-                    *reinterpret_cast<order::value*>(order_scan_results[i].data);
+                const auto order_value = *reinterpret_cast<order::value*>(order_scan_results[i].data);
                 if (order_key.O_D_ID == 0 || order_key.O_D_ID == INT32_MAX) {
                     continue;
                 }
@@ -511,8 +450,7 @@ class Database {
             }
 
             for (int i = 0; i < new_order_scan_results.size(); i++) {
-                const auto new_order_key =
-                    *reinterpret_cast<new_order::key*>(new_order_scan_results[i].key);
+                const auto new_order_key = *reinterpret_cast<new_order::key*>(new_order_scan_results[i].key);
                 if (new_order_key.NO_D_ID == 0 || new_order_key.NO_D_ID == INT32_MAX) {
                     continue;
                 }
@@ -528,8 +466,7 @@ class Database {
             }
 
             for (int i = 0; i < order_line_scan_results.size(); i++) {
-                const auto order_line_key =
-                    *reinterpret_cast<order_line::key*>(order_line_scan_results[i].key);
+                const auto order_line_key = *reinterpret_cast<order_line::key*>(order_line_scan_results[i].key);
                 if (order_line_key.OL_D_ID == 0 || order_line_key.OL_D_ID == INT32_MAX) {
                     continue;
                 }
@@ -578,11 +515,10 @@ class Database {
         for (auto& t : v) {
             t.join();
         }
-        LOG(INFO) << name << " initialization finished in "
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(
-                         std::chrono::steady_clock::now() - now)
-                         .count()
-                  << " milliseconds.";
+        LOG(INFO)
+            << name << " initialization finished in "
+            << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now).count()
+            << " milliseconds.";
     }
 
     void apply_operation(const Operation& operation) {
@@ -627,8 +563,7 @@ class Database {
                 MetaDataType& tid = *std::get<0>(row);
                 tid.store(operation.tid);
 
-                warehouse::value& warehouse_value =
-                    *static_cast<warehouse::value*>(std::get<1>(row));
+                warehouse::value& warehouse_value = *static_cast<warehouse::value*>(std::get<1>(row));
 
                 dec >> warehouse_value.W_YTD;
             }
@@ -669,8 +604,7 @@ class Database {
                 C_DATA[500] = 0;
                 customer_value.C_DATA.assign(C_DATA);
 
-                dec >> customer_value.C_BALANCE >> customer_value.C_YTD_PAYMENT
-                    >> customer_value.C_PAYMENT_CNT;
+                dec >> customer_value.C_BALANCE >> customer_value.C_YTD_PAYMENT >> customer_value.C_PAYMENT_CNT;
             }
         }
     }
@@ -692,25 +626,22 @@ class Database {
                             std::size_t size_needed = table->key_size();
                             auto write_idx = checkpoint_buffer.size();
                             checkpoint_buffer.resize(size_needed + checkpoint_buffer.size());
-                            memcpy(
-                                &checkpoint_buffer[write_idx], (const char*)k, table->key_size());
+                            memcpy(&checkpoint_buffer[write_idx], (const char*)k, table->key_size());
 
                             size_needed = table->value_size();
                             write_idx = checkpoint_buffer.size();
                             checkpoint_buffer.resize(size_needed + checkpoint_buffer.size());
-                            memcpy(
-                                &checkpoint_buffer[write_idx], (const char*)v, table->value_size());
+                            memcpy(&checkpoint_buffer[write_idx], (const char*)v, table->value_size());
                         },
                         [&,
                          this,
                          write_buffer_threshold,
                          table]() { // Called when the table is unlocked
                             if (checkpoint_buffer.size() >= write_buffer_threshold) {
-                                this->checkpoint_file_writer->write(
-                                    &checkpoint_buffer[0],
-                                    checkpoint_buffer.size(),
-                                    false,
-                                    std::chrono::steady_clock::now());
+                                this->checkpoint_file_writer->write(&checkpoint_buffer[0],
+                                                                    checkpoint_buffer.size(),
+                                                                    false,
+                                                                    std::chrono::steady_clock::now());
                                 checkpoint_buffer.clear();
                             }
                             // checkpoint_buffer.clear();
@@ -753,8 +684,7 @@ class Database {
         }
     }
 
-    std::vector<std::vector<CXLTableBase*>>&
-    create_or_retrieve_cxl_tables(const ContextType& context) {
+    std::vector<std::vector<CXLTableBase*>>& create_or_retrieve_cxl_tables(const ContextType& context) {
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partitionNum = context.partition_num;
         std::size_t table_num_per_partition = get_table_num_per_partition();
@@ -765,28 +695,22 @@ class Database {
         if (coordinator_id == 0) {
             // host 0 is responsible for creating the CXL tables
             boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(sizeof(boost::interprocess::offset_ptr<void>)
-                                                           * total_table_num,
-                                                       CXLMemory::INDEX_ALLOCATION));
+                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(cxl_memory.cxlalloc_malloc_wrapper(
+                    sizeof(boost::interprocess::offset_ptr<void>) * total_table_num, CXLMemory::INDEX_ALLOCATION));
 
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
-            auto customer_cxl_btreetables = reinterpret_cast<
-                CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
-                cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree)
-                        * partitionNum,
-                    CXLMemory::INDEX_ALLOCATION));
+            auto customer_cxl_btreetables =
+                reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
+                    cxl_memory.cxlalloc_malloc_wrapper(
+                        sizeof(CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree) * partitionNum,
+                        CXLMemory::INDEX_ALLOCATION));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &customer_cxl_btreetables[i];
-                new (cxl_table)
-                    CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree();
-                cxl_table_ptrs[customerTableID * partitionNum + i] =
-                    reinterpret_cast<void*>(cxl_table);
+                new (cxl_table) CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree();
+                cxl_table_ptrs[customerTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[customerTableID][i] =
-                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(
-                        cxl_table, customerTableID, i);
+                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
             }
 
             auto stockTableID = stock::tableID;
@@ -794,50 +718,41 @@ class Database {
             auto stock_cxl_btreetables =
                 reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
                     cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree)
-                            * partitionNum,
+                        sizeof(CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree) * partitionNum,
                         CXLMemory::INDEX_ALLOCATION));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &stock_cxl_btreetables[i];
                 new (cxl_table) CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree();
-                cxl_table_ptrs[stockTableID * partitionNum + i] =
-                    reinterpret_cast<void*>(cxl_table);
+                cxl_table_ptrs[stockTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(
-                        cxl_table, stockTableID, i);
+                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i);
             }
 
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index,
-                                                         cxl_table_ptrs);
+            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index, cxl_table_ptrs);
             LOG(INFO) << "TPCC initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
             void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index,
-                                                         tmp);
+            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index, tmp);
             boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
                 reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
 
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<
-                    CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
+                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
                     cxl_table_ptrs[customerTableID * partitionNum + i].get());
                 cxl_tbl_vecs[customerTableID][i] =
-                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(
-                        cxl_table, customerTableID, i);
+                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
             }
 
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table =
-                    reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
-                        cxl_table_ptrs[stockTableID * partitionNum + i].get());
+                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
+                    cxl_table_ptrs[stockTableID * partitionNum + i].get());
                 cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(
-                        cxl_table, stockTableID, i);
+                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i);
             }
 
             LOG(INFO) << "TPCC retrieves data migration metadata";
@@ -847,15 +762,13 @@ class Database {
     }
 
     void move_all_tables_into_cxl(
-        std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+        std::function<migration_result(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
         // disabled for now
         CHECK(0);
     }
 
     void move_non_part_tables_into_cxl(
-        std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+        std::function<migration_result(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
         // customer ID
         for (int i = 0; i < tbl_customer_vec.size(); i++) {
             tbl_customer_vec[i]->move_all_into_cxl(move_in_func);
@@ -941,16 +854,16 @@ class Database {
 
         auto [W_ID] = get_key_by_partition_id(partitionID);
 
-        warehouse::key key(W_ID);// partitionID is from 0, W_ID is from 1
+        warehouse::key key(W_ID); // partitionID is from 0, W_ID is from 1
 
         warehouse::value value(random.a_string(6, 10),
-                              random.a_string(10, 20),
-                              random.a_string(10, 20),
-                              random.a_string(10, 20),
-                              random.a_string(2, 2),
-                              random.rand_zip(),
-                              static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
-                              30000);
+                               random.a_string(10, 20),
+                               random.a_string(10, 20),
+                               random.a_string(10, 20),
+                               random.a_string(2, 2),
+                               random.rand_zip(),
+                               static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
+                               30000);
 
         bool success = table->insert(&key, &value);
         CHECK(success == true);
@@ -965,17 +878,15 @@ class Database {
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             district::key key(D_W_ID, i);
 
-            district::value value(
-                random.a_string(6, 10),
-                random.a_string(10, 20),
-                random.a_string(10, 20),
-                random.a_string(10, 20),
-                random.a_string(2, 2),
-                random.rand_zip(),
-                static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
-                3000,
-                3001
-            );
+            district::value value(random.a_string(6, 10),
+                                  random.a_string(10, 20),
+                                  random.a_string(10, 20),
+                                  random.a_string(10, 20),
+                                  random.a_string(2, 2),
+                                  random.rand_zip(),
+                                  static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
+                                  3000,
+                                  3001);
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
@@ -1012,8 +923,7 @@ class Database {
                     10,
                     1,
                     1,
-                    random.a_string(300, 500)
-                );
+                    random.a_string(300, 500));
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1032,7 +942,7 @@ class Database {
 
         std::unordered_map<FixedString<16>, std::vector<std::pair<FixedString<16>, int32_t>>>
             last_name_to_first_names_and_c_ids;
-        
+
         auto [C_W_ID] = get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
@@ -1047,8 +957,7 @@ class Database {
                     std::make_pair(customer_value.C_FIRST, customer_key.C_ID));
             }
 
-            for (auto it = last_name_to_first_names_and_c_ids.begin();
-                 it != last_name_to_first_names_and_c_ids.end();
+            for (auto it = last_name_to_first_names_and_c_ids.begin(); it != last_name_to_first_names_and_c_ids.end();
                  it++) {
                 auto& v = it->second;
                 std::sort(v.begin(), v.end());
@@ -1076,7 +985,7 @@ class Database {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
                 history::key key(H_W_ID, i, H_W_ID, i, j, Time::now());
 
-                history::value value(10,random.a_string(12, 24));
+                history::value value(10, random.a_string(12, 24));
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1085,12 +994,7 @@ class Database {
 
         // insert a max key that represents the upper bound (for next-key
         // locking)
-        history::key max_key(INT32_MAX,
-                             INT32_MAX,
-                             INT32_MAX,
-                             INT32_MAX,
-                             INT32_MAX,
-                             INT64_MAX);
+        history::key max_key(INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX, INT64_MAX);
         history::value dummy_value;
         bool success = table->insert(&max_key, &dummy_value);
         CHECK(success == true);
@@ -1123,10 +1027,8 @@ class Database {
                 new_order::key max_key(NO_W_ID, i, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> new_order_scan_results;
 
-                auto local_scan_processor = [&](const void* key,
-                                                std::atomic<uint64_t>* meta_ptr,
-                                                void* data_ptr,
-                                                bool is_last_tuple) -> bool {
+                auto local_scan_processor =
+                    [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_key) > 0)
                         return true;
 
@@ -1134,8 +1036,7 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_key) >= 0);
 
-                    ITable::row_entity cur_row(
-                        key, table->key_size(), meta_ptr, data_ptr, table->value_size());
+                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                     new_order_scan_results.push_back(cur_row);
 
                     return false;
@@ -1177,8 +1078,11 @@ class Database {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order::key key(O_W_ID, i, j);
 
-                order::value value(perm[j - 1], Time::now(), key.O_ID < 2101 ? random.uniform_dist(1, 10) : 0,
-            random.uniform_dist(MIN_ORDER_LINE_PER_ORDER, MAX_ORDER_LINE_PER_ORDER), true);
+                order::value value(perm[j - 1],
+                                   Time::now(),
+                                   key.O_ID < 2101 ? random.uniform_dist(1, 10) : 0,
+                                   random.uniform_dist(MIN_ORDER_LINE_PER_ORDER, MAX_ORDER_LINE_PER_ORDER),
+                                   true);
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1208,8 +1112,7 @@ class Database {
 
                 // no concurrent write, it is ok to read without validation on
                 // MetaDataType
-                const order::value& order_value =
-                    *static_cast<order::value*>(order_table->search_value(&order_key));
+                const order::value& order_value = *static_cast<order::value*>(order_table->search_value(&order_key));
 
                 order_customer::key order_cust_key(O_W_ID, i, order_value.O_C_ID, j);
 
@@ -1232,10 +1135,8 @@ class Database {
                 order_customer::key max_order_customer_key(O_W_ID, i, j, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> order_customer_scan_results;
 
-                auto local_scan_processor = [&](const void* key,
-                                                std::atomic<uint64_t>* meta_ptr,
-                                                void* data_ptr,
-                                                bool is_last_tuple) -> bool {
+                auto local_scan_processor =
+                    [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_customer_key) > 0)
                         return true;
 
@@ -1243,8 +1144,7 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_order_customer_key) >= 0);
 
-                    ITable::row_entity cur_row(
-                        key, table->key_size(), meta_ptr, data_ptr, table->value_size());
+                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                     order_customer_scan_results.push_back(cur_row);
 
                     return false;
@@ -1276,17 +1176,17 @@ class Database {
 
                 // no concurrent write, it is ok to read without validation on
                 // MetaDataType
-                const order::value& order_value =
-                    *static_cast<order::value*>(order_table->search_value(&order_key));
+                const order::value& order_value = *static_cast<order::value*>(order_table->search_value(&order_key));
 
                 for (int k = 1; k <= order_value.O_OL_CNT; k++) {
                     order_line::key key(O_W_ID, i, j, k);
-                    order_line::value value(random.uniform_dist(1, 100000),
-                                            O_W_ID,
-                                        key.OL_O_ID < 2101?order_value.O_ENTRY_D:0,
-                                    5,key.OL_O_ID < 2101?0:static_cast<float>(random.uniform_dist(1, 999999)) / 100,
-                                    random.a_string(24, 24)
-                                );
+                    order_line::value value(
+                        random.uniform_dist(1, 100000),
+                        O_W_ID,
+                        key.OL_O_ID < 2101 ? order_value.O_ENTRY_D : 0,
+                        5,
+                        key.OL_O_ID < 2101 ? 0 : static_cast<float>(random.uniform_dist(1, 999999)) / 100,
+                        random.a_string(24, 24));
                     bool success = table->insert(&key, &value);
                     CHECK(success == true);
                 }
@@ -1304,15 +1204,12 @@ class Database {
         auto [OL_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
-                order_line::key min_order_line_key (OL_W_ID, i, j, 1);
-                order_line::key max_order_line_key =
-                    order_line::key(OL_W_ID, i, j, MAX_ORDER_LINE_PER_ORDER);
+                order_line::key min_order_line_key(OL_W_ID, i, j, 1);
+                order_line::key max_order_line_key = order_line::key(OL_W_ID, i, j, MAX_ORDER_LINE_PER_ORDER);
                 std::vector<ITable::row_entity> order_line_scan_results;
 
-                auto local_scan_processor = [&](const void* key,
-                                                std::atomic<uint64_t>* meta_ptr,
-                                                void* data_ptr,
-                                                bool is_last_tuple) -> bool {
+                auto local_scan_processor =
+                    [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_line_key) > 0)
                         return true;
 
@@ -1320,8 +1217,7 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_order_line_key) >= 0);
 
-                    ITable::row_entity cur_row(
-                        key, table->key_size(), meta_ptr, data_ptr, table->value_size());
+                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                     order_line_scan_results.push_back(cur_row);
 
                     return false;
@@ -1352,11 +1248,10 @@ class Database {
             */
             if (random.uniform_dist(1, 10) == 1) {
                 int pos = random.uniform_dist(0, i_data.length() - i_original.length());
-                std::copy(i_original.begin(),
-                          i_original.end(),
-                          i_data.begin() + pos);
+                std::copy(i_original.begin(), i_original.end(), i_data.begin() + pos);
             }
-            item::value value(random.uniform_dist(1, 10000),random.a_string(14, 24),random.uniform_dist(1, 100),i_data);
+            item::value value(
+                random.uniform_dist(1, 10000), random.a_string(14, 24), random.uniform_dist(1, 100), i_data);
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
@@ -1391,27 +1286,23 @@ class Database {
 
             if (random.uniform_dist(1, 10) == 1) {
                 int pos = random.uniform_dist(0, s_data.length() - s_original.length());
-                std::copy(s_original.begin(),
-                          s_original.end(),
-                          s_data.begin() + pos);
+                std::copy(s_original.begin(), s_original.end(), s_data.begin() + pos);
             }
-            stock::value value(
-                random.uniform_dist(10, 100),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                random.a_string(24, 24),
-                0,
-                0,
-                0,
-                s_data
-            );
+            stock::value value(random.uniform_dist(10, 100),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               random.a_string(24, 24),
+                               0,
+                               0,
+                               0,
+                               s_data);
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
