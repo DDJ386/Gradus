@@ -9,6 +9,7 @@
 #include "common/Hash.h"
 #include "common/Serialization.h"
 #include "core/SchemaDef.h"
+#include <cstdint>
 
 // table definition for tpcc
 namespace star {
@@ -398,5 +399,15 @@ template <> class ClassOf<tpcc::stock::value> {
                + ClassOf<decltype(tpcc::stock::value::S_REMOTE_CNT)>::size();
     }
 };
+
+namespace tpcc {
+    inline int32_t get_partition_id(int32_t W_ID) {
+        return W_ID - 1;
+    }
+
+    inline int32_t get_key_by_partition_id(int32_t partition_id) {
+        return partition_id + 1;
+    }
+}
 
 } // namespace star

@@ -852,7 +852,7 @@ class Database {
         Random random;
         ITable* table = tbl_warehouse_vec[partitionID].get();
 
-        auto [W_ID] = get_key_by_partition_id(partitionID);
+        int32_t W_ID = get_key_by_partition_id(partitionID);
 
         warehouse::key key(W_ID); // partitionID is from 0, W_ID is from 1
 
@@ -874,7 +874,7 @@ class Database {
         ITable* table = tbl_district_vec[partitionID].get();
 
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
-        auto [D_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t D_W_ID = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             district::key key(D_W_ID, i);
 
@@ -899,7 +899,7 @@ class Database {
 
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
         // For each row in the DISTRICT table, 3,000 rows in the CUSTOMER table
-        auto [C_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t C_W_ID = get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
@@ -943,7 +943,7 @@ class Database {
         std::unordered_map<FixedString<16>, std::vector<std::pair<FixedString<16>, int32_t>>>
             last_name_to_first_names_and_c_ids;
 
-        auto [C_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t C_W_ID = get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
@@ -979,7 +979,7 @@ class Database {
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
         // For each row in the DISTRICT table, 3,000 rows in the CUSTOMER table
         // For each row in the CUSTOMER table, 1 row in the HISTORY table
-        auto [H_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t H_W_ID = get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
@@ -1008,7 +1008,7 @@ class Database {
         // For each row in the DISTRICT table, 3,000 rows in the ORDER table
         // For each row in the ORDER table from 2101 to 3000, 1 row in the
         // NEW_ORDER table
-        auto [NO_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t NO_W_ID = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 2101; j <= 3000; j++) {
                 new_order::key key(NO_W_ID, i, j);
@@ -1071,7 +1071,7 @@ class Database {
         for (int i = 1; i <= CUSTOMER_PER_DISTRICT; i++) {
             perm.push_back(i);
         }
-        auto [O_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t O_W_ID = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             std::shuffle(perm.begin(), perm.end(), std::default_random_engine());
 
@@ -1105,7 +1105,7 @@ class Database {
         // For each row in the DISTRICT table, 3,000 rows in the ORDER table
 
         ITable* order_table = find_table(order::tableID, partitionID);
-        auto [O_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t O_W_ID = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order::key order_key(O_W_ID, i, j);
@@ -1167,7 +1167,7 @@ class Database {
 
         ITable* order_table = find_table(order::tableID, partitionID);
 
-        auto [O_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t O_W_ID = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             order::key order_key(O_W_ID, i, 0);
 
@@ -1201,7 +1201,7 @@ class Database {
         CHECK(success == true);
 
         // test correctness
-        auto [OL_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t OL_W_ID = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order_line::key min_order_line_key(OL_W_ID, i, j, 1);
@@ -1273,7 +1273,7 @@ class Database {
         std::string s_original = "ORIGINAL";
 
         // For each row in the WAREHOUSE table, 100,000 rows in the STOCK table
-        auto [S_W_ID] = get_key_by_partition_id(partitionID);
+        int32_t S_W_ID = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= STOCK_PER_WAREHOUSE; i++) {
             stock::key key(S_W_ID, i);
             /*
