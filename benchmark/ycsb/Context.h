@@ -28,7 +28,6 @@ class Context : public star::Context {
             return key / keysPerPartition;
         }
     }
-    static bool tested;
     static void unit_testing(Context* ctx) {
         for (std::size_t i = 0; i < ctx->partition_num; ++i) {
             for (std::size_t k = 0; k < ctx->keysPerGranule; ++k) {
@@ -107,6 +106,5 @@ class Context : public star::Context {
 
     PartitionStrategy strategy = PartitionStrategy::RANGE;
 };
-inline bool Context::tested = false;
 } // namespace ycsb
 } // namespace star
