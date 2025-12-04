@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/Context.h"
+#include <glog/logging.h>
 
 namespace star {
 namespace tatp {
