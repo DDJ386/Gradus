@@ -37,6 +37,10 @@ class Context : public star::Context {
 
     int newOrderCrossPartitionProbability = 10; // out of 100
     int paymentCrossPartitionProbability = 15;  // out of 100
+
+    int32_t get_partition_id(int32_t W_ID) const { return W_ID - 1; }
+
+    int32_t get_key_by_partition_id(int32_t partition_id) const { return partition_id + 1; }
 };
 } // namespace tpcc
 } // namespace star

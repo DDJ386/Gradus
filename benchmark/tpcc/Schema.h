@@ -24,8 +24,9 @@ static constexpr std::size_t __BASE_COUNTER__ = __COUNTER__ + 1;
 #define DISTRICT_PER_WAREHOUSE 10
 #define CUSTOMER_PER_DISTRICT  3000
 #define ORDER_PER_DISTRICT     3000
-#define MAX_ORDER_ID           INT32_MAX // Note: hack! but it is fine to assume that we will never run
-                                         // systems such long
+#define MAX_ORDER_ID                                                                                                   \
+    INT32_MAX // Note: hack! but it is fine to assume that we will never run
+              // systems such long
 #define MIN_ORDER_LINE_PER_ORDER 5
 #define MAX_ORDER_LINE_PER_ORDER 15
 #define STOCK_PER_WAREHOUSE      100000
@@ -399,15 +400,4 @@ template <> class ClassOf<tpcc::stock::value> {
                + ClassOf<decltype(tpcc::stock::value::S_REMOTE_CNT)>::size();
     }
 };
-
-namespace tpcc {
-    inline int32_t get_partition_id(int32_t W_ID) {
-        return W_ID - 1;
-    }
-
-    inline int32_t get_key_by_partition_id(int32_t partition_id) {
-        return partition_id + 1;
-    }
-}
-
 } // namespace star

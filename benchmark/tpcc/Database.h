@@ -164,63 +164,63 @@ class Database {
         using std::placeholders::_1;
         initTables(
             "warehouse",
-            [this](std::size_t partitionID) { warehouseInit(partitionID); },
+            [this, &context](std::size_t partitionID) { warehouseInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "district",
-            [this](std::size_t partitionID) { districtInit(partitionID); },
+            [this, &context](std::size_t partitionID) { districtInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "customer",
-            [this](std::size_t partitionID) { customerInit(partitionID); },
+            [this, &context](std::size_t partitionID) { customerInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "customer_name_idx",
-            [this](std::size_t partitionID) { customerNameIdxInit(partitionID); },
+            [this, &context](std::size_t partitionID) { customerNameIdxInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "history",
-            [this](std::size_t partitionID) { historyInit(partitionID); },
+            [this, &context](std::size_t partitionID) { historyInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "new_order",
-            [this](std::size_t partitionID) { newOrderInit(partitionID); },
+            [this, &context](std::size_t partitionID) { newOrderInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "order",
-            [this](std::size_t partitionID) { orderInit(partitionID); },
+            [this, &context](std::size_t partitionID) { orderInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "order_cust",
-            [this](std::size_t partitionID) { orderCustInit(partitionID); },
+            [this, &context](std::size_t partitionID) { orderCustInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
             "order_line",
-            [this](std::size_t partitionID) { orderLineInit(partitionID); },
+            [this, &context](std::size_t partitionID) { orderLineInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
         initTables(
-            "item", [this](std::size_t partitionID) { itemInit(partitionID); }, 1, 1, nullptr);
+            "item", [this, &context](std::size_t partitionID) { itemInit(context, partitionID); }, 1, 1, nullptr);
         initTables(
             "stock",
-            [this](std::size_t partitionID) { stockInit(partitionID); },
+            [this, &context](std::size_t partitionID) { stockInit(context, partitionID); },
             partitionNum,
             threadsNum,
             partitioner.get());
@@ -848,12 +848,11 @@ class Database {
     }
 
   private:
-    void warehouseInit(std::size_t partitionID) {
+    void warehouseInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_warehouse_vec[partitionID].get();
 
-        int32_t W_ID = get_key_by_partition_id(partitionID);
-
+        int32_t W_ID = context.get_key_by_partition_id(partitionID);
         warehouse::key key(W_ID); // partitionID is from 0, W_ID is from 1
 
         warehouse::value value(random.a_string(6, 10),
@@ -869,12 +868,12 @@ class Database {
         CHECK(success == true);
     }
 
-    void districtInit(std::size_t partitionID) {
+    void districtInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_district_vec[partitionID].get();
 
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
-        int32_t D_W_ID = get_key_by_partition_id(partitionID);
+        int32_t D_W_ID = context.get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             district::key key(D_W_ID, i);
 
@@ -893,13 +892,13 @@ class Database {
         }
     }
 
-    void customerInit(std::size_t partitionID) {
+    void customerInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_customer_vec[partitionID].get();
 
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
         // For each row in the DISTRICT table, 3,000 rows in the CUSTOMER table
-        int32_t C_W_ID = get_key_by_partition_id(partitionID);
+        int32_t C_W_ID = context.get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
@@ -931,7 +930,7 @@ class Database {
         }
     }
 
-    void customerNameIdxInit(std::size_t partitionID) {
+    void customerNameIdxInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_customer_name_idx_vec[partitionID].get();
 
@@ -943,7 +942,7 @@ class Database {
         std::unordered_map<FixedString<16>, std::vector<std::pair<FixedString<16>, int32_t>>>
             last_name_to_first_names_and_c_ids;
 
-        int32_t C_W_ID = get_key_by_partition_id(partitionID);
+        int32_t C_W_ID = context.get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
@@ -972,14 +971,14 @@ class Database {
         }
     }
 
-    void historyInit(std::size_t partitionID) {
+    void historyInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_history_vec[partitionID].get();
 
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
         // For each row in the DISTRICT table, 3,000 rows in the CUSTOMER table
         // For each row in the CUSTOMER table, 1 row in the HISTORY table
-        int32_t H_W_ID = get_key_by_partition_id(partitionID);
+        int32_t H_W_ID = context.get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
@@ -1000,7 +999,7 @@ class Database {
         CHECK(success == true);
     }
 
-    void newOrderInit(std::size_t partitionID) {
+    void newOrderInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_new_order_vec[partitionID].get();
 
@@ -1008,7 +1007,7 @@ class Database {
         // For each row in the DISTRICT table, 3,000 rows in the ORDER table
         // For each row in the ORDER table from 2101 to 3000, 1 row in the
         // NEW_ORDER table
-        int32_t NO_W_ID = get_key_by_partition_id(partitionID);
+        int32_t NO_W_ID = context.get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 2101; j <= 3000; j++) {
                 new_order::key key(NO_W_ID, i, j);
@@ -1059,7 +1058,7 @@ class Database {
         CHECK(success == true);
     }
 
-    void orderInit(std::size_t partitionID) {
+    void orderInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_order_vec[partitionID].get();
 
@@ -1071,7 +1070,7 @@ class Database {
         for (int i = 1; i <= CUSTOMER_PER_DISTRICT; i++) {
             perm.push_back(i);
         }
-        int32_t O_W_ID = get_key_by_partition_id(partitionID);
+        int32_t O_W_ID = context.get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             std::shuffle(perm.begin(), perm.end(), std::default_random_engine());
 
@@ -1097,7 +1096,7 @@ class Database {
         CHECK(success == true);
     }
 
-    void orderCustInit(std::size_t partitionID) {
+    void orderCustInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_order_cust_vec[partitionID].get();
 
@@ -1105,7 +1104,7 @@ class Database {
         // For each row in the DISTRICT table, 3,000 rows in the ORDER table
 
         ITable* order_table = find_table(order::tableID, partitionID);
-        int32_t O_W_ID = get_key_by_partition_id(partitionID);
+        int32_t O_W_ID = context.get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order::key order_key(O_W_ID, i, j);
@@ -1156,7 +1155,7 @@ class Database {
         }
     }
 
-    void orderLineInit(std::size_t partitionID) {
+    void orderLineInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_order_line_vec[partitionID].get();
 
@@ -1167,7 +1166,7 @@ class Database {
 
         ITable* order_table = find_table(order::tableID, partitionID);
 
-        int32_t O_W_ID = get_key_by_partition_id(partitionID);
+        int32_t O_W_ID = context.get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             order::key order_key(O_W_ID, i, 0);
 
@@ -1201,7 +1200,7 @@ class Database {
         CHECK(success == true);
 
         // test correctness
-        int32_t OL_W_ID = get_key_by_partition_id(partitionID);
+        int32_t OL_W_ID = context.get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order_line::key min_order_line_key(OL_W_ID, i, j, 1);
@@ -1230,7 +1229,7 @@ class Database {
         }
     }
 
-    void itemInit(std::size_t partitionID) {
+    void itemInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_item_vec[partitionID].get();
 
@@ -1266,14 +1265,14 @@ class Database {
         CHECK(success == true);
     }
 
-    void stockInit(std::size_t partitionID) {
+    void stockInit(const Context& context, std::size_t partitionID) {
         Random random;
         ITable* table = tbl_stock_vec[partitionID].get();
 
         std::string s_original = "ORIGINAL";
 
         // For each row in the WAREHOUSE table, 100,000 rows in the STOCK table
-        int32_t S_W_ID = get_key_by_partition_id(partitionID);
+        int32_t S_W_ID = context.get_key_by_partition_id(partitionID);
         for (int i = 1; i <= STOCK_PER_WAREHOUSE; i++) {
             stock::key key(S_W_ID, i);
             /*
