@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <glog/logging.h>
 #include <random>
 #include <thread>
@@ -938,18 +939,18 @@ class Database {
         Random random;
         ITable* table = tbl_warehouse_vec[partitionID].get();
 
-        warehouse::key key;
-        key.W_ID = partitionID + 1; // partitionID is from 0, W_ID is from 1
+        auto [W_ID] = get_key_by_partition_id(partitionID);
 
-        warehouse::value value;
-        value.W_NAME.assign(random.a_string(6, 10));
-        value.W_STREET_1.assign(random.a_string(10, 20));
-        value.W_STREET_2.assign(random.a_string(10, 20));
-        value.W_CITY.assign(random.a_string(10, 20));
-        value.W_STATE.assign(random.a_string(2, 2));
-        value.W_ZIP.assign(random.rand_zip());
-        value.W_TAX = static_cast<float>(random.uniform_dist(0, 2000)) / 10000;
-        value.W_YTD = 30000;
+        warehouse::key key(W_ID);// partitionID is from 0, W_ID is from 1
+
+        warehouse::value value(random.a_string(6, 10),
+                              random.a_string(10, 20),
+                              random.a_string(10, 20),
+                              random.a_string(10, 20),
+                              random.a_string(2, 2),
+                              random.rand_zip(),
+                              static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
+                              30000);
 
         bool success = table->insert(&key, &value);
         CHECK(success == true);
@@ -960,22 +961,21 @@ class Database {
         ITable* table = tbl_district_vec[partitionID].get();
 
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
-
+        auto [D_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
-            district::key key;
-            key.D_W_ID = partitionID + 1;
-            key.D_ID = i;
+            district::key key(D_W_ID, i);
 
-            district::value value;
-            value.D_NAME.assign(random.a_string(6, 10));
-            value.D_STREET_1.assign(random.a_string(10, 20));
-            value.D_STREET_2.assign(random.a_string(10, 20));
-            value.D_CITY.assign(random.a_string(10, 20));
-            value.D_STATE.assign(random.a_string(2, 2));
-            value.D_ZIP.assign(random.rand_zip());
-            value.D_TAX = static_cast<float>(random.uniform_dist(0, 2000)) / 10000;
-            value.D_YTD = 3000;
-            value.D_NEXT_O_ID = 3001;
+            district::value value(
+                random.a_string(6, 10),
+                random.a_string(10, 20),
+                random.a_string(10, 20),
+                random.a_string(10, 20),
+                random.a_string(2, 2),
+                random.rand_zip(),
+                static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
+                3000,
+                3001
+            );
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
@@ -988,51 +988,32 @@ class Database {
 
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
         // For each row in the DISTRICT table, 3,000 rows in the CUSTOMER table
+        auto [C_W_ID] = get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
-                customer::key key;
-                key.C_W_ID = partitionID + 1;
-                key.C_D_ID = i;
-                key.C_ID = j;
+                customer::key key(C_W_ID, i, j);
 
-                customer::value value;
-                value.C_MIDDLE.assign("OE");
-                value.C_FIRST.assign(random.a_string(8, 16));
-                value.C_STREET_1.assign(random.a_string(10, 20));
-                value.C_STREET_2.assign(random.a_string(10, 20));
-                value.C_CITY.assign(random.a_string(10, 20));
-                value.C_STATE.assign(random.a_string(2, 2));
-                value.C_ZIP.assign(random.rand_zip());
-                value.C_PHONE.assign(random.n_string(16, 16));
-                value.C_SINCE = Time::now();
-                value.C_CREDIT_LIM = 50000;
-                value.C_DISCOUNT = static_cast<float>(random.uniform_dist(0, 5000)) / 10000;
-                value.C_BALANCE = -10;
-                value.C_YTD_PAYMENT = 10;
-                value.C_PAYMENT_CNT = 1;
-                value.C_DELIVERY_CNT = 1;
-                value.C_DATA.assign(random.a_string(300, 500));
-
-                int last_name;
-
-                if (j <= 1000) {
-                    last_name = j - 1;
-                } else {
-                    last_name = random.non_uniform_distribution(255, 0, 999);
-                }
-
-                value.C_LAST.assign(random.rand_last_name(last_name));
-
-                // For 10% of the rows, selected at random , C_CREDIT = "BC"
-
-                int x = random.uniform_dist(1, 10);
-
-                if (x == 1) {
-                    value.C_CREDIT.assign("BC");
-                } else {
-                    value.C_CREDIT.assign("GC");
-                }
+                customer::value value(
+                    random.a_string(8, 16),
+                    "OE",
+                    random.rand_last_name(j <= 1000 ? j - 1 : random.non_uniform_distribution(255, 0, 999)),
+                    random.a_string(10, 20),
+                    random.a_string(10, 20),
+                    random.a_string(10, 20),
+                    random.a_string(2, 2),
+                    random.rand_zip(),
+                    random.n_string(16, 16),
+                    Time::now(),
+                    random.uniform_dist(1, 10) == 1 ? "BC" : "GC",
+                    50000,
+                    static_cast<float>(random.uniform_dist(0, 5000)) / 10000,
+                    -10,
+                    10,
+                    1,
+                    1,
+                    random.a_string(300, 500)
+                );
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1051,13 +1032,12 @@ class Database {
 
         std::unordered_map<FixedString<16>, std::vector<std::pair<FixedString<16>, int32_t>>>
             last_name_to_first_names_and_c_ids;
+        
+        auto [C_W_ID] = get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
-                customer::key customer_key;
-                customer_key.C_W_ID = partitionID + 1;
-                customer_key.C_D_ID = i;
-                customer_key.C_ID = j;
+                customer::key customer_key(C_W_ID, i, j);
 
                 // no concurrent write, it is ok to read without validation on
                 // MetaDataType
@@ -1090,21 +1070,13 @@ class Database {
         // For each row in the WAREHOUSE table, 10 rows in the DISTRICT table
         // For each row in the DISTRICT table, 3,000 rows in the CUSTOMER table
         // For each row in the CUSTOMER table, 1 row in the HISTORY table
+        auto [H_W_ID] = get_key_by_partition_id(partitionID);
 
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
-                history::key key;
+                history::key key(H_W_ID, i, H_W_ID, i, j, Time::now());
 
-                key.H_W_ID = partitionID + 1;
-                key.H_D_ID = i;
-                key.H_C_W_ID = partitionID + 1;
-                key.H_C_D_ID = i;
-                key.H_C_ID = j;
-                key.H_DATE = Time::now();
-
-                history::value value;
-                value.H_AMOUNT = 10;
-                value.H_DATA.assign(random.a_string(12, 24));
+                history::value value(10,random.a_string(12, 24));
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1113,14 +1085,13 @@ class Database {
 
         // insert a max key that represents the upper bound (for next-key
         // locking)
-        history::key max_key;
+        history::key max_key(INT32_MAX,
+                             INT32_MAX,
+                             INT32_MAX,
+                             INT32_MAX,
+                             INT32_MAX,
+                             INT64_MAX);
         history::value dummy_value;
-        max_key.H_W_ID = INT32_MAX;
-        max_key.H_D_ID = INT32_MAX;
-        max_key.H_C_W_ID = INT32_MAX;
-        max_key.H_C_D_ID = INT32_MAX;
-        max_key.H_C_ID = INT32_MAX;
-        max_key.H_DATE = INT64_MAX;
         bool success = table->insert(&max_key, &dummy_value);
         CHECK(success == true);
     }
@@ -1133,13 +1104,10 @@ class Database {
         // For each row in the DISTRICT table, 3,000 rows in the ORDER table
         // For each row in the ORDER table from 2101 to 3000, 1 row in the
         // NEW_ORDER table
-
+        auto [NO_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 2101; j <= 3000; j++) {
-                new_order::key key;
-                key.NO_W_ID = partitionID + 1;
-                key.NO_D_ID = i;
-                key.NO_O_ID = j;
+                new_order::key key(NO_W_ID, i, j);
 
                 new_order::value value;
 
@@ -1151,8 +1119,8 @@ class Database {
         // test correctness
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 2101; j <= 3000; j++) {
-                new_order::key min_key = new_order::key(partitionID + 1, i, 0);
-                new_order::key max_key = new_order::key(partitionID + 1, i, MAX_ORDER_ID);
+                new_order::key min_key(NO_W_ID, i, 0);
+                new_order::key max_key(NO_W_ID, i, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> new_order_scan_results;
 
                 auto local_scan_processor = [&](const void* key,
@@ -1184,11 +1152,8 @@ class Database {
 
         // insert a max key that represents the upper bound (for next-key
         // locking)
-        new_order::key max_key;
+        new_order::key max_key(INT32_MAX, INT32_MAX, INT32_MAX);
         new_order::value dummy_value;
-        max_key.NO_W_ID = INT32_MAX;
-        max_key.NO_D_ID = INT32_MAX;
-        max_key.NO_O_ID = INT32_MAX;
         bool success = table->insert(&max_key, &dummy_value);
         CHECK(success == true);
     }
@@ -1205,28 +1170,15 @@ class Database {
         for (int i = 1; i <= CUSTOMER_PER_DISTRICT; i++) {
             perm.push_back(i);
         }
-
+        auto [O_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             std::shuffle(perm.begin(), perm.end(), std::default_random_engine());
 
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
-                order::key key;
-                key.O_W_ID = partitionID + 1;
-                key.O_D_ID = i;
-                key.O_ID = j;
+                order::key key(O_W_ID, i, j);
 
-                order::value value;
-                value.O_C_ID = perm[j - 1];
-                value.O_ENTRY_D = Time::now();
-                value.O_OL_CNT =
-                    random.uniform_dist(MIN_ORDER_LINE_PER_ORDER, MAX_ORDER_LINE_PER_ORDER);
-                value.O_ALL_LOCAL = true;
-
-                if (key.O_ID < 2101) {
-                    value.O_CARRIER_ID = random.uniform_dist(1, 10);
-                } else {
-                    value.O_CARRIER_ID = 0;
-                }
+                order::value value(perm[j - 1], Time::now(), key.O_ID < 2101 ? random.uniform_dist(1, 10) : 0,
+            random.uniform_dist(MIN_ORDER_LINE_PER_ORDER, MAX_ORDER_LINE_PER_ORDER), true);
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1235,11 +1187,8 @@ class Database {
 
         // insert a max key that represents the upper bound (for next-key
         // locking)
-        order::key max_key;
+        order::key max_key(INT32_MAX, INT32_MAX, INT32_MAX);
         order::value dummy_value;
-        max_key.O_W_ID = INT32_MAX;
-        max_key.O_D_ID = INT32_MAX;
-        max_key.O_ID = INT32_MAX;
         bool success = table->insert(&max_key, &dummy_value);
         CHECK(success == true);
     }
@@ -1252,24 +1201,17 @@ class Database {
         // For each row in the DISTRICT table, 3,000 rows in the ORDER table
 
         ITable* order_table = find_table(order::tableID, partitionID);
-
+        auto [O_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
-                order::key order_key;
-                order_key.O_W_ID = partitionID + 1;
-                order_key.O_D_ID = i;
-                order_key.O_ID = j;
+                order::key order_key(O_W_ID, i, j);
 
                 // no concurrent write, it is ok to read without validation on
                 // MetaDataType
                 const order::value& order_value =
                     *static_cast<order::value*>(order_table->search_value(&order_key));
 
-                order_customer::key order_cust_key;
-                order_cust_key.O_W_ID = order_key.O_W_ID;
-                order_cust_key.O_D_ID = order_key.O_D_ID;
-                order_cust_key.O_C_ID = order_value.O_C_ID;
-                order_cust_key.O_ID = order_key.O_ID;
+                order_customer::key order_cust_key(O_W_ID, i, order_value.O_C_ID, j);
 
                 bool success = table->insert(&order_cust_key, &order_value);
                 CHECK(success == true);
@@ -1278,22 +1220,16 @@ class Database {
 
         // insert a max key that represents the upper bound (for next-key
         // locking)
-        order_customer::key max_key;
+        order_customer::key max_key(INT32_MAX, INT32_MAX, INT32_MAX, INT32_MAX);
         order::value dummy_value;
-        max_key.O_W_ID = INT32_MAX;
-        max_key.O_D_ID = INT32_MAX;
-        max_key.O_C_ID = INT32_MAX;
-        max_key.O_ID = INT32_MAX;
         bool success = table->insert(&max_key, &dummy_value);
         CHECK(success == true);
 
         // test correctness
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
-                order_customer::key min_order_customer_key =
-                    order_customer::key(partitionID + 1, i, j, 0);
-                order_customer::key max_order_customer_key =
-                    order_customer::key(partitionID + 1, i, j, MAX_ORDER_ID);
+                order_customer::key min_order_customer_key(O_W_ID, i, j, 0);
+                order_customer::key max_order_customer_key(O_W_ID, i, j, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> order_customer_scan_results;
 
                 auto local_scan_processor = [&](const void* key,
@@ -1331,10 +1267,9 @@ class Database {
 
         ITable* order_table = find_table(order::tableID, partitionID);
 
+        auto [O_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
-            order::key order_key;
-            order_key.O_W_ID = partitionID + 1;
-            order_key.O_D_ID = i;
+            order::key order_key(O_W_ID, i, 0);
 
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order_key.O_ID = j;
@@ -1345,25 +1280,13 @@ class Database {
                     *static_cast<order::value*>(order_table->search_value(&order_key));
 
                 for (int k = 1; k <= order_value.O_OL_CNT; k++) {
-                    order_line::key key;
-                    key.OL_W_ID = partitionID + 1;
-                    key.OL_D_ID = i;
-                    key.OL_O_ID = j;
-                    key.OL_NUMBER = k;
-
-                    order_line::value value;
-                    value.OL_I_ID = random.uniform_dist(1, 100000);
-                    value.OL_SUPPLY_W_ID = partitionID + 1;
-                    value.OL_QUANTITY = 5;
-                    value.OL_DIST_INFO.assign(random.a_string(24, 24));
-
-                    if (key.OL_O_ID < 2101) {
-                        value.OL_DELIVERY_D = order_value.O_ENTRY_D;
-                        value.OL_AMOUNT = 0;
-                    } else {
-                        value.OL_DELIVERY_D = 0;
-                        value.OL_AMOUNT = static_cast<float>(random.uniform_dist(1, 999999)) / 100;
-                    }
+                    order_line::key key(O_W_ID, i, j, k);
+                    order_line::value value(random.uniform_dist(1, 100000),
+                                            O_W_ID,
+                                        key.OL_O_ID < 2101?order_value.O_ENTRY_D:0,
+                                    5,key.OL_O_ID < 2101?0:static_cast<float>(random.uniform_dist(1, 999999)) / 100,
+                                    random.a_string(24, 24)
+                                );
                     bool success = table->insert(&key, &value);
                     CHECK(success == true);
                 }
@@ -1372,21 +1295,18 @@ class Database {
 
         // insert a max key that represents the upper bound (for next-key
         // locking)
-        order_line::key max_key;
+        order_line::key max_key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
         order_line::value dummy_value;
-        max_key.OL_W_ID = INT32_MAX;
-        max_key.OL_D_ID = INT32_MAX;
-        max_key.OL_O_ID = INT32_MAX;
-        max_key.OL_NUMBER = INT8_MAX;
         bool success = table->insert(&max_key, &dummy_value);
         CHECK(success == true);
 
         // test correctness
+        auto [OL_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
-                order_line::key min_order_line_key = order_line::key(partitionID + 1, i, j, 1);
+                order_line::key min_order_line_key (OL_W_ID, i, j, 1);
                 order_line::key max_order_line_key =
-                    order_line::key(partitionID + 1, i, j, MAX_ORDER_LINE_PER_ORDER);
+                    order_line::key(OL_W_ID, i, j, MAX_ORDER_LINE_PER_ORDER);
                 std::vector<ITable::row_entity> order_line_scan_results;
 
                 auto local_scan_processor = [&](const void* key,
@@ -1423,30 +1343,20 @@ class Database {
         // 100,000 rows in the ITEM table
 
         for (int i = 1; i <= ITEM_NUM; i++) {
-            item::key key;
-            key.I_ID = i;
-
-            item::value value;
-            value.I_IM_ID = random.uniform_dist(1, 10000);
-            value.I_NAME.assign(random.a_string(14, 24));
-            value.I_PRICE = random.uniform_dist(1, 100);
-
+            item::key key(i);
             std::string i_data = random.a_string(26, 50);
-
             /*
                 For 10% of the rows, selected at random,
                 the string "ORIGINAL" must be held by 8 consecutive characters
                starting at a random position within I_DATA
             */
-
-            int x = random.uniform_dist(1, 10);
-
-            if (x == 1) {
+            if (random.uniform_dist(1, 10) == 1) {
                 int pos = random.uniform_dist(0, i_data.length() - i_original.length());
-                memcpy(&i_data[0] + pos, &i_original[0], i_original.length());
+                std::copy(i_original.begin(),
+                          i_original.end(),
+                          i_data.begin() + pos);
             }
-
-            value.I_DATA.assign(i_data);
+            item::value value(random.uniform_dist(1, 10000),random.a_string(14, 24),random.uniform_dist(1, 100),i_data);
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
@@ -1468,29 +1378,9 @@ class Database {
         std::string s_original = "ORIGINAL";
 
         // For each row in the WAREHOUSE table, 100,000 rows in the STOCK table
-
+        auto [S_W_ID] = get_key_by_partition_id(partitionID);
         for (int i = 1; i <= STOCK_PER_WAREHOUSE; i++) {
-            stock::key key;
-            key.S_W_ID = partitionID + 1; // partition_id from 0, W_ID from 1
-            key.S_I_ID = i;
-
-            stock::value value;
-
-            value.S_QUANTITY = random.uniform_dist(10, 100);
-            value.S_DIST_01.assign(random.a_string(24, 24));
-            value.S_DIST_02.assign(random.a_string(24, 24));
-            value.S_DIST_03.assign(random.a_string(24, 24));
-            value.S_DIST_04.assign(random.a_string(24, 24));
-            value.S_DIST_05.assign(random.a_string(24, 24));
-            value.S_DIST_06.assign(random.a_string(24, 24));
-            value.S_DIST_07.assign(random.a_string(24, 24));
-            value.S_DIST_08.assign(random.a_string(24, 24));
-            value.S_DIST_09.assign(random.a_string(24, 24));
-            value.S_DIST_10.assign(random.a_string(24, 24));
-            value.S_YTD = 0;
-            value.S_ORDER_CNT = 0;
-            value.S_REMOTE_CNT = 0;
-
+            stock::key key(S_W_ID, i);
             /*
              For 10% of the rows, selected at random,
              the string "ORIGINAL" must be held by 8 consecutive characters
@@ -1499,14 +1389,29 @@ class Database {
 
             std::string s_data = random.a_string(26, 40);
 
-            int x = random.uniform_dist(1, 10);
-
-            if (x == 1) {
+            if (random.uniform_dist(1, 10) == 1) {
                 int pos = random.uniform_dist(0, s_data.length() - s_original.length());
-                memcpy(&s_data[0] + pos, &s_original[0], s_original.length());
+                std::copy(s_original.begin(),
+                          s_original.end(),
+                          s_data.begin() + pos);
             }
-
-            value.S_DATA.assign(s_data);
+            stock::value value(
+                random.uniform_dist(10, 100),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                random.a_string(24, 24),
+                0,
+                0,
+                0,
+                s_data
+            );
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
