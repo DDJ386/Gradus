@@ -41,6 +41,33 @@ class Context : public star::Context {
     int32_t get_partition_id(int32_t W_ID) const { return W_ID - 1; }
 
     int32_t get_key_by_partition_id(int32_t partition_id) const { return partition_id + 1; }
+
+    int32_t wid_to_granule_id(int32_t W_ID) const {
+        if (granules_per_partition == 1) {
+            return 0;
+        }
+        auto W_NUM = partition_num;
+        auto D_NUM = 10;
+        return W_ID + granules_per_partition - (W_NUM + 1);
+    }
+
+    int32_t did_to_granule_id(int32_t D_ID) const {
+        if (granules_per_partition == 1) {
+            return 0;
+        }
+        auto W_NUM = partition_num;
+        auto D_NUM = 10;
+        return D_ID + granules_per_partition - (W_NUM + 1) - (D_NUM + 1);
+    }
+
+    int32_t id_to_granule_id(int32_t ID) const {
+        if (granules_per_partition == 1) {
+            return 0;
+        }
+        auto W_NUM = partition_num;
+        auto D_NUM = 10;
+        return ID % (granules_per_partition - (W_NUM + 1) - (D_NUM + 1));
+    }
 };
 } // namespace tpcc
 } // namespace star

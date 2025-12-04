@@ -109,7 +109,7 @@ template <class Transaction> class NewOrder : public Transaction {
                               W_ID - 1,
                               storage->warehouse_key,
                               storage->warehouse_value,
-                              wid_to_granule_id(W_ID, context));
+                              context.wid_to_granule_id(W_ID));
 
         // The row in the DISTRICT table with matching D_W_ID and D_ ID is
         // selected, D_TAX, the district tax rate, is retrieved, and
@@ -122,7 +122,7 @@ template <class Transaction> class NewOrder : public Transaction {
                                 W_ID - 1,
                                 storage->district_key,
                                 storage->district_value,
-                                did_to_granule_id(D_ID, context));
+                                context.did_to_granule_id(D_ID));
 
         // The row in the CUSTOMER table with matching C_W_ID, C_D_ID, and C_ID
         // is selected and C_DISCOUNT, the customer's discount rate, C_LAST, the
@@ -135,7 +135,7 @@ template <class Transaction> class NewOrder : public Transaction {
                               W_ID - 1,
                               storage->customer_key[0],
                               storage->customer_value[0],
-                              did_to_granule_id(D_ID, context));
+                              context.did_to_granule_id(D_ID));
 
         auto itemTableID = item::tableID;
         auto stockTableID = stock::tableID;
@@ -174,14 +174,14 @@ template <class Transaction> class NewOrder : public Transaction {
                                     OL_SUPPLY_W_ID - 1,
                                     storage->stock_keys[i],
                                     storage->stock_values[i],
-                                    id_to_granule_id(OL_I_ID, context));
+                                    context.id_to_granule_id(OL_I_ID));
         }
 
         this->update(districtTableID,
                      W_ID - 1,
                      storage->district_key,
                      storage->district_value,
-                     did_to_granule_id(D_ID, context));
+                     context.did_to_granule_id(D_ID));
         for (int i = 0; i < query.O_OL_CNT; i++) {
             int32_t OL_I_ID = query.INFO[i].OL_I_ID;
             int8_t OL_QUANTITY = query.INFO[i].OL_QUANTITY;
@@ -191,7 +191,7 @@ template <class Transaction> class NewOrder : public Transaction {
                          OL_SUPPLY_W_ID - 1,
                          storage->stock_keys[i],
                          storage->stock_values[i],
-                         id_to_granule_id(OL_I_ID, context));
+                         context.id_to_granule_id(OL_I_ID));
         }
 
         t_local_work.end();
@@ -472,7 +472,7 @@ template <class Transaction> class Payment : public Transaction {
                                 W_ID - 1,
                                 storage->warehouse_key,
                                 storage->warehouse_value,
-                                wid_to_granule_id(W_ID, context));
+                                context.wid_to_granule_id(W_ID));
 
         // The row in the DISTRICT table with matching D_W_ID and D_ID is
         // selected. D_NAME, D_STREET_1, D_STREET_2, D_CITY, D_STATE, and D_ZIP
@@ -484,7 +484,7 @@ template <class Transaction> class Payment : public Transaction {
                                 W_ID - 1,
                                 storage->district_key,
                                 storage->district_value,
-                                did_to_granule_id(D_ID, context));
+                                context.did_to_granule_id(D_ID));
 
         // The row in the CUSTOMER table with matching C_W_ID, C_D_ID, and C_ID
         // is selected and C_DISCOUNT, the customer's discount rate, C_LAST, the
@@ -497,12 +497,12 @@ template <class Transaction> class Payment : public Transaction {
                      W_ID - 1,
                      storage->warehouse_key,
                      storage->warehouse_value,
-                     wid_to_granule_id(W_ID, context));
+                     context.wid_to_granule_id(W_ID));
         this->update(districtTableID,
                      W_ID - 1,
                      storage->district_key,
                      storage->district_value,
-                     did_to_granule_id(D_ID, context));
+                     context.did_to_granule_id(D_ID));
         if (C_ID == 0) {
             storage->customer_name_idx_key = customer_name_idx::key(C_W_ID, C_D_ID, query.C_LAST);
             this->search_local_index(customerNameIdxTableID,
@@ -522,12 +522,12 @@ template <class Transaction> class Payment : public Transaction {
                                 C_W_ID - 1,
                                 storage->customer_key[0],
                                 storage->customer_value[0],
-                                did_to_granule_id(C_D_ID, context));
+                                context.did_to_granule_id(C_D_ID));
         this->update(customerTableID,
                      C_W_ID - 1,
                      storage->customer_key[0],
                      storage->customer_value[0],
-                     did_to_granule_id(C_D_ID, context));
+                     context.did_to_granule_id(C_D_ID));
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -744,7 +744,7 @@ template <class Transaction> class OrderStatus : public Transaction {
                               C_W_ID - 1,
                               storage->customer_key[0],
                               storage->customer_value[0],
-                              did_to_granule_id(C_D_ID, context));
+                              context.did_to_granule_id(C_D_ID));
 
         // The row in the ORDER table with matching O_W_ID (equals C_W_ID),
         // O_D_ID (equals C_D_ID), O_C_ID (equals C_ID), and with the largest
@@ -764,7 +764,7 @@ template <class Transaction> class OrderStatus : public Transaction {
                             storage->max_order_customer_key,
                             0,
                             &storage->order_customer_scan_results,
-                            did_to_granule_id(C_D_ID, context));
+                            context.did_to_granule_id(C_D_ID));
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -794,7 +794,7 @@ template <class Transaction> class OrderStatus : public Transaction {
                             storage->max_order_line_key[0],
                             0,
                             &storage->order_line_scan_results[0],
-                            did_to_granule_id(C_D_ID, context));
+                            context.did_to_granule_id(C_D_ID));
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -900,7 +900,7 @@ template <class Transaction> class Delivery : public Transaction {
                                   storage->max_new_order_key[D_ID - 1],
                                   1,
                                   &storage->new_order_scan_results[D_ID - 1],
-                                  did_to_granule_id(D_ID, context));
+                                  context.did_to_granule_id(D_ID));
 
             t_local_work.end();
             if (this->process_requests(worker_id)) {
@@ -936,12 +936,12 @@ template <class Transaction> class Delivery : public Transaction {
                                     W_ID - 1,
                                     storage->order_key[D_ID - 1],
                                     storage->order_value[D_ID - 1],
-                                    did_to_granule_id(D_ID, context));
+                                    context.did_to_granule_id(D_ID));
             this->update(orderTableID,
                          W_ID - 1,
                          storage->order_key[D_ID - 1],
                          storage->order_value[D_ID - 1],
-                         did_to_granule_id(D_ID, context));
+                         context.did_to_granule_id(D_ID));
 
             // All rows in the ORDER-LINE table with matching OL_W_ID (equals
             // O_W_ID), OL_D_ID (equals O_D_ID), and OL_O_ID (equals O_ID) are
@@ -964,7 +964,7 @@ template <class Transaction> class Delivery : public Transaction {
                                   storage->max_order_line_key[D_ID - 1],
                                   0,
                                   &storage->order_line_scan_results[D_ID - 1],
-                                  did_to_granule_id(D_ID, context));
+                                  context.did_to_granule_id(D_ID));
 
             t_local_work.end();
             if (this->process_requests(worker_id)) {
@@ -987,12 +987,12 @@ template <class Transaction> class Delivery : public Transaction {
                                     W_ID - 1,
                                     storage->customer_key[D_ID - 1],
                                     storage->customer_value[D_ID - 1],
-                                    did_to_granule_id(D_ID, context));
+                                    context.did_to_granule_id(D_ID));
             this->update(customerTableID,
                          W_ID - 1,
                          storage->customer_key[D_ID - 1],
                          storage->customer_value[D_ID - 1],
-                         did_to_granule_id(D_ID, context));
+                         context.did_to_granule_id(D_ID));
 
             t_local_work.end();
             if (this->process_requests(worker_id)) {
@@ -1090,7 +1090,7 @@ template <class Transaction> class StockLevel : public Transaction {
                               W_ID - 1,
                               storage->district_key,
                               storage->district_value,
-                              did_to_granule_id(D_ID, context));
+                              context.did_to_granule_id(D_ID));
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -1115,7 +1115,7 @@ template <class Transaction> class StockLevel : public Transaction {
                             storage->max_order_line_key[0],
                             0,
                             &storage->order_line_scan_results[0],
-                            did_to_granule_id(D_ID, context));
+                            context.did_to_granule_id(D_ID));
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -1150,7 +1150,7 @@ template <class Transaction> class StockLevel : public Transaction {
                                   W_ID - 1,
                                   storage->stock_keys[i],
                                   storage->stock_values[i],
-                                  did_to_granule_id(D_ID, context));
+                                  context.did_to_granule_id(D_ID));
             i++;
         }
 
@@ -1243,12 +1243,12 @@ template <class Transaction> class Test : public Transaction {
                                 W_ID - 1,
                                 storage->customer_key[0],
                                 storage->customer_value[0],
-                                did_to_granule_id(D_ID, context));
+                                context.did_to_granule_id(D_ID));
         this->update(customerTableID,
                      W_ID - 1,
                      storage->customer_key[0],
                      storage->customer_value[0],
-                     did_to_granule_id(D_ID, context));
+                     context.did_to_granule_id(D_ID));
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
