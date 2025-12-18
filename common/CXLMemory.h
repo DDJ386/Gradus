@@ -7,6 +7,7 @@
 #include "common/SpinLock.h"
 #include "cxlalloc.h"
 
+#include <boost/interprocess/offset_ptr.hpp>
 #include <glog/logging.h>
 
 #include <atomic>
@@ -235,101 +236,7 @@ class CXLMemory {
 
 inline CXLMemory cxl_memory;
 
-class cxl_addr_base {
-  public:
-    template <typename T, typename = std::enable_if_t<std::is_same_v<T, std::ptrdiff_t>>>
-    T operator+(const T& offset) const {
-        return static_cast<ptrdiff_t>(offset) + static_cast<char*>(get());
-    }
-
-    static void* get() {
-        static void* addr = cxlalloc_offset_to_pointer(0);
-        return addr;
-    }
-};
-
-template <typename T> class CXLOffsetPtr {
-  public:
-    using element_type = T;
-    using pointer = T*;
-    using reference = T&;
-    using value_type = std::remove_volatile_t<std::remove_const_t<T>>;
-    using difference_type = std::ptrdiff_t;
-    using iterator_category = std::random_access_iterator_tag;
-
-    CXLOffsetPtr() : _offset(0) {}
-
-    CXLOffsetPtr(std::nullptr_t) : _offset(0) {}
-
-    template <typename U> CXLOffsetPtr(U* ptr) : _offset(ptr ? difference(ptr, cxl_addr_base::get()) : 0) {}
-
-    CXLOffsetPtr(const CXLOffsetPtr& other) = default;
-
-    template <typename U> CXLOffsetPtr(const CXLOffsetPtr<U>& other) : _offset(other.offset()) {}
-
-    T* get() const { return reinterpret_cast<T*>(reinterpret_cast<char*>(cxl_addr_base::get()) + _offset); }
-    T& operator*() const { return *get(); }
-    T* operator->() const { return get(); }
-    T& operator[](difference_type idx) const { return get()[idx]; }
-    explicit operator bool() const { return get() != nullptr; }
-
-    CXLOffsetPtr& operator=(T* ptr) {
-        _offset = ptr ? difference(ptr, cxl_addr_base::get()) : 0;
-        return *this;
-    }
-    CXLOffsetPtr& operator=(const CXLOffsetPtr& other) = default;
-    CXLOffsetPtr& operator+=(difference_type n) {
-        _offset += n * sizeof(T);
-        return *this;
-    }
-    CXLOffsetPtr& operator-=(difference_type n) {
-        _offset -= n * sizeof(T);
-        return *this;
-    }
-    CXLOffsetPtr operator+(difference_type n) const {
-        CXLOffsetPtr tmp(*this);
-        tmp += n;
-        return tmp;
-    }
-    CXLOffsetPtr operator-(difference_type n) const {
-        CXLOffsetPtr tmp(*this);
-        tmp -= n;
-        return tmp;
-    }
-    difference_type operator-(const CXLOffsetPtr& other) const { return (_offset - other._offset) / sizeof(T); }
-    CXLOffsetPtr& operator++() {
-        _offset += sizeof(T);
-        return *this;
-    }
-    CXLOffsetPtr operator++(int) {
-        CXLOffsetPtr tmp(*this);
-        ++(*this);
-        return tmp;
-    }
-    CXLOffsetPtr& operator--() {
-        _offset -= sizeof(T);
-        return *this;
-    }
-    CXLOffsetPtr operator--(int) {
-        CXLOffsetPtr tmp(*this);
-        --(*this);
-        return tmp;
-    }
-
-    static CXLOffsetPtr pointer_to(T& r) { return CXLOffsetPtr(CXLOffsetPtr<T>(&r)); }
-
-    friend auto operator<=>(const CXLOffsetPtr& a, const CXLOffsetPtr& b) = default;
-
-    template <class U> using rebind = CXLOffsetPtr<U>;
-
-    std::ptrdiff_t offset() const { return _offset; }
-
-  private:
-    constexpr std::ptrdiff_t difference(const void* a, const void* b) const {
-        return reinterpret_cast<const char*>(a) - reinterpret_cast<const char*>(b);
-    }
-    std::ptrdiff_t _offset;
-};
+template <typename T> using CXLOffsetPtr = boost::interprocess::offset_ptr<T>;
 
 /**
  * @brief Helper tracking memory usage.
