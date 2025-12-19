@@ -53,33 +53,33 @@ static void reset_tracker() {
 
 static bool test_make_cxl_unique_basic() {
     {
-        auto p = make_cxl_unique<int, HWcc>(123);
+        auto p = make_cxl_unique<int,CXLCCType::HWcc>(123);
         ASSERT_TRUE(static_cast<bool>(p));
         ASSERT_EQ(*p, 123);
     }
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_make_cxl_unique_tracker() {
     reset_tracker();
     {
-        auto p = make_cxl_unique<Tracker, HWcc>(7);
+        auto p = make_cxl_unique<Tracker,CXLCCType::HWcc>(7);
         ASSERT_TRUE(static_cast<bool>(p));
         ASSERT_EQ(p->value, 7);
         ASSERT_EQ(Tracker::ctor_count.load(), 1);
         ASSERT_EQ(Tracker::dtor_count.load(), 0);
     }
     ASSERT_EQ(Tracker::dtor_count.load(), 1);
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_cxlallocator_direct_allocate_deallocate() {
     // Allocate raw storage for 3 ints
-    CXLAllocator<int, HWcc> allocator = CXLAllocator<int, HWcc>{};
+    CXLAllocator<int, CXLCCType::HWcc> allocator = CXLAllocator<int, CXLCCType::HWcc>{};
     int* buf = allocator.allocate(3).get();
     ASSERT_TRUE(buf != nullptr);
     // Construct values
@@ -91,34 +91,34 @@ static bool test_cxlallocator_direct_allocate_deallocate() {
     ASSERT_EQ(buf[2], 3);
     // Deallocate (no destructors for trivial types)
     allocator.deallocate(buf, 3);
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_cxldeleter_unique_ptr() {
     reset_tracker();
     {
-        CXLAllocator<Tracker, HWcc> allocator = CXLAllocator<Tracker, HWcc>{};
+        CXLAllocator<Tracker, CXLCCType::HWcc> allocator = CXLAllocator<Tracker, CXLCCType::HWcc>{};
         Tracker* raw = allocator.allocate(1).get();
         ASSERT_TRUE(raw != nullptr);
         new (raw) Tracker(42);
         ASSERT_EQ(Tracker::ctor_count.load(), 1);
-        std::unique_ptr<Tracker, CXLDeleter<Tracker, HWcc>> up(raw);
+        std::unique_ptr<Tracker, CXLDeleter<Tracker, CXLCCType::HWcc>> up(raw);
         ASSERT_TRUE(static_cast<bool>(up));
         ASSERT_EQ(up->value, 42);
         ASSERT_EQ(Tracker::dtor_count.load(), 0);
     }
     // After scope exit, deleter must have run exactly once
     ASSERT_EQ(Tracker::dtor_count.load(), 1);
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_vector_with_cxlallocator() {
     {
-        std::vector<int, CXLAllocator<int, HWcc>> v;
+        std::vector<int, CXLAllocator<int, CXLCCType::HWcc>> v;
         constexpr int N = 1000;
         for (int i = 0; i < N; ++i)
             v.push_back(i);
@@ -131,24 +131,24 @@ static bool test_vector_with_cxlallocator() {
         for (int i = 0; i < 20; ++i)
             ASSERT_EQ(v[i], (i < 10 ? i : i + 980));
     }
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_move_semantics_unique_ptr() {
     reset_tracker();
     {
-        cxl_unique_ptr<Tracker, HWcc> p1 = make_cxl_unique<Tracker, HWcc>(5);
+        cxl_unique_ptr<Tracker, CXLCCType::HWcc> p1 = make_cxl_unique<Tracker, CXLCCType::HWcc>(5);
         ASSERT_TRUE(static_cast<bool>(p1));
         ASSERT_EQ(Tracker::ctor_count.load(), 1);
-        cxl_unique_ptr<Tracker, HWcc> p2 = std::move(p1);
+        cxl_unique_ptr<Tracker, CXLCCType::HWcc> p2 = std::move(p1);
         ASSERT_TRUE(!p1);
         ASSERT_TRUE(static_cast<bool>(p2));
         ASSERT_EQ(p2->value, 5);
     }
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     // On exit, should destroy once
     return true;
 }
@@ -156,41 +156,41 @@ static bool test_move_semantics_unique_ptr() {
 // Leak detection and cleanliness tests
 static bool test_heap_clean_initial_state() {
     ASSERT_TRUE(cxlalloc_is_clean());
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_no_leak_after_make_cxl_unique() {
     reset_tracker();
     {
-        auto p = make_cxl_unique<Tracker, HWcc>(11);
+        auto p = make_cxl_unique<Tracker, CXLCCType::HWcc>(11);
         ASSERT_TRUE(static_cast<bool>(p));
         ASSERT_EQ(p->value, 11);
     }
     ASSERT_TRUE(cxlalloc_is_clean());
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_no_leak_vector_allocator() {
     {
-        std::vector<int, CXLAllocator<int, HWcc>> v;
+        std::vector<int, CXLAllocator<int, CXLCCType::HWcc>> v;
         for (int i = 0; i < 256; ++i)
             v.push_back(i);
         ASSERT_EQ(static_cast<int>(v.size()), 256);
     }
     ASSERT_TRUE(cxlalloc_is_clean());
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
 static bool test_no_leak_nested_vector_allocator() {
     {
-        std::vector<std::vector<int, CXLAllocator<int, HWcc>>,
-                    CXLAllocator<std::vector<int, CXLAllocator<int, HWcc>>, HWcc>>
+        std::vector<std::vector<int, CXLAllocator<int, CXLCCType::HWcc>>,
+                    CXLAllocator<std::vector<int, CXLAllocator<int, CXLCCType::HWcc>>, CXLCCType::HWcc>>
             v;
         constexpr int InnerSize = 31;
         constexpr int OuterSize = 15;
@@ -203,8 +203,8 @@ static bool test_no_leak_nested_vector_allocator() {
         }
     }
     ASSERT_TRUE(cxlalloc_is_clean());
-    ASSERT_EQ(HWcc.current_usage, 0);
-    ASSERT_EQ(SWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
+    ASSERT_EQ(SWcc->current_usage, 0);
     return true;
 }
 
@@ -212,30 +212,23 @@ static bool test_no_leak_nested_vector_allocator() {
 
 bool pre_check() {
     using namespace star;
-    ASSERT_EQ(HWcc.current_usage, 0);
+    ASSERT_EQ(HWcc->current_usage, 0);
     return true;
 }
 
-int main() {
-    pre_check();
+int main(int argc, char* argv[]) {
     // Initialize cxlalloc for tests to avoid panic
+    google::InitGoogleLogging(argv[0]);
     constexpr uint64_t default_cxl_mem_size = (((1024 * 1024) + 64 * 1024) * (uint64_t)10); // 10MB
     constexpr int thread_id = 0;
     constexpr int threads_num_per_host = 1;
     constexpr int hosts_num = 1;
     constexpr int host_id = 0;
-    cxlalloc_init_backend("ivshmem");
-    cxlalloc_init("SS",
-                  default_cxl_mem_size,
-                  thread_id + threads_num_per_host * host_id,
-                  threads_num_per_host * hosts_num,
-                  host_id,
-                  hosts_num);
-    std::cout << "CXLAllocator tests initialized cxlalloc." << std::endl;
-
     using namespace star::test;
+    star::init_cxlalloc_for_given_thread(threads_num_per_host, thread_id, hosts_num, host_id);
+    std::cout << "CXLAllocator tests initialized cxlalloc." << std::endl;
     int failed = 0;
-
+    pre_check();
     auto run = [&](const char* name, bool (*fn)()) {
         std::cout << "[ RUN      ] " << name << std::endl;
         bool ok = false;

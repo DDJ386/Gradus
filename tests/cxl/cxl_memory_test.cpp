@@ -17,23 +17,23 @@ void producer_main() {
     std::cout << "Producer started" << std::endl;
     uint8_t thread_id = 0;
     uint8_t process_id = 0;
-    cxlalloc_init_backend("ivshmem");
-    cxlalloc_init("SS",
-                  default_cxl_mem_size,
-                  thread_id,
-                  threads_num_per_host * hosts_num,
-                  process_id,
-                  hosts_num);
-    auto pvec = CXLAllocator<cxl_vector<int, HWcc>, HWcc>().create();
+    init_cxlalloc_for_given_thread(threads_num_per_host, thread_id, hosts_num, process_id);
+
+    auto pvec = CXLAllocator<cxl_vector<int, CXLCCType::HWcc>, CXLCCType::HWcc>().create();
     for (int i = 0; i < 1024; ++i) {
         (*pvec).push_back(i);
     }
-    CXLOffsetPtr<bool> terminate_flag_ptr = CXLAllocator<bool, HWcc>().create(false);
-    CXLMemory::commit_shared_data_initialization(0, pvec.get());
-    CXLMemory::commit_shared_data_initialization(1, terminate_flag_ptr.get());
+    CXLOffsetPtr<bool> terminate_flag_ptr = CXLAllocator<bool, CXLCCType::HWcc>().create(false);
+    commit_shared_data_initialization(0, pvec.get());
+    commit_shared_data_initialization(1, terminate_flag_ptr.get());
+
     while (!*terminate_flag_ptr) {
         _mm_pause();
     }
+    std::cout << "HWcc usage after production: " << HWcc->current_usage << std::endl;
+    std::cout << "SWcc usage after production: " << SWcc->current_usage << std::endl;
+    std::cout << "HWcc peak usage after production: " << HWcc->peak_usage << std::endl;
+    std::cout << "SWcc peak usage after production: " << SWcc->peak_usage << std::endl;
     std::cout << "Producer terminating" << std::endl;
 }
 
@@ -42,29 +42,28 @@ void consumer_main() {
     std::cout << "Consumer started" << std::endl;
     uint8_t thread_id = 0;
     uint8_t process_id = 1;
-    cxlalloc_init_backend("ivshmem");
-    cxlalloc_init("SS",
-                  default_cxl_mem_size,
-                  thread_id,
-                  threads_num_per_host * hosts_num,
-                  process_id,
-                  hosts_num);
-
-    cxl_vector<int, HWcc>* vec = nullptr;
-    CXLMemory::wait_and_retrieve_cxl_shared_data(0, (void*&)vec);
+    init_cxlalloc_for_given_thread(threads_num_per_host, thread_id, hosts_num, process_id);
+    CXLOffsetPtr<cxl_vector<int, CXLCCType::HWcc>> vec = static_cast<cxl_vector<int, CXLCCType::HWcc>*>(wait_and_retrieve_cxl_shared_data(0));
+    CXLOffsetPtr<bool> terminate_flag = static_cast<bool*>(wait_and_retrieve_cxl_shared_data(1));
     std::cout << "Consumer retrieved vector of size " << vec->size() << std::endl;
     for (size_t i = 0; i < vec->size(); ++i) {
-        std::cout << "vec[" << i << "] = " << (*vec)[i] << std::endl;
+        if((*vec)[i] != i) {
+            *terminate_flag = true;
+            exit(1);
+        }
     }
-    bool* terminate_flag = nullptr;
-    CXLMemory::wait_and_retrieve_cxl_shared_data(1, (void*&)terminate_flag);
     *terminate_flag = true;
+    std::cout << "HWcc usage after production: " << HWcc->current_usage << std::endl;
+    std::cout << "SWcc usage after production: " << SWcc->current_usage << std::endl;
+    std::cout << "HWcc peak usage after production: " << HWcc->peak_usage << std::endl;
+    std::cout << "SWcc peak usage after production: " << SWcc->peak_usage << std::endl;
     std::cout << "Consumer terminating" << std::endl;
 }
 
 // Usage: After compilation, transfer it to two machines, one running the Producer and the other
 // running the Consumer.
 int main(int argc, char* argv[]) {
+    google::InitGoogleLogging(argv[0]);
     if (argc != 2) {
         std::cerr << "Usage: " << argv[0] << " <Producer|Consumer>" << std::endl;
         return 1;
