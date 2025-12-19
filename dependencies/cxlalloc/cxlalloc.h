@@ -1,3 +1,4 @@
+#pragma once
 #ifndef CXLALLOC_STATIC_H
 #define CXLALLOC_STATIC_H
 
