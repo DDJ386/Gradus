@@ -517,7 +517,7 @@ class TwoPLPashaTransaction {
     bool distributed_transaction;
     bool execution_phase;
 
-    // table id, partition id, key, value, local_index_read?, write_lock?,
+    // table id, partition id, key_offset, key, value, local_index_read?, write_lock?,
     // success?, remote?
     std::function<uint64_t(std::size_t,
                            std::size_t,
