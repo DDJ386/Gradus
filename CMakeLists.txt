@@ -1,14 +1,15 @@
 cmake_minimum_required(VERSION 3.22)
+
+if("${CMAKE_SOURCE_DIR}" STREQUAL "${CMAKE_BINARY_DIR}")
+  message(FATAL_ERROR "In-source builds are not allowed.")
+endif()
+
 project(tigon)
+
+enable_testing()
 
 set(CMAKE_C_COMPILER clang-15)
 set(CMAKE_CXX_COMPILER clang++-15)
-
-set(CMAKE_C_COMPILER_LAUNCHER ccache)
-set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
-
-# set(CMAKE_C_INCLUDE_WHAT_YOU_USE iwyu)
-# set(CMAKE_CXX_INCLUDE_WHAT_YOU_USE iwyu)
 
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -21,20 +22,38 @@ target_include_directories(tigon_build_options INTERFACE
 )
 
 target_compile_options(tigon_build_options INTERFACE
-    -pthread
-    -Wall -Werror -fno-omit-frame-pointer -pedantic
-    -O3 -march=native -DNDEBUG -g3
+    -march=native
+    -Wall -fno-omit-frame-pointer -pedantic
     -Wno-unused-variable -Wno-unused-but-set-variable
     -Wno-unused-lambda-capture -Wno-c99-extensions
     -Wno-zero-length-array
 )
 
+if (CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_options(tigon_build_options INTERFACE -O0 -g3)
+elseif( CMAKE_BUILD_TYPE STREQUAL "Release")
+    target_compile_options(tigon_build_options INTERFACE -O2 -g3 -DNDEBUG)
+endif()
+
 target_link_options(tigon_build_options INTERFACE
     -no-pie -fuse-ld=lld -pthread
 )
 
-target_link_libraries(tigon_build_options INTERFACE ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc/libcxlalloc_static.a jemalloc glog gflags)
+# thread
+find_package(Threads REQUIRED)
 
+# glog
+find_package(glog CONFIG REQUIRED)
+
+# pkg-config
+find_package(PkgConfig REQUIRED)
+# jemalloc
+pkg_check_modules(jemalloc REQUIRED IMPORTED_TARGET jemalloc)
+
+# cxlalloc
+find_library(cxlalloc NAMES cxlalloc_static PATHS ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc NO_DEFAULT_PATH)
+
+target_link_libraries(tigon_build_options INTERFACE ${cxlalloc} PkgConfig::jemalloc glog::glog Threads::Threads)
 target_compile_features(tigon_build_options INTERFACE cxx_std_20)
 
 # TPCC benchmark
@@ -44,14 +63,6 @@ target_link_libraries(bench_tpcc PRIVATE tigon_build_options)
 # YCSB benchmark
 add_executable(bench_ycsb bench_ycsb.cpp)
 target_link_libraries(bench_ycsb PRIVATE tigon_build_options)
-
-# # SmallBank benchmark
-# add_executable(bench_smallbank bench_smallbank.cpp)
-# target_link_libraries(bench_smallbank misc_cpp ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc/libcxlalloc_static.a ${jemalloc_lib} glog gflags)
-
-# # TATP benchmark
-# add_executable(bench_tatp bench_tatp.cpp)
-# target_link_libraries(bench_tatp misc_cpp ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc/libcxlalloc_static.a ${jemalloc_lib} glog gflags)
 
 file(GLOB_RECURSE ALL_SOURCE_FILES *.cpp *.h)
 
