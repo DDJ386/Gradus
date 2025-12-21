@@ -19,8 +19,8 @@ add_test(
     COMMAND /home/ddj/tigon/tests/cxl/cxl_mpscringbuffer_test.sh
 )
 
-add_custom_target(unit_tests)
-add_dependencies(unit_tests
+add_custom_target(cxl_tests)
+add_dependencies(cxl_tests
     cxl_allocator_test
     cxl_memory_test
     cxl_mpscringbuffer_test
