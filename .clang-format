@@ -43,8 +43,9 @@ ReflowComments: true              # Reflow comments
 SpacesBeforeTrailingComments: 1   # Spaces before trailing comments
 
 # Other settings
-BinPackParameters: false          # Do not bin-pack parameters; one per line when wrapped
-BinPackArguments: false           # Do not bin-pack arguments
-AlwaysBreakAfterReturnType: None  # Do not force break after return type
+BinPackParameters: true          # Do not bin-pack parameters; one per line when wrapped
+BinPackArguments: true           # Do not bin-pack arguments
+AlwaysBreakAfterReturnType: None       # Do not force break after return type
+PenaltyReturnTypeOnItsOwnLine: 128  # Penalty for putting return type on its own line
 BreakBeforeBinaryOperators: NonAssignment  # Break before non-assignment binary operators
 Standard: c++20
