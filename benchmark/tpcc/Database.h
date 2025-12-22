@@ -51,7 +51,7 @@ class Database {
         auto partitioner =
             PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num);
 
-        init_cxlalloc_for_given_thread(threads_num, 0,hosts_num, coordinator_id);
+        init_cxlalloc_for_given_thread(threads_num, 0, hosts_num, coordinator_id);
 
         auto start_time = std::chrono::steady_clock::now();
 
@@ -59,83 +59,73 @@ class Database {
 
         for (auto partitionID = 0u; partitionID < partition_num; partitionID++) {
             auto warehouseTableID = warehouse::tableID;
-            tbl_warehouse_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,
-                                                                      warehouse::key,
-                                                                      warehouse::value,
-                                                                      warehouse::KeyComparator,
-                                                                      warehouse::ValueComparator,
-                                                                      MetaInitFuncGradus>>(warehouseTableID, partitionID));
+            tbl_warehouse_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                     warehouse::ValueComparator, MetaInitFuncGradus>>(warehouseTableID,
+                                                                                                      partitionID));
 
             auto districtTableID = district::tableID;
-            tbl_district_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,
-                                                                     district::key,
-                                                                     district::value,
-                                                                     district::KeyComparator,
-                                                                     district::ValueComparator,
-                                                                     MetaInitFuncGradus>>(districtTableID, partitionID));
+            tbl_district_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, district::key, district::value, district::KeyComparator,
+                                                     district::ValueComparator, MetaInitFuncGradus>>(districtTableID,
+                                                                                                     partitionID));
 
             auto customerTableID = customer::tableID;
-            tbl_customer_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,
-                                                                     customer::key,
-                                                                     customer::value,
-                                                                     customer::KeyComparator,
-                                                                     customer::ValueComparator,
-                                                                     MetaInitFuncGradus>>(customerTableID, partitionID));
+            tbl_customer_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, customer::key, customer::value, customer::KeyComparator,
+                                                     customer::ValueComparator, MetaInitFuncGradus>>(customerTableID,
+                                                                                                     partitionID));
 
             auto customerNameIdxTableID = customer_name_idx::tableID;
-            tbl_customer_name_idx_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,
-                                                                             customer_name_idx::key,
-                                                                             customer_name_idx::value,
-                                                                             customer_name_idx::KeyComparator,
-                                                                             customer_name_idx::ValueComparator,
-                                                                             MetaInitFuncGradus>>(customerNameIdxTableID, partitionID));
+            tbl_customer_name_idx_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, customer_name_idx::key, customer_name_idx::value,
+                                                     customer_name_idx::KeyComparator,
+                                                     customer_name_idx::ValueComparator, MetaInitFuncGradus>>(
+                    customerNameIdxTableID, partitionID));
 
             auto historyTableID = history::tableID;
-            tbl_history_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,history::key,
-                                                                    history::value,
-                                                                    history::KeyComparator,
-                                                                    history::ValueComparator,
-                                                                    MetaInitFuncGradus>>(historyTableID, partitionID));
+            tbl_history_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, history::key, history::value, history::KeyComparator,
+                                                     history::ValueComparator, MetaInitFuncGradus>>(historyTableID,
+                                                                                                    partitionID));
 
             auto newOrderTableID = new_order::tableID;
-            tbl_new_order_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,new_order::key,
-                                                                      new_order::value,
-                                                                      new_order::KeyComparator,
-                                                                      new_order::ValueComparator,
-                                                                      MetaInitFuncGradus>>(newOrderTableID, partitionID));
+            tbl_new_order_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, new_order::key, new_order::value, new_order::KeyComparator,
+                                                     new_order::ValueComparator, MetaInitFuncGradus>>(newOrderTableID,
+                                                                                                      partitionID));
 
             auto orderTableID = order::tableID;
-            tbl_order_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,order::key,
-                                                                  order::value,
-                                                                  order::KeyComparator,
-                                                                  order::ValueComparator,
-                                                                  MetaInitFuncGradus>>(orderTableID, partitionID));
+            tbl_order_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, order::key, order::value, order::KeyComparator,
+                                                     order::ValueComparator, MetaInitFuncGradus>>(orderTableID,
+                                                                                                  partitionID));
 
             auto orderCustTableID = order_customer::tableID;
-            tbl_order_cust_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,order_customer::key,
-                                                                       order_customer::value,
-                                                                       order_customer::KeyComparator,
-                                                                       order_customer::ValueComparator,
-                                                                       MetaInitFuncGradus>>(orderCustTableID, partitionID));
+            tbl_order_cust_vec.push_back(
+                std::make_unique<
+                    CXLSWccTableHashMap<997, order_customer::key, order_customer::value, order_customer::KeyComparator,
+                                        order_customer::ValueComparator, MetaInitFuncGradus>>(orderCustTableID,
+                                                                                              partitionID));
 
             auto orderLineTableID = order_line::tableID;
-            tbl_order_line_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,order_line::key,
-                                                                       order_line::value,
-                                                                       order_line::KeyComparator,
-                                                                       order_line::ValueComparator,
-                                                                       MetaInitFuncGradus>>(orderLineTableID, partitionID));
+            tbl_order_line_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, order_line::key, order_line::value, order_line::KeyComparator,
+                                                     order_line::ValueComparator, MetaInitFuncGradus>>(orderLineTableID,
+                                                                                                       partitionID));
 
             auto stockTableID = stock::tableID;
-            tbl_stock_vec.push_back(std::make_unique<CXLSWccTableHashMap<997,stock::key,
-                                                                  stock::value,
-                                                                  stock::KeyComparator,
-                                                                  stock::ValueComparator,
-                                                                  MetaInitFuncGradus>>(stockTableID, partitionID));
+            tbl_stock_vec.push_back(
+                std::make_unique<CXLSWccTableHashMap<997, stock::key, stock::value, stock::KeyComparator,
+                                                     stock::ValueComparator, MetaInitFuncGradus>>(stockTableID,
+                                                                                                  partitionID));
         }
 
         auto itemTableID = item::tableID;
         tbl_item_vec.push_back(
-            std::make_unique<TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator, MetaInitFuncGradus>>(itemTableID, 0));
+            std::make_unique<
+                TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator, MetaInitFuncGradus>>(
+                itemTableID, 0));
 
         // there are 11 tables in tpcc
         tbl_vecs.resize(TPCC_TABLE_NUM);
@@ -145,8 +135,8 @@ class Database {
         std::transform(tbl_warehouse_vec.begin(), tbl_warehouse_vec.end(), std::back_inserter(tbl_vecs[0]), tFunc);
         std::transform(tbl_district_vec.begin(), tbl_district_vec.end(), std::back_inserter(tbl_vecs[1]), tFunc);
         std::transform(tbl_customer_vec.begin(), tbl_customer_vec.end(), std::back_inserter(tbl_vecs[2]), tFunc);
-        std::transform(
-            tbl_customer_name_idx_vec.begin(), tbl_customer_name_idx_vec.end(), std::back_inserter(tbl_vecs[3]), tFunc);
+        std::transform(tbl_customer_name_idx_vec.begin(), tbl_customer_name_idx_vec.end(),
+                       std::back_inserter(tbl_vecs[3]), tFunc);
         std::transform(tbl_history_vec.begin(), tbl_history_vec.end(), std::back_inserter(tbl_vecs[4]), tFunc);
         std::transform(tbl_new_order_vec.begin(), tbl_new_order_vec.end(), std::back_inserter(tbl_vecs[5]), tFunc);
         std::transform(tbl_order_vec.begin(), tbl_order_vec.end(), std::back_inserter(tbl_vecs[6]), tFunc);
@@ -157,67 +147,38 @@ class Database {
 
         using std::placeholders::_1;
         initTables(
-            "warehouse",
-            [this, &context](std::size_t partitionID) { warehouseInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "warehouse", [this, &context](std::size_t partitionID) { warehouseInit(context, partitionID); },
+            partition_num, threads_num, partitioner.get());
         initTables(
-            "district",
-            [this, &context](std::size_t partitionID) { districtInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "district", [this, &context](std::size_t partitionID) { districtInit(context, partitionID); },
+            partition_num, threads_num, partitioner.get());
         initTables(
-            "customer",
-            [this, &context](std::size_t partitionID) { customerInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "customer", [this, &context](std::size_t partitionID) { customerInit(context, partitionID); },
+            partition_num, threads_num, partitioner.get());
         initTables(
             "customer_name_idx",
-            [this, &context](std::size_t partitionID) { customerNameIdxInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            [this, &context](std::size_t partitionID) { customerNameIdxInit(context, partitionID); }, partition_num,
+            threads_num, partitioner.get());
         initTables(
-            "history",
-            [this, &context](std::size_t partitionID) { historyInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "history", [this, &context](std::size_t partitionID) { historyInit(context, partitionID); }, partition_num,
+            threads_num, partitioner.get());
         initTables(
-            "new_order",
-            [this, &context](std::size_t partitionID) { newOrderInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "new_order", [this, &context](std::size_t partitionID) { newOrderInit(context, partitionID); },
+            partition_num, threads_num, partitioner.get());
         initTables(
-            "order",
-            [this, &context](std::size_t partitionID) { orderInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "order", [this, &context](std::size_t partitionID) { orderInit(context, partitionID); }, partition_num,
+            threads_num, partitioner.get());
         initTables(
-            "order_cust",
-            [this, &context](std::size_t partitionID) { orderCustInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "order_cust", [this, &context](std::size_t partitionID) { orderCustInit(context, partitionID); },
+            partition_num, threads_num, partitioner.get());
         initTables(
-            "order_line",
-            [this, &context](std::size_t partitionID) { orderLineInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "order_line", [this, &context](std::size_t partitionID) { orderLineInit(context, partitionID); },
+            partition_num, threads_num, partitioner.get());
         initTables(
             "item", [this, &context](std::size_t partitionID) { itemInit(context, partitionID); }, 1, 1, nullptr);
         initTables(
-            "stock",
-            [this, &context](std::size_t partitionID) { stockInit(context, partitionID); },
-            partition_num,
-            threads_num,
-            partitioner.get());
+            "stock", [this, &context](std::size_t partitionID) { stockInit(context, partitionID); }, partition_num,
+            threads_num, partitioner.get());
 
         LOG(INFO) << "Database initialized in "
                   << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()
@@ -227,8 +188,8 @@ class Database {
     }
 
     void check_consistency(const ContextType& context) {
-        auto partitioner = PartitionerFactory::create_partitioner(
-            context.partitioner, context.coordinator_id, context.coordinator_num);
+        auto partitioner = PartitionerFactory::create_partitioner(context.partitioner, context.coordinator_id,
+                                                                  context.coordinator_num);
 
         // Consistency Condition 1
         // Entries in the WAREHOUSE and DISTRICT tables must satisfy the
@@ -245,8 +206,8 @@ class Database {
             warehouse::key wh_max_key = warehouse::key(INT32_MAX);
             std::vector<ITable::row_entity> warehouse_scan_results;
 
-            auto warehouse_scan_processor =
-                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+            auto warehouse_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                                bool is_last_tuple) -> bool {
                 if (warehouse_table->compare_key(key, &wh_max_key) > 0)
                     return true;
 
@@ -254,8 +215,8 @@ class Database {
                 // assertion
                 CHECK(warehouse_table->compare_key(key, &wh_min_key) >= 0);
 
-                ITable::row_entity cur_row(
-                    key, warehouse_table->key_size(), meta_ptr, data_ptr, warehouse_table->value_size());
+                ITable::row_entity cur_row(key, warehouse_table->key_size(), meta_ptr, data_ptr,
+                                           warehouse_table->value_size());
                 warehouse_scan_results.push_back(cur_row);
 
                 return false;
@@ -269,8 +230,8 @@ class Database {
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor =
-                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+            auto district_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                               bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
@@ -278,8 +239,8 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(
-                    key, district_table->key_size(), meta_ptr, data_ptr, district_table->value_size());
+                ITable::row_entity cur_row(key, district_table->key_size(), meta_ptr, data_ptr,
+                                           district_table->value_size());
                 district_scan_results.push_back(cur_row);
 
                 return false;
@@ -322,8 +283,8 @@ class Database {
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor =
-                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+            auto district_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                               bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
@@ -331,8 +292,8 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(
-                    key, district_table->key_size(), meta_ptr, data_ptr, district_table->value_size());
+                ITable::row_entity cur_row(key, district_table->key_size(), meta_ptr, data_ptr,
+                                           district_table->value_size());
                 district_scan_results.push_back(cur_row);
 
                 return false;
@@ -346,8 +307,8 @@ class Database {
             order::key order_max_key = order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> order_scan_results;
 
-            auto order_scan_processor =
-                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+            auto order_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                            bool is_last_tuple) -> bool {
                 if (order_table->compare_key(key, &order_max_key) > 0)
                     return true;
 
@@ -369,8 +330,8 @@ class Database {
             new_order::key new_order_max_key = new_order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> new_order_scan_results;
 
-            auto new_order_scan_processor =
-                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+            auto new_order_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                                bool is_last_tuple) -> bool {
                 if (new_order_table->compare_key(key, &new_order_max_key) > 0)
                     return true;
 
@@ -378,8 +339,8 @@ class Database {
                 // assertion
                 CHECK(new_order_table->compare_key(key, &new_order_min_key) >= 0);
 
-                ITable::row_entity cur_row(
-                    key, new_order_table->key_size(), meta_ptr, data_ptr, new_order_table->value_size());
+                ITable::row_entity cur_row(key, new_order_table->key_size(), meta_ptr, data_ptr,
+                                           new_order_table->value_size());
                 new_order_scan_results.push_back(cur_row);
 
                 return false;
@@ -393,8 +354,8 @@ class Database {
             order_line::key order_line_max_key = order_line::key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
             std::vector<ITable::row_entity> order_line_scan_results;
 
-            auto order_line_scan_processor =
-                [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+            auto order_line_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                                 bool is_last_tuple) -> bool {
                 if (order_line_table->compare_key(key, &order_line_max_key) > 0)
                     return true;
 
@@ -402,8 +363,8 @@ class Database {
                 // assertion
                 CHECK(order_line_table->compare_key(key, &order_line_min_key) >= 0);
 
-                ITable::row_entity cur_row(
-                    key, order_line_table->key_size(), meta_ptr, data_ptr, order_line_table->value_size());
+                ITable::row_entity cur_row(key, order_line_table->key_size(), meta_ptr, data_ptr,
+                                           order_line_table->value_size());
                 order_line_scan_results.push_back(cur_row);
 
                 return false;
@@ -481,10 +442,7 @@ class Database {
     }
 
     template <class InitFunc>
-    void initTables(const std::string& name,
-                    InitFunc initFunc,
-                    std::size_t partitionNum,
-                    std::size_t threadsNum,
+    void initTables(const std::string& name, InitFunc initFunc, std::size_t partitionNum, std::size_t threadsNum,
                     Partitioner* partitioner) {
         std::vector<int> all_parts;
 
@@ -627,15 +585,11 @@ class Database {
                             checkpoint_buffer.resize(size_needed + checkpoint_buffer.size());
                             memcpy(&checkpoint_buffer[write_idx], (const char*)v, table->value_size());
                         },
-                        [&,
-                         this,
-                         write_buffer_threshold,
+                        [&, this, write_buffer_threshold,
                          table]() { // Called when the table is unlocked
                             if (checkpoint_buffer.size() >= write_buffer_threshold) {
-                                this->checkpoint_file_writer->write(&checkpoint_buffer[0],
-                                                                    checkpoint_buffer.size(),
-                                                                    false,
-                                                                    std::chrono::steady_clock::now());
+                                this->checkpoint_file_writer->write(&checkpoint_buffer[0], checkpoint_buffer.size(),
+                                                                    false, std::chrono::steady_clock::now());
                                 checkpoint_buffer.clear();
                             }
                             // checkpoint_buffer.clear();
@@ -849,14 +803,9 @@ class Database {
         int32_t W_ID = context.get_key_by_partition_id(partitionID);
         warehouse::key key(W_ID); // partitionID is from 0, W_ID is from 1
 
-        warehouse::value value(random.a_string(6, 10),
-                               random.a_string(10, 20),
-                               random.a_string(10, 20),
-                               random.a_string(10, 20),
-                               random.a_string(2, 2),
-                               random.rand_zip(),
-                               static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
-                               30000);
+        warehouse::value value(random.a_string(6, 10), random.a_string(10, 20), random.a_string(10, 20),
+                               random.a_string(10, 20), random.a_string(2, 2), random.rand_zip(),
+                               static_cast<float>(random.uniform_dist(0, 2000)) / 10000, 30000);
 
         bool success = table->insert(&key, &value);
         CHECK(success == true);
@@ -871,15 +820,9 @@ class Database {
         for (int i = 1; i <= DISTRICT_PER_WAREHOUSE; i++) {
             district::key key(D_W_ID, i);
 
-            district::value value(random.a_string(6, 10),
-                                  random.a_string(10, 20),
-                                  random.a_string(10, 20),
-                                  random.a_string(10, 20),
-                                  random.a_string(2, 2),
-                                  random.rand_zip(),
-                                  static_cast<float>(random.uniform_dist(0, 2000)) / 10000,
-                                  3000,
-                                  3001);
+            district::value value(random.a_string(6, 10), random.a_string(10, 20), random.a_string(10, 20),
+                                  random.a_string(10, 20), random.a_string(2, 2), random.rand_zip(),
+                                  static_cast<float>(random.uniform_dist(0, 2000)) / 10000, 3000, 3001);
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
@@ -899,24 +842,12 @@ class Database {
                 customer::key key(C_W_ID, i, j);
 
                 customer::value value(
-                    random.a_string(8, 16),
-                    "OE",
+                    random.a_string(8, 16), "OE",
                     random.rand_last_name(j <= 1000 ? j - 1 : random.non_uniform_distribution(255, 0, 999)),
-                    random.a_string(10, 20),
-                    random.a_string(10, 20),
-                    random.a_string(10, 20),
-                    random.a_string(2, 2),
-                    random.rand_zip(),
-                    random.n_string(16, 16),
-                    Time::now(),
-                    random.uniform_dist(1, 10) == 1 ? "BC" : "GC",
-                    50000,
-                    static_cast<float>(random.uniform_dist(0, 5000)) / 10000,
-                    -10,
-                    10,
-                    1,
-                    1,
-                    random.a_string(300, 500));
+                    random.a_string(10, 20), random.a_string(10, 20), random.a_string(10, 20), random.a_string(2, 2),
+                    random.rand_zip(), random.n_string(16, 16), Time::now(),
+                    random.uniform_dist(1, 10) == 1 ? "BC" : "GC", 50000,
+                    static_cast<float>(random.uniform_dist(0, 5000)) / 10000, -10, 10, 1, 1, random.a_string(300, 500));
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1020,8 +951,8 @@ class Database {
                 new_order::key max_key(NO_W_ID, i, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> new_order_scan_results;
 
-                auto local_scan_processor =
-                    [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+                auto local_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                                bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_key) > 0)
                         return true;
 
@@ -1071,11 +1002,8 @@ class Database {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order::key key(O_W_ID, i, j);
 
-                order::value value(perm[j - 1],
-                                   Time::now(),
-                                   key.O_ID < 2101 ? random.uniform_dist(1, 10) : 0,
-                                   random.uniform_dist(MIN_ORDER_LINE_PER_ORDER, MAX_ORDER_LINE_PER_ORDER),
-                                   true);
+                order::value value(perm[j - 1], Time::now(), key.O_ID < 2101 ? random.uniform_dist(1, 10) : 0,
+                                   random.uniform_dist(MIN_ORDER_LINE_PER_ORDER, MAX_ORDER_LINE_PER_ORDER), true);
 
                 bool success = table->insert(&key, &value);
                 CHECK(success == true);
@@ -1128,8 +1056,8 @@ class Database {
                 order_customer::key max_order_customer_key(O_W_ID, i, j, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> order_customer_scan_results;
 
-                auto local_scan_processor =
-                    [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+                auto local_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                                bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_customer_key) > 0)
                         return true;
 
@@ -1174,10 +1102,7 @@ class Database {
                 for (int k = 1; k <= order_value.O_OL_CNT; k++) {
                     order_line::key key(O_W_ID, i, j, k);
                     order_line::value value(
-                        random.uniform_dist(1, 100000),
-                        O_W_ID,
-                        key.OL_O_ID < 2101 ? order_value.O_ENTRY_D : 0,
-                        5,
+                        random.uniform_dist(1, 100000), O_W_ID, key.OL_O_ID < 2101 ? order_value.O_ENTRY_D : 0, 5,
                         key.OL_O_ID < 2101 ? 0 : static_cast<float>(random.uniform_dist(1, 999999)) / 100,
                         random.a_string(24, 24));
                     bool success = table->insert(&key, &value);
@@ -1201,8 +1126,8 @@ class Database {
                 order_line::key max_order_line_key = order_line::key(OL_W_ID, i, j, MAX_ORDER_LINE_PER_ORDER);
                 std::vector<ITable::row_entity> order_line_scan_results;
 
-                auto local_scan_processor =
-                    [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr, bool is_last_tuple) -> bool {
+                auto local_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                                                bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_line_key) > 0)
                         return true;
 
@@ -1243,8 +1168,8 @@ class Database {
                 int pos = random.uniform_dist(0, i_data.length() - i_original.length());
                 std::copy(i_original.begin(), i_original.end(), i_data.begin() + pos);
             }
-            item::value value(
-                random.uniform_dist(1, 10000), random.a_string(14, 24), random.uniform_dist(1, 100), i_data);
+            item::value value(random.uniform_dist(1, 10000), random.a_string(14, 24), random.uniform_dist(1, 100),
+                              i_data);
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
@@ -1281,21 +1206,10 @@ class Database {
                 int pos = random.uniform_dist(0, s_data.length() - s_original.length());
                 std::copy(s_original.begin(), s_original.end(), s_data.begin() + pos);
             }
-            stock::value value(random.uniform_dist(10, 100),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               random.a_string(24, 24),
-                               0,
-                               0,
-                               0,
-                               s_data);
+            stock::value value(random.uniform_dist(10, 100), random.a_string(24, 24), random.a_string(24, 24),
+                               random.a_string(24, 24), random.a_string(24, 24), random.a_string(24, 24),
+                               random.a_string(24, 24), random.a_string(24, 24), random.a_string(24, 24),
+                               random.a_string(24, 24), random.a_string(24, 24), 0, 0, 0, s_data);
 
             bool success = table->insert(&key, &value);
             CHECK(success == true);
