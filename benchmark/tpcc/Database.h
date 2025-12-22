@@ -61,7 +61,7 @@ class Database {
                                                                       warehouse::KeyComparator,
                                                                       warehouse::ValueComparator,
                                                                       MetaInitFuncGradus>,
-                                                        SWcc>(warehouseTableID, partitionID));
+                                                        CXLCCType::SWcc>(warehouseTableID, partitionID));
 
             auto districtTableID = district::tableID;
             tbl_district_vec.push_back(make_cxl_unique<TableBTreeOLC<district::key,
@@ -69,7 +69,7 @@ class Database {
                                                                      district::KeyComparator,
                                                                      district::ValueComparator,
                                                                      MetaInitFuncGradus>,
-                                                       SWcc>(districtTableID, partitionID));
+                                                       CXLCCType::SWcc>(districtTableID, partitionID));
 
             auto customerTableID = customer::tableID;
             tbl_customer_vec.push_back(make_cxl_unique<TableBTreeOLC<customer::key,
@@ -77,7 +77,7 @@ class Database {
                                                                      customer::KeyComparator,
                                                                      customer::ValueComparator,
                                                                      MetaInitFuncGradus>,
-                                                       SWcc>(customerTableID, partitionID));
+                                                       CXLCCType::SWcc>(customerTableID, partitionID));
 
             auto customerNameIdxTableID = customer_name_idx::tableID;
             tbl_customer_name_idx_vec.push_back(make_cxl_unique<TableHashMap<997,
@@ -86,7 +86,7 @@ class Database {
                                                                              customer_name_idx::KeyComparator,
                                                                              customer_name_idx::ValueComparator,
                                                                              MetaInitFuncGradus>,
-                                                                SWcc>(customerNameIdxTableID, partitionID));
+                                                                CXLCCType::SWcc>(customerNameIdxTableID, partitionID));
 
             auto historyTableID = history::tableID;
             tbl_history_vec.push_back(make_cxl_unique<TableBTreeOLC<history::key,
@@ -94,7 +94,7 @@ class Database {
                                                                     history::KeyComparator,
                                                                     history::ValueComparator,
                                                                     MetaInitFuncGradus>,
-                                                      SWcc>(historyTableID, partitionID));
+                                                      CXLCCType::SWcc>(historyTableID, partitionID));
 
             auto newOrderTableID = new_order::tableID;
             tbl_new_order_vec.push_back(make_cxl_unique<TableBTreeOLC<new_order::key,
@@ -102,7 +102,7 @@ class Database {
                                                                       new_order::KeyComparator,
                                                                       new_order::ValueComparator,
                                                                       MetaInitFuncGradus>,
-                                                        SWcc>(newOrderTableID, partitionID));
+                                                        CXLCCType::SWcc>(newOrderTableID, partitionID));
 
             auto orderTableID = order::tableID;
             tbl_order_vec.push_back(make_cxl_unique<TableBTreeOLC<order::key,
@@ -110,7 +110,7 @@ class Database {
                                                                   order::KeyComparator,
                                                                   order::ValueComparator,
                                                                   MetaInitFuncGradus>,
-                                                    SWcc>(orderTableID, partitionID));
+                                                    CXLCCType::SWcc>(orderTableID, partitionID));
 
             auto orderCustTableID = order_customer::tableID;
             tbl_order_cust_vec.push_back(make_cxl_unique<TableBTreeOLC<order_customer::key,
@@ -118,7 +118,7 @@ class Database {
                                                                        order_customer::KeyComparator,
                                                                        order_customer::ValueComparator,
                                                                        MetaInitFuncGradus>,
-                                                         SWcc>(orderCustTableID, partitionID));
+                                                         CXLCCType::SWcc>(orderCustTableID, partitionID));
 
             auto orderLineTableID = order_line::tableID;
             tbl_order_line_vec.push_back(make_cxl_unique<TableBTreeOLC<order_line::key,
@@ -126,7 +126,7 @@ class Database {
                                                                        order_line::KeyComparator,
                                                                        order_line::ValueComparator,
                                                                        MetaInitFuncGradus>,
-                                                         SWcc>(orderLineTableID, partitionID));
+                                                         CXLCCType::SWcc>(orderLineTableID, partitionID));
 
             auto stockTableID = stock::tableID;
             tbl_stock_vec.push_back(make_cxl_unique<TableBTreeOLC<stock::key,
@@ -134,19 +134,19 @@ class Database {
                                                                   stock::KeyComparator,
                                                                   stock::ValueComparator,
                                                                   MetaInitFuncGradus>,
-                                                    SWcc>(stockTableID, partitionID));
+                                                    CXLCCType::SWcc>(stockTableID, partitionID));
         }
 
         auto itemTableID = item::tableID;
         tbl_item_vec.push_back(
             make_cxl_unique<
                 TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator, MetaInitFuncGradus>,
-                SWcc>(itemTableID, 0));
+                CXLCCType::SWcc>(itemTableID, 0));
 
         // there are 11 tables in tpcc
         tbl_vecs.resize(TPCC_TABLE_NUM);
 
-        auto tFunc = [](cxl_unique_ptr<ITable, SWcc>& table) { return table.get(); };
+        auto tFunc = [](cxl_unique_ptr<ITable, CXLCCType::SWcc>& table) { return table.get(); };
 
         std::transform(tbl_warehouse_vec.begin(), tbl_warehouse_vec.end(), std::back_inserter(tbl_vecs[0]), tFunc);
         std::transform(tbl_district_vec.begin(), tbl_district_vec.end(), std::back_inserter(tbl_vecs[1]), tFunc);
@@ -1320,17 +1320,17 @@ class Database {
 
     std::vector<std::vector<ITable*>> tbl_vecs;
 
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_warehouse_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_district_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_customer_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_customer_name_idx_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_history_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_new_order_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_order_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_order_cust_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_order_line_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_item_vec;
-    std::vector<cxl_unique_ptr<ITable, SWcc>> tbl_stock_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_warehouse_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_district_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_customer_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_customer_name_idx_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_history_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_new_order_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_order_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_order_cust_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_order_line_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_item_vec;
+    std::vector<cxl_unique_ptr<ITable, CXLCCType::SWcc>> tbl_stock_vec;
 
     std::vector<std::vector<CXLTableBase*>> cxl_tbl_vecs;
 

@@ -44,8 +44,7 @@ class CXLMemory {
         MISC_FREE
     };
 
-    static constexpr uint64_t default_cxl_mem_size =
-        (((1024 * 1024 * 1024) + 64 * 1024) * (uint64_t)16);
+    static constexpr uint64_t default_cxl_mem_size = (((1024 * 1024 * 1024) + 64 * 1024) * (uint64_t)16);
 
     static constexpr uint64_t cxl_transport_root_index = 0;
     static constexpr uint64_t cxl_data_migration_root_index = 1;
@@ -53,27 +52,17 @@ class CXLMemory {
     static constexpr uint64_t cxl_global_epoch_root_index = 3;
     static constexpr uint64_t cxl_global_ebr_meta_root_index = 4;
 
-    void init_cxlalloc_for_given_thread(uint64_t threads_num_per_host,
-                                        uint64_t thread_id,
-                                        uint64_t hosts_num,
+    void init_cxlalloc_for_given_thread(uint64_t threads_num_per_host, uint64_t thread_id, uint64_t hosts_num,
                                         uint64_t host_id) {
         cxlalloc_init_backend("ivshmem");
-        cxlalloc_init("SS",
-                      default_cxl_mem_size,
-                      thread_id + threads_num_per_host * host_id,
-                      threads_num_per_host * hosts_num,
-                      host_id,
-                      hosts_num);
+        cxlalloc_init("SS", default_cxl_mem_size, thread_id + threads_num_per_host * host_id,
+                      threads_num_per_host * hosts_num, host_id, hosts_num);
         LOG(INFO) << "cxlalloc initialized for thread " << thread_id
-                  << " (global ID = " << thread_id + threads_num_per_host * host_id << ") on host "
-                  << host_id;
+                  << " (global ID = " << thread_id + threads_num_per_host * host_id << ") on host " << host_id;
     }
 
     // backward compatibility
-    void* cxlalloc_malloc_wrapper(uint64_t size,
-                                  int category,
-                                  uint64_t metadata_size,
-                                  uint64_t data_size) {
+    void* cxlalloc_malloc_wrapper(uint64_t size, int category, uint64_t metadata_size, uint64_t data_size) {
         // collect statistics
         switch (category) {
         case INDEX_ALLOCATION:
@@ -99,8 +88,7 @@ class CXLMemory {
         return cxlalloc_malloc(size);
     }
 
-    void cxlalloc_free_wrapper(
-        void* ptr, uint64_t size, int category, uint64_t metadata_size, uint64_t data_size) {
+    void cxlalloc_free_wrapper(void* ptr, uint64_t size, int category, uint64_t metadata_size, uint64_t data_size) {
         // collect statistics
         switch (category) {
         case INDEX_FREE:
@@ -236,10 +224,20 @@ class CXLMemory {
 
 inline CXLMemory cxl_memory;
 
+// -----------------------------------------------------------------------------------------------
+// New CXL Memory Design
+// -----------------------------------------------------------------------------------------------
+enum class CXLCCType { HWcc, SWcc };
+
+/**
+ * @brief Offset pointer type in CXL memory.
+ *
+ * @tparam T Object type.
+ */
 template <typename T> using CXLOffsetPtr = boost::interprocess::offset_ptr<T>;
 
 /**
- * @brief Helper tracking memory usage.
+ * @brief Memory usage tracker.
  */
 struct MemoryUsage {
     void add_usage(uint64_t usage) {
@@ -262,105 +260,158 @@ struct MemoryUsage {
     SpinLock _l;
 };
 
-inline MemoryUsage HWcc; // Hardware CC usage tracker
-inline MemoryUsage SWcc; // Software CC usage tracker
+/// Hardware CC usage tracker
+inline MemoryUsage* HWcc;
+/// Software CC usage tracker
+inline MemoryUsage* SWcc;
+
+constexpr std::size_t hwcc_usage_root = 5;
+constexpr std::size_t swcc_usage_root = 6;
+
+inline void commit_shared_data_initialization(const uint64_t root_index, const void* shared_data) {
+    cxlalloc_set_root(root_index, shared_data);
+}
+
+inline void* wait_and_retrieve_cxl_shared_data(const uint64_t root_index) {
+    void* shared_data = nullptr;
+    while (!shared_data) {
+        shared_data = cxlalloc_get_root(root_index);
+    }
+    return shared_data;
+}
+
+inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, const uint64_t thread_id, const uint64_t hosts_num,
+                                           const uint64_t host_id) {
+    constexpr std::size_t default_cxl_mem_size = (((1024 * 1024 * 1024) + 64 * 1024) * 16ull);
+    cxlalloc_init_backend("ivshmem");
+    cxlalloc_init("SS", default_cxl_mem_size, thread_id + threads_num_per_host * host_id,
+                  threads_num_per_host * hosts_num, host_id, hosts_num);
+    if (thread_id == 0) {
+        if (host_id == 0) {
+            HWcc = static_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
+            new (HWcc) MemoryUsage();
+            SWcc = static_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
+            new (SWcc) MemoryUsage();
+            commit_shared_data_initialization(hwcc_usage_root, HWcc);
+            commit_shared_data_initialization(swcc_usage_root, SWcc);
+
+        } else {
+            HWcc = static_cast<MemoryUsage*>(wait_and_retrieve_cxl_shared_data(hwcc_usage_root));
+            SWcc = static_cast<MemoryUsage*>(wait_and_retrieve_cxl_shared_data(swcc_usage_root));
+        }
+    }
+    LOG(INFO) << "cxlalloc initialized for thread " << thread_id
+              << " (global ID = " << thread_id + threads_num_per_host * host_id << ") on host " << host_id
+              << ", HWcc tracker at " << HWcc << ", SWcc tracker at " << SWcc;
+}
 
 /**
- * @brief STL-compatible allocator backed by CXL memory.
+ * @brief  STL-compatible allocator backed by CXL memory.
+ *
  * @tparam T Object type.
- * @tparam US MemoryUsage tracker instance.
+ * @tparam MT Memory usage tracker type.
  */
-template <typename T, MemoryUsage& US> class CXLAllocator {
-
+template <typename T, CXLCCType MT> class CXLAllocator {
   public:
     using value_type = T;
     using pointer = CXLOffsetPtr<T>;
     using is_always_equal = std::true_type;
 
-    constexpr CXLAllocator() noexcept : usage_tracker(US) {}
+    constexpr CXLAllocator() noexcept : usage_tracker(MT == CXLCCType::HWcc ? HWcc : SWcc) {}
 
     constexpr CXLAllocator(const CXLAllocator&) noexcept = default;
 
     template <class U>
-    constexpr CXLAllocator(const CXLAllocator<U, US>& other) noexcept : usage_tracker(US){};
+    constexpr explicit CXLAllocator(const CXLAllocator<U, MT>& other) noexcept
+        : usage_tracker(MT == CXLCCType::HWcc ? HWcc : SWcc){};
 
-    template <class U> struct rebind { using other = CXLAllocator<U, US>; };
+    template <class U> struct rebind { using other = CXLAllocator<U, MT>; };
 
-    template <typename... Args> pointer create(Args&&... args) {
+    template <typename... Args> constexpr pointer create(Args&&... args) {
         pointer p = allocate(1);
         new (p.get()) T(std::forward<Args>(args)...);
         return p;
     }
 
-    constexpr pointer allocate(std::size_t n) {
+    constexpr pointer allocate(const std::size_t n) {
         void* p = cxlalloc_malloc(n * sizeof(T));
         if (!p)
             throw std::bad_alloc();
-        usage_tracker.add_usage(n * sizeof(T));
-        return pointer(p);
+        if (!usage_tracker)
+            throw std::runtime_error("CXLAllocator: usage_tracker is null");
+        usage_tracker->add_usage(n * sizeof(T));
+        return pointer(static_cast<T*>(p));
     }
 
-    constexpr void deallocate(pointer p, std::size_t n) const {
+    constexpr void deallocate(pointer p, const std::size_t n) const {
         if (!p)
             return;
         cxlalloc_free(p.get());
-        usage_tracker.sub_usage(n * sizeof(T));
+        if (!usage_tracker)
+            throw std::runtime_error("CXLAllocator: usage_tracker is null");
+        usage_tracker->sub_usage(n * sizeof(T));
     }
 
-    constexpr const MemoryUsage& get_usage_tracker() const { return usage_tracker; }
-
   private:
-    MemoryUsage& usage_tracker;
+    MemoryUsage*& usage_tracker;
 };
 
-template<typename T > using HWccAllocator = CXLAllocator<T, HWcc>;
-template<typename T > using SWccAllocator = CXLAllocator<T, SWcc>;
+template <typename T> using CXLHWccAllocator = CXLAllocator<T, CXLCCType::HWcc>;
+template <typename T> using CXLSWccAllocator = CXLAllocator<T, CXLCCType::SWcc>;
 
 /**
- * @brief Deleter for std::unique_ptr using CXLAllocator.
+ * @brief  Deleter for std::unique_ptr using CXLAllocator.
+ *
  * @tparam T Object type.
- * @tparam US MemoryUsage tracker.
+ * @tparam MT MemoryUsage tracker type.
  */
-template <typename T, MemoryUsage& US> class CXLDeleter {
+template <typename T, CXLCCType MT> class CXLDeleter {
   public:
     constexpr CXLDeleter() noexcept : allocator() {}
-    constexpr CXLDeleter(const CXLAllocator<T, US>& alloc) noexcept : allocator(alloc) {}
+    constexpr CXLDeleter(const CXLAllocator<T, MT>& alloc) noexcept : allocator(alloc) {}
     template <typename U, typename = std::enable_if_t<std::is_convertible_v<U*, T*>>>
-    constexpr CXLDeleter(const CXLDeleter<U, US>& d) noexcept {}
+    constexpr CXLDeleter(const CXLDeleter<U, MT>& d) noexcept {}
 
     constexpr void operator()(T* ptr) noexcept {
         if (ptr) {
-            std::allocator_traits<CXLAllocator<T, US>>::destroy(allocator, ptr);
-            std::allocator_traits<CXLAllocator<T, US>>::deallocate(allocator, ptr, 1);
+            std::allocator_traits<CXLAllocator<T, MT>>::destroy(allocator, ptr);
+            std::allocator_traits<CXLAllocator<T, MT>>::deallocate(allocator, ptr, 1);
         }
     }
 
   private:
-    CXLAllocator<T, US> allocator;
+    CXLAllocator<T, MT> allocator;
 };
 
-/**
- * @brief Convenience alias for unique_ptr with CXLDeleter.
- */
-template <class T, MemoryUsage& US> using cxl_unique_ptr = std::unique_ptr<T, CXLDeleter<T, US>>;
-template <class T, MemoryUsage& US> using cxl_vector = std::vector<T, CXLAllocator<T, US>>;
+template <class T, CXLCCType MT> using cxl_unique_ptr = std::unique_ptr<T, CXLDeleter<T, MT>>;
+template <class T> using cxl_hwcc_unique_ptr = cxl_unique_ptr<T, CXLCCType::HWcc>;
+template <class T> using cxl_swcc_unique_ptr = cxl_unique_ptr<T, CXLCCType::SWcc>;
+
+template <class T, CXLCCType MT> using cxl_vector = std::vector<T, CXLAllocator<T, MT>>;
+template <class T> using cxl_hwcc_vector = cxl_vector<T, CXLCCType::HWcc>;
+template <class T> using cxl_swcc_vector = cxl_vector<T, CXLCCType::SWcc>;
 
 /**
- * @brief Construct an object in CXL memory and wrap it in std::unique_ptr with CXLDeleter.
+ * @brief  Construct an object in CXL memory and wrap it in std::unique_ptr with CXLDeleter.
+ *
  * @tparam T Object type.
- * @tparam M MemoryUsage tracker.
+ * @tparam MT MemoryUsage tracker type.
+ * @tparam Args Constructor argument types.
  * @param args Constructor arguments.
- * @return CXLUniquePtr<T, M>
- * @throws std::bad_alloc if allocation fails.
+ * @return cxl_unique_ptr<T, MT>
  */
-template <typename T, MemoryUsage& M, typename... Args>
-cxl_unique_ptr<T, M> make_cxl_unique(Args&&... args) {
-    CXLAllocator<T, M> allocator;
-    CXLOffsetPtr<T> raw_ptr = allocator.allocate(1);
-    if (!raw_ptr)
-        throw std::bad_alloc();
-    new (raw_ptr.get()) T(std::forward<Args>(args)...);
-    return cxl_unique_ptr<T, M>(raw_ptr.get(), CXLDeleter<T, M>(allocator));
+template <typename T, CXLCCType MT, typename... Args> cxl_unique_ptr<T, MT> make_cxl_unique(Args&&... args) {
+    CXLAllocator<T, MT> allocator;
+    CXLOffsetPtr<T> raw_ptr = allocator.create(std::forward<Args>(args)...);
+    return cxl_unique_ptr<T, MT>(raw_ptr.get(), CXLDeleter<T, MT>(allocator));
+}
+
+template <typename T, typename... Args> cxl_hwcc_unique_ptr<T> make_cxl_hwcc_unique(Args&&... args) {
+    return make_cxl_unique<T, CXLCCType::HWcc>(std::forward<Args>(args)...);
+}
+
+template <typename T, typename... Args> cxl_swcc_unique_ptr<T> make_cxl_swcc_unique(Args&&... args) {
+    return make_cxl_unique<T, CXLCCType::SWcc>(std::forward<Args>(args)...);
 }
 
 } // namespace star

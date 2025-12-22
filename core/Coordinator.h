@@ -738,7 +738,7 @@ class Coordinator {
         CPU_ZERO(&cpuset);
         CPU_SET(core_id++, &cpuset);
         int rc = pthread_setaffinity_np(t.native_handle(), sizeof(cpu_set_t), &cpuset);
-        CHECK(rc == 0);
+        CHECK(rc == 0) << "Failed to set thread affinity, error code: " << rc;
     }
 
   private:
