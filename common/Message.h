@@ -14,27 +14,37 @@
 namespace star {
 
 /*
- * Message header format
+ * Message header bit layout (64 bits)
  *
- * | source node id (7=> 128) | dest node id (7=> 128) | worker id (8 => 256)
- * | count (15 => 2^15 = 32768) | length (27 => 2^27 = 134217728) |
+ * | source node id (7 => 128) | dest node id (7 => 128) | worker id (8 => 256) |
+ * | message count (15 => 2^15 = 32768) | message length (26 => 2^26) | is_replica (1) |
  *
- * Note that, the header is included in the message size.
+ * - The "message length" field encodes the total byte length of the entire message,
+ *   including the 64-bit header itself.
+ * - "is_replica" is the lowest bit.
  *
- * Message format
+ * Message prefix layout (get_prefix_size())
  *
- * | Message header (64 bits) | 0xdeadbeef (32 bits) | (message pieces) * |
+ * | Message header (64) |
+ * | 0xdeadbeef (32) |
+ * | source_cluster_worker_id (32) |
+ * | transaction_id (64) |
+ * | message_gen_time (64) |
+ * | message_send_time (64) |
+ * | message_recv_time (64) |
+ * | message_resp_time (64) |
  *
+ * Message payload layout
  *
- * Message piece format
+ * | (MessagePiece)* |
+ *
+ * MessagePiece layout
  *
  * | MessagePiece header (32 bits) | binary data |
  *
  * It's the user's responsibility to call flush().
- * For each message, flush() can only be called once which increments the count
- * of messages in message header and makes the size in message
- * header equal to the length of data.
- *
+ * For each message, flush() should be called once after appending all message pieces.
+ * flush() increments the message count in the header and finalizes the message length field.
  */
 
 class Message {
@@ -305,10 +315,10 @@ class Message {
     }
 
   private:
-    uint64_t& get_header_ref() { return *reinterpret_cast<uint64_t*>(&data[0]); }
+    header_type& get_header_ref() { return *reinterpret_cast<header_type*>(&data[0]); }
 
-    uint32_t& get_deadbeef_ref() {
-        return *reinterpret_cast<uint32_t*>(&data[0] + sizeof(header_type));
+    deadbeef_type& get_deadbeef_ref() {
+        return *reinterpret_cast<deadbeef_type*>(&data[0] + sizeof(header_type));
     }
 
   public:
