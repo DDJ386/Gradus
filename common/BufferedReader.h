@@ -10,16 +10,16 @@
 
 #include <glog/logging.h>
 
+#include <cstring>
+#include <memory>
+#include <variant>
+
 namespace star {
 class BufferedReader {
   public:
-    BufferedReader(Socket& socket)
-        : use_cxl_transport(false), socket(&socket), cxl_ringbuffer(nullptr), bytes_read(0),
-          bytes_total(0) {}
+    BufferedReader(Socket& socket) : transport(&socket), bytes_read(0), bytes_total(0) {}
 
-    BufferedReader(MPSCRingBuffer& cxl_ringbuffer)
-        : use_cxl_transport(true), socket(nullptr), cxl_ringbuffer(&cxl_ringbuffer), bytes_read(0),
-          bytes_total(0) {}
+    BufferedReader(MPSCRingBuffer& cxl_ringbuffer) : transport(&cxl_ringbuffer), bytes_read(0), bytes_total(0) {}
 
     // BufferedReader is not copyable
     BufferedReader(const BufferedReader&) = delete;
@@ -29,34 +29,30 @@ class BufferedReader {
     // BufferedReader is movable
 
     BufferedReader(BufferedReader&& that)
-        : use_cxl_transport(that.use_cxl_transport), socket(that.socket),
-          cxl_ringbuffer(that.cxl_ringbuffer), bytes_read(that.bytes_read),
-          bytes_total(that.bytes_total) {
-        that.use_cxl_transport = false;
-        that.socket = nullptr;
-        that.cxl_ringbuffer = nullptr;
+        : transport(std::move(that.transport)), bytes_read(that.bytes_read), bytes_total(that.bytes_total),
+          read_calls(that.read_calls) {
+        that.transport = std::monostate{};
         that.bytes_read = 0;
         that.bytes_total = 0;
+        that.read_calls = 0;
     }
 
     BufferedReader& operator=(BufferedReader&& that) {
-        use_cxl_transport = that.use_cxl_transport;
-        socket = that.socket;
-        cxl_ringbuffer = that.cxl_ringbuffer;
+        transport = std::move(that.transport);
         bytes_read = that.bytes_read;
         bytes_total = that.bytes_total;
+        read_calls = that.read_calls;
 
-        that.use_cxl_transport = false;
-        that.socket = nullptr;
-        that.cxl_ringbuffer = nullptr;
+        that.transport = std::monostate{};
         that.bytes_read = 0;
         that.bytes_total = 0;
+        that.read_calls = 0;
 
         return *this;
     }
 
     std::unique_ptr<Message> next_message() {
-        DCHECK(socket != nullptr);
+        DCHECK(has_transport());
 
         fetch_message();
         if (!has_message()) {
@@ -65,8 +61,7 @@ class BufferedReader {
 
         // read header and deadbeef;
         auto header = *reinterpret_cast<Message::header_type*>(buffer + bytes_read);
-        auto deadbeef =
-            *reinterpret_cast<Message::deadbeef_type*>(buffer + bytes_read + sizeof(header));
+        auto deadbeef = *reinterpret_cast<Message::deadbeef_type*>(buffer + bytes_read + sizeof(header));
 
         // check deadbeaf
         DCHECK(deadbeef == Message::DEADBEEF);
@@ -83,11 +78,34 @@ class BufferedReader {
         return message;
     }
 
-    std::size_t get_read_call_cnt() { return read_calls; }
+    std::size_t get_read_call_cnt() const { return read_calls; }
 
   private:
+    bool has_transport() const { return !std::holds_alternative<std::monostate>(transport); }
+
+    long read_from_transport(char* dst, std::size_t cap) {
+        DCHECK(has_transport());
+
+        struct Visitor {
+            char* dst;
+            std::size_t cap;
+
+            long operator()(std::monostate) const { return 0; }
+            long operator()(Socket* s) const {
+                DCHECK(s != nullptr);
+                return s->read_async(dst, cap);
+            }
+            long operator()(MPSCRingBuffer* rb) const {
+                DCHECK(rb != nullptr);
+                return rb->recv(dst, cap);
+            }
+        };
+
+        return std::visit(Visitor{dst, cap}, transport);
+    }
+
     void fetch_message() {
-        DCHECK(socket != nullptr);
+        DCHECK(has_transport());
 
         // return if there is a message left
         if (has_message()) {
@@ -100,23 +118,14 @@ class BufferedReader {
         bytes_total = 0;
 
         if (bytes_left > 0 && bytes_read > 0) {
-            if (bytes_left <= bytes_read) { // non overlapping
-                std::memcpy(buffer, buffer + bytes_read, bytes_left);
-            } else {
-                for (auto i = 0u; i < bytes_left; i++) {
-                    buffer[i] = buffer[i + bytes_read];
-                }
-            }
+            std::memmove(buffer, buffer + bytes_read, bytes_left);
         }
         bytes_total = bytes_left;
         bytes_read = 0;
 
         // read new message
-        long bytes_received = 0;
-        if (use_cxl_transport == false)
-            bytes_received = socket->read_async(buffer + bytes_total, BUFFER_SIZE - bytes_total);
-        else
-            bytes_received = cxl_ringbuffer->recv(buffer + bytes_total, BUFFER_SIZE - bytes_total);
+        long bytes_received =
+            read_from_transport(buffer + bytes_total, static_cast<std::size_t>(BUFFER_SIZE - bytes_total));
 
         read_calls++;
         if (bytes_received > 0) {
@@ -133,8 +142,7 @@ class BufferedReader {
 
         // read header and deadbeef;
         auto header = *reinterpret_cast<Message::header_type*>(buffer + bytes_read);
-        auto deadbeef =
-            *reinterpret_cast<Message::deadbeef_type*>(buffer + bytes_read + sizeof(header));
+        auto deadbeef = *reinterpret_cast<Message::deadbeef_type*>(buffer + bytes_read + sizeof(header));
 
         // check deadbeaf
         DCHECK(deadbeef == Message::DEADBEEF);
@@ -147,9 +155,7 @@ class BufferedReader {
     static constexpr uint32_t BUFFER_SIZE = 1024 * 1024 * 4; // 4MB
 
   private:
-    bool use_cxl_transport;
-    Socket* socket;
-    MPSCRingBuffer* cxl_ringbuffer;
+    std::variant<std::monostate, Socket*, MPSCRingBuffer*> transport;
     char buffer[BUFFER_SIZE];
     std::size_t bytes_read, bytes_total;
     std::size_t read_calls = 0;
