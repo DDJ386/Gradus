@@ -37,6 +37,7 @@ constexpr uint64_t kReaderMask = kLockMask - 1;
 constexpr uint64_t kVersionMask = ~kReaderMask;
 
 struct LatchBase {
+    /** [ version(53) | lock(1) | reader_count(10) ] */
     std::atomic<uint64_t> word{0};
 };
 
@@ -131,7 +132,7 @@ class OLTPRWSpinLatch : public LatchBase {
 enum class RemovePredicateResult { GOOD = 0, VALUE_HAS_OTHER_REFERENCE, VALUE_NOT_SATISFYING_PREDICATE };
 enum class RemoveResult { GOOD = 0, KEY_NOT_FOUND, VALUE_HAS_OTHER_REFERENCE, VALUE_NOT_SATISFYING_PREDICATE };
 
-[[gnu::unused]] static inline void prefetch(char* ptr, size_t len) {
+[[maybe_unused]] static inline void prefetch(char* ptr, size_t len) {
     // if (ptr == nullptr) return;
     // for (char *p = ptr; p < ptr + len; p += 64) {
     //     __builtin_prefetch(p);
@@ -157,7 +158,9 @@ template <class KeyType,
           uint64_t InnerPageSize = kPageSize>
 class BPlusTree {
   public:
-    /** this is the element type of the leaf node */
+    /**
+     * this is the element type of the leaf node
+     */
     using KeyValuePair = std::pair<KeyType, ValueType>;
 
     /**
@@ -508,7 +511,7 @@ class BPlusTree {
     class BTreeLeaf : public NodeBase {
       public:
         static constexpr uint64_t maxEntries =
-            (LeafPageSize - sizeof(NodeBase) - sizeof(BTreeLeaf*) * 2) / (sizeof(KeyValuePair));
+            (LeafPageSize - sizeof(NodeBase) - sizeof(BTreeLeaf*) * 2) / (sizeof(KeyValuePair)); // NOLINT(bugprone-sizeof-expression)
         static_assert(maxEntries >= 3, "maxEntries of BTreeLeaf must >= 3");
 
         BTreeLeaf* pre_;
@@ -826,8 +829,7 @@ class BPlusTree {
             sep = keys_[this->getCount() - 1].deepCopy();
         }
     };
-    // static_assert(LeafPageSize > sizeof(BTreeLeaf), "LeafPageSize too
-    // small");
+    static_assert(LeafPageSize > sizeof(BTreeLeaf), "LeafPageSize too small");
 
     /**
      * BTreeInner - inner node
@@ -835,7 +837,7 @@ class BPlusTree {
     class BTreeInner : public NodeBase {
       public:
         static constexpr uint64_t maxEntries =
-            (InnerPageSize - sizeof(NodeBase)) / (sizeof(KeyType) + sizeof(NodeBase*));
+            (InnerPageSize - sizeof(NodeBase)) / (sizeof(KeyType) + sizeof(NodeBase*));// NOLINT(bugprone-sizeof-expression)
         static_assert(maxEntries >= 3, "maxEntries of BTreeInner must >= 3");
 
         static constexpr uint64_t childOffset = maxEntries * sizeof(KeyType);
@@ -856,7 +858,7 @@ class BPlusTree {
 
         NodeBase*& childAt(size_t i) {
             return *reinterpret_cast<NodeBase**>(reinterpret_cast<intptr_t>(data_) + childOffset
-                                                 + i * sizeof(NodeBase*));
+                                                 + i * sizeof(NodeBase*)); // NOLINT(bugprone-sizeof-expression)
         }
 
         void newKey(const size_t pos, const KeyType& key) {
@@ -891,7 +893,7 @@ class BPlusTree {
 
             // always merge nodes to the left node, so remove the `pos + 1`
             // child
-            memmove(&childAt(pos + 1), &childAt(pos + 2), sizeof(NodeBase*) * (this->getCount() - pos - 1));
+            memmove(&childAt(pos + 1), &childAt(pos + 2), sizeof(NodeBase*) * (this->getCount() - pos - 1));// NOLINT(bugprone-sizeof-expression)
         }
         /**
          * @note Used when KeyType is non-trivial, e.g. `OLTPBtreeVarlenKey`.
@@ -919,7 +921,7 @@ class BPlusTree {
 
             // always merge nodes to the left node, so remove the `pos + 1`
             // child
-            memmove(&childAt(pos + 1), &childAt(pos + 2), sizeof(NodeBase*) * (this->getCount() - pos - 1));
+            memmove(&childAt(pos + 1), &childAt(pos + 2), sizeof(NodeBase*) * (this->getCount() - pos - 1));// NOLINT(bugprone-sizeof-expression)
         }
 
         void merge(BTreeInner* sibling, const KeyType& subTreeMaxKey) {
@@ -945,7 +947,7 @@ class BPlusTree {
             }
 
             memmove(
-                &childAt(this->getCount() + 1), &sibling->childAt(0), sizeof(NodeBase*) * (sibling->getCount() + 1));
+                &childAt(this->getCount() + 1), &sibling->childAt(0), sizeof(NodeBase*) * (sibling->getCount() + 1));// NOLINT(bugprone-sizeof-expression)
         }
         /**
          * @note Used when KeyType is non-trivial, e.g. `OLTPBtreeVarlenKey`.
@@ -966,7 +968,7 @@ class BPlusTree {
             }
 
             memmove(
-                &childAt(this->getCount() + 1), &sibling->childAt(0), sizeof(NodeBase*) * (sibling->getCount() + 1));
+                &childAt(this->getCount() + 1), &sibling->childAt(0), sizeof(NodeBase*) * (sibling->getCount() + 1));// NOLINT(bugprone-sizeof-expression)
         }
 
         __attribute__((deprecated)) void
@@ -1039,7 +1041,7 @@ class BPlusTree {
                 keyAt(this->getCount() + 1 + i).~KeyType(); // call dtor manually
             }
             memcpy(
-                &newInner->childAt(0), &childAt(this->getCount() + 1), sizeof(NodeBase*) * (newInner->getCount() + 1));
+                &newInner->childAt(0), &childAt(this->getCount() + 1), sizeof(NodeBase*) * (newInner->getCount() + 1));// NOLINT(bugprone-sizeof-expression)
 
             return newInner;
         }
@@ -1062,7 +1064,7 @@ class BPlusTree {
                 keyAt(pos) = k;
             }
 
-            memmove(&childAt(pos + 1), &childAt(pos), sizeof(NodeBase*) * (this->getCount() - pos + 1));
+            memmove(&childAt(pos + 1), &childAt(pos), sizeof(NodeBase*) * (this->getCount() - pos + 1));// NOLINT(bugprone-sizeof-expression)
             childAt(pos) = child;
 
             std::swap(childAt(pos), childAt(pos + 1));
@@ -1473,7 +1475,7 @@ class BPlusTree {
                 p->keyAt(pos) = b->keyAt(0);
 
                 // adjust right node
-                memmove(&b->childAt(0), &b->childAt(1), sizeof(NodeBase*) * (b->getCount()));
+                memmove(&b->childAt(0), &b->childAt(1), sizeof(NodeBase*) * (b->getCount()));// NOLINT(bugprone-sizeof-expression)
                 for (uint16_t i = 0; i < b->getCount() - 1; i++) {
                     b->keyAt(i) = b->keyAt(i + 1);
                 }
@@ -1490,7 +1492,7 @@ class BPlusTree {
                  *  a   b  c  d   e               a   b    c d   e
                  */
                 // adjust right node
-                memmove(&b->childAt(1), &b->childAt(0), sizeof(NodeBase*) * (b->getCount() + 1));
+                memmove(&b->childAt(1), &b->childAt(0), sizeof(NodeBase*) * (b->getCount() + 1));// NOLINT(bugprone-sizeof-expression)
                 for (int i = b->getCount(); i > 0; i--) {
                     b->newKey(i, b->keyAt(i - 1));
                     b->keyAt(i - 1).~KeyType();
