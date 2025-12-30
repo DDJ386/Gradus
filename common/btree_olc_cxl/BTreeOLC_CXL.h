@@ -589,17 +589,16 @@ class BPlusTree {
             return res;
         }
         /**
-         * @note Used when KeyType is trivial, e.g. `OLTPBtreeFixedLenKey`.
+         * @note Used when KeyType is trivially copyable, e.g. `OLTPBtreeFixedLenKey`.
          */
         template <typename T = KeyType>
-        typename std::enable_if<std::is_trivial<T>::value == true, void>::type
+        typename std::enable_if<std::is_trivially_copyable<T>::value == true, void>::type
         __adjust_elements_in_erase(int pos) {
             memmove(keys_ + pos, keys_ + pos + 1, sizeof(KeyType) * (this->getCount() - pos - 1));
-            // memmove(values_ + pos, values_ + pos + 1, sizeof(ValueType) *
-            // (this->getCount() - pos - 1));
-            for (int i = 0; i < this->getCount() - pos - 1; i++) {
-                values_[pos + i] = values_[pos + 1 + i];
-            }
+            memmove(values_ + pos, values_ + pos + 1, sizeof(ValueType) * (this->getCount() - pos - 1));
+            // for (int i = 0; i < this->getCount() - pos - 1; i++) {
+            //     values_[pos + i] = values_[pos + 1 + i];
+            // }
             // for (uint16_t i = pos; i < this->getCount() - 1u; i++) {
             //     keys_[i] = keys_[i + 1];
             //     values_[i] = values_[i + 1];
@@ -609,10 +608,10 @@ class BPlusTree {
             // call dtor manually
         }
         /**
-         * @note Used when KeyType is non-trivial, e.g. `OLTPBtreeVarlenKey`.
+         * @note Used when KeyType is non-trivially copyable, e.g. `OLTPBtreeVarlenKey`.
          */
         template <typename T = KeyType>
-        typename std::enable_if<std::is_trivial<T>::value == false, void>::type
+        typename std::enable_if<std::is_trivially_copyable<T>::value == false, void>::type
         __adjust_elements_in_erase(int pos) {
             assert(false);
             /*
@@ -1202,17 +1201,11 @@ class BPlusTree {
          *
          * NOTE: developing
          */
-        bool operator==(const BPlusTreeIterator& itr) {
-            bool result = (curNode_.get() == itr.curNode_.get() && curPos_ == itr.curPos_
-                           && state_ == itr.state_);
-            return result;
+        bool operator==(const BPlusTreeIterator& itr) const & {
+            return (curNode_.get() == itr.curNode_.get() && curPos_ == itr.curPos_ && state_ == itr.state_);
         }
 
-        bool operator!=(const BPlusTreeIterator& itr) {
-            bool result = (curNode_.get() == itr.curNode_.get() && curPos_ == itr.curPos_
-                           && state_ == itr.state_);
-            return !result;
-        }
+        bool operator!=(const BPlusTreeIterator& itr) const & { return !(*this == itr); }
 
         const KeyType& key() const { return curNode_->keys_[curPos_]; }
 
