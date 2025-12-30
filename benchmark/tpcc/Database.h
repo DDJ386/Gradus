@@ -11,6 +11,7 @@
 #include <glog/logging.h>
 #include <random>
 #include <thread>
+#include <type_traits>
 #include <unordered_map>
 #include <vector>
 
@@ -22,14 +23,9 @@
 #include "common/ThreadPool.h"
 #include "common/Time.h"
 #include "common/WALLogger.h"
-#include "core/CXLTable.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
-// #include "protocol/Sundial/SundialMetadata.h"
-// #include "protocol/SundialPasha/SundialPashaMetadata.h"
-// #include "protocol/TwoPL/TwoPLMetadata.h"
-// #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
 namespace star {
 namespace tpcc {
@@ -60,65 +56,65 @@ class Database {
         for (auto partitionID = 0u; partitionID < partition_num; partitionID++) {
             auto warehouseTableID = warehouse::tableID;
             tbl_warehouse_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, warehouse::key, warehouse::value, warehouse::KeyComparator,
-                                                     warehouse::ValueComparator, MetaInitFuncGradus>>(warehouseTableID,
-                                                                                                      partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
+                                                      warehouse::ValueComparator, MetaInitFuncGradus>>(warehouseTableID,
+                                                                                                       partitionID));
 
             auto districtTableID = district::tableID;
             tbl_district_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, district::key, district::value, district::KeyComparator,
-                                                     district::ValueComparator, MetaInitFuncGradus>>(districtTableID,
-                                                                                                     partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<district::key, district::value, district::KeyComparator,
+                                                      district::ValueComparator, MetaInitFuncGradus>>(districtTableID,
+                                                                                                      partitionID));
 
             auto customerTableID = customer::tableID;
             tbl_customer_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, customer::key, customer::value, customer::KeyComparator,
-                                                     customer::ValueComparator, MetaInitFuncGradus>>(customerTableID,
-                                                                                                     partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
+                                                      customer::ValueComparator, MetaInitFuncGradus>>(customerTableID,
+                                                                                                      partitionID));
 
             auto customerNameIdxTableID = customer_name_idx::tableID;
             tbl_customer_name_idx_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, customer_name_idx::key, customer_name_idx::value,
-                                                     customer_name_idx::KeyComparator,
-                                                     customer_name_idx::ValueComparator, MetaInitFuncGradus>>(
+                std::make_unique<CXLSWccTableBTreeOLC<customer_name_idx::key, customer_name_idx::value,
+                                                      customer_name_idx::KeyComparator,
+                                                      customer_name_idx::ValueComparator, MetaInitFuncGradus>>(
                     customerNameIdxTableID, partitionID));
 
             auto historyTableID = history::tableID;
             tbl_history_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, history::key, history::value, history::KeyComparator,
-                                                     history::ValueComparator, MetaInitFuncGradus>>(historyTableID,
-                                                                                                    partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<history::key, history::value, history::KeyComparator,
+                                                      history::ValueComparator, MetaInitFuncGradus>>(historyTableID,
+                                                                                                     partitionID));
 
             auto newOrderTableID = new_order::tableID;
             tbl_new_order_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, new_order::key, new_order::value, new_order::KeyComparator,
-                                                     new_order::ValueComparator, MetaInitFuncGradus>>(newOrderTableID,
-                                                                                                      partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
+                                                      new_order::ValueComparator, MetaInitFuncGradus>>(newOrderTableID,
+                                                                                                       partitionID));
 
             auto orderTableID = order::tableID;
             tbl_order_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, order::key, order::value, order::KeyComparator,
-                                                     order::ValueComparator, MetaInitFuncGradus>>(orderTableID,
-                                                                                                  partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<order::key, order::value, order::KeyComparator,
+                                                      order::ValueComparator, MetaInitFuncGradus>>(orderTableID,
+                                                                                                   partitionID));
 
             auto orderCustTableID = order_customer::tableID;
             tbl_order_cust_vec.push_back(
                 std::make_unique<
-                    CXLSWccTableHashMap<997, order_customer::key, order_customer::value, order_customer::KeyComparator,
-                                        order_customer::ValueComparator, MetaInitFuncGradus>>(orderCustTableID,
-                                                                                              partitionID));
+                    CXLSWccTableBTreeOLC<order_customer::key, order_customer::value, order_customer::KeyComparator,
+                                         order_customer::ValueComparator, MetaInitFuncGradus>>(orderCustTableID,
+                                                                                               partitionID));
 
             auto orderLineTableID = order_line::tableID;
             tbl_order_line_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, order_line::key, order_line::value, order_line::KeyComparator,
-                                                     order_line::ValueComparator, MetaInitFuncGradus>>(orderLineTableID,
-                                                                                                       partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
+                                                      order_line::ValueComparator, MetaInitFuncGradus>>(
+                    orderLineTableID, partitionID));
 
             auto stockTableID = stock::tableID;
             tbl_stock_vec.push_back(
-                std::make_unique<CXLSWccTableHashMap<997, stock::key, stock::value, stock::KeyComparator,
-                                                     stock::ValueComparator, MetaInitFuncGradus>>(stockTableID,
-                                                                                                  partitionID));
+                std::make_unique<CXLSWccTableBTreeOLC<stock::key, stock::value, stock::KeyComparator,
+                                                      stock::ValueComparator, MetaInitFuncGradus>>(stockTableID,
+                                                                                                   partitionID));
         }
 
         auto itemTableID = item::tableID;
@@ -188,6 +184,7 @@ class Database {
     }
 
     void check_consistency(const ContextType& context) {
+        DLOG(INFO) << "Checking database consistency...";
         auto partitioner = PartitionerFactory::create_partitioner(context.partitioner, context.coordinator_id,
                                                                   context.coordinator_num);
 
@@ -444,6 +441,7 @@ class Database {
     template <class InitFunc>
     void initTables(const std::string& name, InitFunc initFunc, std::size_t partitionNum, std::size_t threadsNum,
                     Partitioner* partitioner) {
+        LOG(INFO) << "Initializing " << name;
         std::vector<int> all_parts;
 
         for (auto i = 0u; i < partitionNum; i++) {
@@ -452,21 +450,15 @@ class Database {
             }
         }
 
-        std::vector<std::thread> v;
         auto now = std::chrono::steady_clock::now();
 
         for (auto threadID = 0u; threadID < threadsNum; threadID++) {
-            v.emplace_back([=]() {
-                for (auto i = threadID; i < all_parts.size(); i += threadsNum) {
+            for (auto i = threadID; i < all_parts.size(); i += threadsNum) {
                     auto partitionID = all_parts[i];
                     initFunc(partitionID);
-                }
-            });
+            }
         }
 
-        for (auto& t : v) {
-            t.join();
-        }
         LOG(INFO)
             << name << " initialization finished in "
             << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - now).count()
@@ -632,82 +624,6 @@ class Database {
         }
     }
 
-    std::vector<std::vector<CXLTableBase*>>& create_or_retrieve_cxl_tables(const ContextType& context) {
-        std::size_t coordinator_id = context.coordinator_id;
-        std::size_t partitionNum = context.partition_num;
-        std::size_t table_num_per_partition = get_table_num_per_partition();
-        std::size_t total_table_num = table_num_per_partition * partitionNum;
-
-        cxl_tbl_vecs.resize(table_num_per_partition);
-
-        if (coordinator_id == 0) {
-            // host 0 is responsible for creating the CXL tables
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(boost::interprocess::offset_ptr<void>) * total_table_num, CXLMemory::INDEX_ALLOCATION));
-
-            auto customerTableID = customer::tableID;
-            cxl_tbl_vecs[customerTableID].resize(partitionNum);
-            auto customer_cxl_btreetables =
-                reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree) * partitionNum,
-                        CXLMemory::INDEX_ALLOCATION));
-            for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = &customer_cxl_btreetables[i];
-                new (cxl_table) CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree();
-                cxl_table_ptrs[customerTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
-                cxl_tbl_vecs[customerTableID][i] =
-                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
-            }
-
-            auto stockTableID = stock::tableID;
-            cxl_tbl_vecs[stockTableID].resize(partitionNum);
-            auto stock_cxl_btreetables =
-                reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree) * partitionNum,
-                        CXLMemory::INDEX_ALLOCATION));
-            for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = &stock_cxl_btreetables[i];
-                new (cxl_table) CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree();
-                cxl_table_ptrs[stockTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
-                cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i);
-            }
-
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index, cxl_table_ptrs);
-            LOG(INFO) << "TPCC initializes data migration metadata";
-        } else {
-            // other hosts wait and retrieve the CXL tables
-            void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index, tmp);
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
-
-            auto customerTableID = customer::tableID;
-            cxl_tbl_vecs[customerTableID].resize(partitionNum);
-            for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
-                    cxl_table_ptrs[customerTableID * partitionNum + i].get());
-                cxl_tbl_vecs[customerTableID][i] =
-                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i);
-            }
-
-            auto stockTableID = stock::tableID;
-            cxl_tbl_vecs[stockTableID].resize(partitionNum);
-            for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
-                    cxl_table_ptrs[stockTableID * partitionNum + i].get());
-                cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i);
-            }
-
-            LOG(INFO) << "TPCC retrieves data migration metadata";
-        }
-
-        return cxl_tbl_vecs;
-    }
 
     void move_all_tables_into_cxl(
         std::function<migration_result(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
@@ -1239,8 +1155,6 @@ class Database {
     std::vector<std::unique_ptr<ITable>> tbl_order_line_vec;
     std::vector<std::unique_ptr<ITable>> tbl_item_vec;
     std::vector<std::unique_ptr<ITable>> tbl_stock_vec;
-
-    std::vector<std::vector<CXLTableBase*>> cxl_tbl_vecs;
 
     static constexpr int TPCC_TABLE_NUM = 11;
 };
