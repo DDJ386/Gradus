@@ -329,7 +329,8 @@ template <typename T, CXLCCType MT> class CXLAllocator {
 
     template <typename... Args> constexpr pointer create(Args&&... args) {
         pointer p = allocate(1);
-        new (p.get()) T(std::forward<Args>(args)...);
+        construct(p, std::forward<Args>(args)...);
+        // new (p.get()) T(std::forward<Args>(args)...);
         return p;
     }
 
@@ -341,6 +342,11 @@ template <typename T, CXLCCType MT> class CXLAllocator {
             throw std::runtime_error("CXLAllocator: usage_tracker is null");
         usage_tracker->add_usage(n * sizeof(T));
         return pointer(static_cast<T*>(p));
+    }
+
+    template <typename... Args>
+    constexpr void construct(pointer p, Args&&... args) {
+        new (p.get()) T(std::forward<Args>(args)...);
     }
 
     constexpr void deallocate(pointer p, const std::size_t n) const {
