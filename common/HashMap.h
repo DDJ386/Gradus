@@ -20,11 +20,12 @@ template <std::size_t N, class KeyType, class ValueType, template <typename> cla
 class HashMap {
   public:
     using hasher = std::hash<KeyType>;
-    using allocator_type = Allocator<std::pair<const KeyType, ValueType>>;
+    using allocator_t = Allocator<std::pair<const KeyType, ValueType>>;
+    using hashmap_t = std::unordered_map<KeyType, ValueType, std::hash<KeyType>, std::equal_to<KeyType>, allocator_t>;
 
     bool remove(const KeyType& key) {
         return _applyAt(
-            [&key](std::unordered_map<KeyType, ValueType>& map) {
+            [&key](hashmap_t& map) {
                 auto it = map.find(key);
                 if (it == map.end()) {
                     return false;
@@ -37,13 +38,13 @@ class HashMap {
     }
 
     bool contains(const KeyType& key) {
-        return _applyAt([&key](const std::unordered_map<KeyType, ValueType>& map) { return map.count(key); },
+        return _applyAt([&key](const hashmap_t& map) { return map.count(key); },
                         bucketNo(key));
     }
 
     bool insert(const KeyType& key, const ValueType& value) {
         return _applyAt(
-            [&key, &value](std::unordered_map<KeyType, ValueType>& map) {
+            [&key, &value](hashmap_t& map) {
                 if (map.contains(key)) {
                     return false;
                 }
@@ -54,18 +55,18 @@ class HashMap {
     }
 
     ValueType& operator[](const KeyType& key) {
-        return _applyAtRef([&key](std::unordered_map<KeyType, ValueType>& map) -> ValueType& { return map[key]; },
+        return _applyAtRef([&key](hashmap_t& map) -> ValueType& { return map[key]; },
                            bucketNo(key));
     }
 
     std::size_t size() {
-        return _fold(0, [](std::size_t totalSize, const std::unordered_map<KeyType, ValueType>& map) {
+        return _fold(0, [](std::size_t totalSize, const hashmap_t& map) {
             return totalSize + map.size();
         });
     }
 
     void clear() {
-        _map([](std::unordered_map<KeyType, ValueType>& map) { map.clear(); });
+        _map([](hashmap_t& map) { map.clear(); });
     }
 
     void iterate_non_const(std::function<void(const KeyType&, ValueType&)> processor,
@@ -161,13 +162,14 @@ class HashMap {
 
   private:
     hasher hasher_;
-    std::unordered_map<KeyType, ValueType, std::hash<KeyType>, std::equal_to<KeyType>, allocator_type> maps_[N];
+    hashmap_t maps_[N];
     SpinLock locks_[N];
 };
 
 template <class KeyType, class ValueType, template <typename> class Allocator = std::allocator> class UnsafeHashMap {
   public:
-    using allocator_type = Allocator<std::pair<const KeyType, ValueType>>;
+    using allocator_t = Allocator<std::pair<const KeyType, ValueType>>;
+    using hashmap_t = std::unordered_map<KeyType, ValueType, std::hash<KeyType>, std::equal_to<KeyType>, allocator_t>;
 
     bool remove(const KeyType& key) {
         auto it = map.find(key);
@@ -204,7 +206,7 @@ template <class KeyType, class ValueType, template <typename> class Allocator = 
     void clear() { map.clear(); }
 
   private:
-    std::unordered_map<KeyType, ValueType, std::hash<KeyType>, std::equal_to<KeyType>, allocator_type> map;
+    hashmap_t map;
 };
 
 template <std::size_t N, class KeyType, class ValueType>
