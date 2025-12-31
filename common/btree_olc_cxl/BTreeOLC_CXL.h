@@ -655,8 +655,8 @@ class BPlusTree {
             assert(((uint64_t)sibling) != 0xffffffffffffffffull);
             star::cxl_memory.cxlalloc_free_wrapper(
                 sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-            star::global_ebr_meta->add_retired_object(
-                sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+            // star::global_ebr_meta->add_retired_object(
+            //     sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
         }
 
         bool needMerge() { return this->getCount() / (maxEntries + 0.0) < kMergeThreshold; }
@@ -965,8 +965,8 @@ class BPlusTree {
              */
             assert(((uint64_t)ptr) != 0xffffffffffffffffull);
             star::cxl_memory.cxlalloc_free_wrapper(ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-            star::global_ebr_meta->add_retired_object(
-                ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+            // star::global_ebr_meta->add_retired_object(
+            //     ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
 
             // always merge nodes to the left node, so remove the `pos + 1`
             // child memmove(&childAt(pos + 1), &childAt(pos + 2),
@@ -986,8 +986,8 @@ class BPlusTree {
             assert(((uint64_t)sibling) != 0xffffffffffffffffull);
             star::cxl_memory.cxlalloc_free_wrapper(
                 sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-            star::global_ebr_meta->add_retired_object(
-                sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+            // star::global_ebr_meta->add_retired_object(
+            //     sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
         }
         /**
          * @note Used when KeyType is trivial, e.g. `OLTPBtreeFixedLenKey`.
@@ -1573,7 +1573,7 @@ class BPlusTree {
 
         assert(((uint64_t)ptr) != 0xffffffffffffffffull);
         star::cxl_memory.cxlalloc_free_wrapper(ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-        star::global_ebr_meta->add_retired_object(ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+        // star::global_ebr_meta->add_retired_object(ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
     }
 
     /**
@@ -2493,8 +2493,8 @@ class BPlusTree {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
                     star::cxl_memory.cxlalloc_free_wrapper(
                         parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-                    star::global_ebr_meta->add_retired_object(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    // star::global_ebr_meta->add_retired_object(
+                    //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(child);
                     // if (parentNode == root_.load()) root_.store(child);
                 }
@@ -2509,8 +2509,8 @@ class BPlusTree {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
                     star::cxl_memory.cxlalloc_free_wrapper(
                         parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-                    star::global_ebr_meta->add_retired_object(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    // star::global_ebr_meta->add_retired_object(
+                    //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(sibling);
                 }
             } else if (opt == MergeOperation::BorrowFromRight) {
@@ -2533,8 +2533,8 @@ class BPlusTree {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
                     star::cxl_memory.cxlalloc_free_wrapper(
                         parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-                    star::global_ebr_meta->add_retired_object(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    // star::global_ebr_meta->add_retired_object(
+                    //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(child);
                 }
             } else if (opt == MergeOperation::RightToLeft) {
@@ -2548,8 +2548,8 @@ class BPlusTree {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
                     star::cxl_memory.cxlalloc_free_wrapper(
                         parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
-                    star::global_ebr_meta->add_retired_object(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    // star::global_ebr_meta->add_retired_object(
+                    //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(sibling);
                 }
             } else if (opt == MergeOperation::BorrowFromRight) {

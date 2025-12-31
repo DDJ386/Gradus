@@ -285,7 +285,7 @@ class Database {
                 new (cxl_table) CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree();
                 cxl_table_ptrs[ycsbTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[ycsbTableID][i] =
-                    new CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>(cxl_table, ycsbTableID, i);
+                    new CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>(cxl_table, ycsbTableID, i, context);
             }
 
             CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index,
@@ -306,7 +306,7 @@ class Database {
                     reinterpret_cast<CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree*>(
                         cxl_table_ptrs[ycsbTableID * partitionNum + i].get());
                 cxl_tbl_vecs[ycsbTableID][i] =
-                    new CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>(cxl_table, ycsbTableID, i);
+                    new CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>(cxl_table, ycsbTableID, i, context);
             }
             LOG(INFO) << "YCSB retrieves data migration metadata";
         }

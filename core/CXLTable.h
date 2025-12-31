@@ -6,6 +6,7 @@
 
 #include "common/CCHashTable.h"
 #include "common/btree_olc_cxl/BTreeOLC_CXL.h"
+#include "core/Context.h"
 
 #include <boost/interprocess/offset_ptr.hpp>
 
@@ -13,6 +14,7 @@ namespace star {
 
 class CXLTableBase {
   public:
+    CXLTableBase(const Context& context) : context(context) {}
     virtual ~CXLTableBase() = default;
 
     virtual void* search(const void* key) = 0;
@@ -27,14 +29,16 @@ class CXLTableBase {
     virtual std::size_t tableID() = 0;
 
     virtual std::size_t partitionID() = 0;
+  protected:
+    const Context& context;
 };
 
 template <class KeyType> class CXLTableHashMap : public CXLTableBase {
   public:
     virtual ~CXLTableHashMap() override = default;
 
-    CXLTableHashMap(CCHashTable* cxl_hashtable, std::size_t tableID, std::size_t partitionID)
-        : cxl_hashtable_(cxl_hashtable), tableID_(tableID), partitionID_(partitionID) {}
+    CXLTableHashMap(CCHashTable* cxl_hashtable, std::size_t tableID, std::size_t partitionID, const Context& context)
+        : CXLTableBase(context), cxl_hashtable_(cxl_hashtable), tableID_(tableID), partitionID_(partitionID) {}
 
     virtual void* search(const void* key) override {
         const auto& k = *static_cast<const KeyType*>(key);
@@ -112,8 +116,8 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
 
     virtual ~CXLTableBTreeOLC() override = default;
 
-    CXLTableBTreeOLC(CXLBTree* cxl_btree, std::size_t tableID, std::size_t partitionID)
-        : cxl_btree_(cxl_btree), tableID_(tableID), partitionID_(partitionID) {}
+    CXLTableBTreeOLC(CXLBTree* cxl_btree, std::size_t tableID, std::size_t partitionID, const Context& context)
+        : CXLTableBase(context), cxl_btree_(cxl_btree), tableID_(tableID), partitionID_(partitionID) {}
 
     virtual void* search(const void* key) override {
         const auto& k = *static_cast<const KeyType*>(key);

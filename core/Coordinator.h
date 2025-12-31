@@ -32,7 +32,7 @@ class Coordinator {
   public:
     template <class Database, class Context>
     Coordinator(std::size_t id, Database& db, Context& context)
-        : id(id), coordinator_num(context.peers.size()), peers(context.peers), context(context) {
+        : id(id), coordinator_num(context.coordinator_num), peers(context.peers), context(context) {
         // init flags
         workerStopFlag.store(false);
         ioStopFlag.store(false);
@@ -46,91 +46,24 @@ class Coordinator {
         if (id != 0) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
         }
+
         // init CXL transport
-        initCXLTransport();
+        initCXLTransport(context);
 
         // init CXL EBR
-        initCXLEBR();
+        initCXLEBR(context);
 
         // init logger
-        if (context.log_path != "" && context.wal_group_commit_time != 0) {
-            std::string redo_filename = context.log_path + "_group_commit.txt";
-            std::string logger_type;
-            if (context.lotus_checkpoint
-                == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
-                // Logging is off so that logging and checkpoint threads will not compete for
-                // bandwidth.
-                logger_type = "Blackhole Logger";
-                context.master_logger =
-                    new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
-            } else {
-                logger_type = "GroupCommit Logger";
-
-                // Initialize CXL global epoch (std::atomic<uint64_t>).
-                std::atomic<uint64_t>* cxl_global_epoch = nullptr;
-                if (context.coordinator_id == 0) {
-                    cxl_global_epoch =
-                        reinterpret_cast<std::atomic<uint64_t>*>(cxl_memory.cxlalloc_malloc_wrapper(
-                            sizeof(std::atomic<uint64_t>), CXLMemory::MISC_ALLOCATION));
-                    CXLMemory::commit_shared_data_initialization(
-                        CXLMemory::cxl_global_epoch_root_index, cxl_global_epoch);
-                } else {
-                    void* tmp = nullptr;
-                    CXLMemory::wait_and_retrieve_cxl_shared_data(
-                        CXLMemory::cxl_global_epoch_root_index, tmp);
-                    cxl_global_epoch = reinterpret_cast<std::atomic<uint64_t>*>(tmp);
-                }
-
-                std::vector<star::LockfreeLogBufferQueue*>* log_buffer_queues =
-                    new std::vector<star::LockfreeLogBufferQueue*>();
-                CHECK(log_buffer_queues != nullptr);
-                for (auto i = 0; i < context.worker_num; i++) {
-                    star::LockfreeLogBufferQueue* log_buffer_queue =
-                        new star::LockfreeLogBufferQueue();
-                    log_buffer_queues->push_back(log_buffer_queue);
-                    context.slave_loggers.push_back(
-                        new star::PashaGroupCommitLoggerSlave(log_buffer_queue, cxl_global_epoch));
-                }
-                context.master_logger =
-                    new star::PashaGroupCommitLogger(redo_filename,
-                                                     log_buffer_queues,
-                                                     cxl_global_epoch,
-                                                     ioStopFlag,
-                                                     context.group_commit_batch_size,
-                                                     context.wal_group_commit_time,
-                                                     context.emulated_persist_latency);
-            }
-            LOG(INFO) << "WAL Group Commiting to file [" << redo_filename << "]"
-                      << " using " << logger_type;
-        } else {
-            std::string redo_filename = context.log_path + "_non_group_commit.txt";
-            std::string logger_type;
-            if (context.lotus_checkpoint
-                == static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
-                logger_type = "Blackhole Logger";
-                context.master_logger =
-                    new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
-            } else {
-                logger_type = "SimpleWAL Logger";
-                context.master_logger =
-                    new star::SimpleWALLogger(redo_filename, context.emulated_persist_latency);
-            }
-            LOG(INFO) << "WAL Group Commiting off. Log to file " << redo_filename << " using "
-                      << logger_type;
-        }
+        initLogger(context);
 
         // init workers
-        LOG(INFO) << "Coordinator initializes " << context.worker_num << " workers.";
-        workers = WorkerFactory::create_workers(id, db, context, workerStopFlag);
+        initWorkers(db, context);
 
         // init sockets vector
-        inSockets.resize(context.io_thread_num);
-        outSockets.resize(context.io_thread_num);
-
-        for (auto i = 0u; i < context.io_thread_num; i++) {
-            inSockets[i].resize(peers.size());
-            outSockets[i].resize(peers.size());
-        }
+        initSockets(context);
+        
+        // init dispatchers
+        initDispatchers(context);
     }
 
     ~Coordinator() = default;
@@ -200,35 +133,11 @@ class Coordinator {
         // exit(0);
     }
     void start() {
-        // init dispatcher vector
-        iDispatchers.resize(context.io_thread_num);
-        oDispatchers.resize(context.io_thread_num);
-
-        // measure_round_trip();
 
         // start dispatcher threads
         std::vector<std::thread> iDispatcherThreads, oDispatcherThreads;
 
         for (auto i = 0u; i < context.io_thread_num; i++) {
-            iDispatchers[i] = std::make_unique<IncomingDispatcher>(id,
-                                                                   i,
-                                                                   context.io_thread_num,
-                                                                   inSockets[i],
-                                                                   cxl_ringbuffers,
-                                                                   workers,
-                                                                   in_queue,
-                                                                   out_to_in_queue,
-                                                                   ioStopFlag,
-                                                                   context);
-            oDispatchers[i] = std::make_unique<OutgoingDispatcher>(id,
-                                                                   i,
-                                                                   context.io_thread_num,
-                                                                   outSockets[i],
-                                                                   workers,
-                                                                   out_queue,
-                                                                   out_to_in_queue,
-                                                                   ioStopFlag,
-                                                                   context);
 
             // the input thread is always needed
             iDispatcherThreads.emplace_back(&IncomingDispatcher::start, iDispatchers[i].get());
@@ -473,7 +382,8 @@ class Coordinator {
         LOG(INFO) << "Coordinator exits.";
     }
 
-    void initCXLTransport() {
+    template<class Context>
+    void initCXLTransport(Context& context) {
         if (id == 0) {
             cxl_ringbuffers = static_cast<MPSCRingBuffer*>(cxl_memory.cxlalloc_malloc_wrapper(
                 sizeof(MPSCRingBuffer) * coordinator_num, CXLMemory::TRANSPORT_ALLOCATION));
@@ -481,7 +391,7 @@ class Coordinator {
             for (auto i = 0u; i < coordinator_num; ++i)
                 new (&cxl_ringbuffers[i]) MPSCRingBuffer(context.cxl_trans_entry_struct_size,
                                                          context.cxl_trans_entry_num);
-            cxl_transport = new CXLTransport(cxl_ringbuffers);
+            context.cxl_transport = new CXLTransport(cxl_ringbuffers);
             CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_transport_root_index,
                                                          cxl_ringbuffers);
             LOG(INFO) << "Coordinator " << id << " initializes CXL transport metadata ("
@@ -492,7 +402,7 @@ class Coordinator {
             void* tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_transport_root_index, tmp);
             cxl_ringbuffers = reinterpret_cast<MPSCRingBuffer*>(tmp);
-            cxl_transport = new CXLTransport(cxl_ringbuffers);
+            context.cxl_transport = new CXLTransport(cxl_ringbuffers);
             LOG(INFO) << "Coordinator " << id << " retrieves CXL transport metadata ("
                       << coordinator_num << " ringbuffers each with "
                       << cxl_ringbuffers[0].get_entry_num() << " entries (each "
@@ -500,23 +410,126 @@ class Coordinator {
         }
     }
 
-    void initCXLEBR() {
+    template<class Context>
+    void initCXLEBR(Context& context) {
         if (id == 0) {
-            global_ebr_meta = reinterpret_cast<CXL_EBR*>(
+            context.global_ebr_meta = reinterpret_cast<CXL_EBR*>(
                 cxl_memory.cxlalloc_malloc_wrapper(sizeof(CXL_EBR), CXLMemory::MISC_ALLOCATION));
-            new (global_ebr_meta) CXL_EBR(context.coordinator_num, context.worker_num);
+            new (context.global_ebr_meta) CXL_EBR(context.coordinator_num, context.worker_num);
             CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_global_ebr_meta_root_index,
-                                                         global_ebr_meta);
+                                                         context.global_ebr_meta);
             LOG(INFO) << "created global CXL EBR metadata";
         } else {
             void* tmp = nullptr;
             CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_global_ebr_meta_root_index,
                                                          tmp);
-            global_ebr_meta = reinterpret_cast<CXL_EBR*>(tmp);
+            context.global_ebr_meta = reinterpret_cast<CXL_EBR*>(tmp);
             LOG(INFO) << "retrieved global CXL EBR metadata";
         }
     }
 
+    template<class Context>
+    void initLogger(Context& context) {
+                if (context.log_path != "" && context.wal_group_commit_time != 0) {
+            std::string redo_filename = context.log_path + "_group_commit.txt";
+            std::string logger_type;
+            if (context.lotus_checkpoint
+                == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
+                // Logging is off so that logging and checkpoint threads will not compete for
+                // bandwidth.
+                logger_type = "Blackhole Logger";
+                context.master_logger =
+                    new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
+            } else {
+                logger_type = "GroupCommit Logger";
+
+                // Initialize CXL global epoch (std::atomic<uint64_t>).
+                std::atomic<uint64_t>* cxl_global_epoch = nullptr;
+                if (context.coordinator_id == 0) {
+                    cxl_global_epoch =
+                        reinterpret_cast<std::atomic<uint64_t>*>(cxl_memory.cxlalloc_malloc_wrapper(
+                            sizeof(std::atomic<uint64_t>), CXLMemory::MISC_ALLOCATION));
+                    CXLMemory::commit_shared_data_initialization(
+                        CXLMemory::cxl_global_epoch_root_index, cxl_global_epoch);
+                } else {
+                    void* tmp = nullptr;
+                    CXLMemory::wait_and_retrieve_cxl_shared_data(
+                        CXLMemory::cxl_global_epoch_root_index, tmp);
+                    cxl_global_epoch = reinterpret_cast<std::atomic<uint64_t>*>(tmp);
+                }
+
+                std::vector<star::LockfreeLogBufferQueue*>* log_buffer_queues =
+                    new std::vector<star::LockfreeLogBufferQueue*>();
+                CHECK(log_buffer_queues != nullptr);
+                for (auto i = 0; i < context.worker_num; i++) {
+                    star::LockfreeLogBufferQueue* log_buffer_queue =
+                        new star::LockfreeLogBufferQueue();
+                    log_buffer_queues->push_back(log_buffer_queue);
+                    context.slave_loggers.push_back(
+                        new star::PashaGroupCommitLoggerSlave(log_buffer_queue, cxl_global_epoch));
+                }
+                context.master_logger =
+                    new star::PashaGroupCommitLogger(redo_filename,
+                                                     log_buffer_queues,
+                                                     cxl_global_epoch,
+                                                     ioStopFlag,
+                                                     context.group_commit_batch_size,
+                                                     context.wal_group_commit_time,
+                                                     context.emulated_persist_latency);
+            }
+            LOG(INFO) << "WAL Group Commiting to file [" << redo_filename << "]"
+                      << " using " << logger_type;
+        } else {
+            std::string redo_filename = context.log_path + "_non_group_commit.txt";
+            std::string logger_type;
+            if (context.lotus_checkpoint
+                == static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
+                logger_type = "Blackhole Logger";
+                context.master_logger =
+                    new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
+            } else {
+                logger_type = "SimpleWAL Logger";
+                context.master_logger =
+                    new star::SimpleWALLogger(redo_filename, context.emulated_persist_latency);
+            }
+            LOG(INFO) << "WAL Group Commiting off. Log to file " << redo_filename << " using "
+                      << logger_type;
+        }
+    }
+
+    template <class Database, class Context>
+    void initWorkers(Database& db, Context& context) {
+        LOG(INFO) << "Coordinator initializes " << context.worker_num << " workers.";
+        workers = WorkerFactory::create_workers(context.coordinator_id, db, context, workerStopFlag);
+    }
+
+    template<class Context>
+    void initSockets(Context& context) {
+        inSockets.resize(context.io_thread_num);
+        outSockets.resize(context.io_thread_num);
+
+        for (auto i = 0u; i < context.io_thread_num; i++) {
+            inSockets[i].resize(peers.size());
+            outSockets[i].resize(peers.size());
+        }
+    }
+
+    template<class Context>
+    void initDispatchers(Context& context) {
+        connectToPeers();
+        // init dispatcher vector
+        iDispatchers.resize(context.io_thread_num);
+        oDispatchers.resize(context.io_thread_num);
+
+        for (auto i = 0u; i < context.io_thread_num; i++) {
+            iDispatchers[i] =
+                std::make_unique<IncomingDispatcher>(id, i, context.io_thread_num, inSockets[i], cxl_ringbuffers,
+                                                     workers, in_queue, out_to_in_queue, ioStopFlag, context);
+            oDispatchers[i] = std::make_unique<OutgoingDispatcher>(id, i, context.io_thread_num, outSockets[i], workers,
+                                                                   out_queue, out_to_in_queue, ioStopFlag, context);
+        }
+    }
+            
     void connectToPeers() {
         // single node test mode
         if (peers.size() == 1) {
@@ -693,7 +706,7 @@ class Coordinator {
                 out_queue.push(message.release());
                 // message is reclaimed by the output thread
             } else {
-                cxl_transport->send(message.get());
+                context.cxl_transport->send(message.get());
                 // must reclaim the message here - otherwise memory leakage
                 // would occur we do it by not releasing it
             }

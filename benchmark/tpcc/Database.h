@@ -23,6 +23,7 @@
 #include "common/ThreadPool.h"
 #include "common/Time.h"
 #include "common/WALLogger.h"
+#include "core/CXLTable.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
@@ -624,6 +625,82 @@ class Database {
         }
     }
 
+    std::vector<std::vector<CXLTableBase*>>& create_or_retrieve_cxl_tables(const ContextType& context) {
+        std::size_t coordinator_id = context.coordinator_id;
+        std::size_t partitionNum = context.partition_num;
+        std::size_t table_num_per_partition = get_table_num_per_partition();
+        std::size_t total_table_num = table_num_per_partition * partitionNum;
+
+        cxl_tbl_vecs.resize(table_num_per_partition);
+
+        if (coordinator_id == 0) {
+            // host 0 is responsible for creating the CXL tables
+            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
+                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(cxl_memory.cxlalloc_malloc_wrapper(
+                    sizeof(boost::interprocess::offset_ptr<void>) * total_table_num, CXLMemory::INDEX_ALLOCATION));
+
+            auto customerTableID = customer::tableID;
+            cxl_tbl_vecs[customerTableID].resize(partitionNum);
+            auto customer_cxl_btreetables =
+                reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
+                    cxl_memory.cxlalloc_malloc_wrapper(
+                        sizeof(CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree) * partitionNum,
+                        CXLMemory::INDEX_ALLOCATION));
+            for (int i = 0; i < partitionNum; i++) {
+                auto cxl_table = &customer_cxl_btreetables[i];
+                new (cxl_table) CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree();
+                cxl_table_ptrs[customerTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
+                cxl_tbl_vecs[customerTableID][i] =
+                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i, context);
+            }
+
+            auto stockTableID = stock::tableID;
+            cxl_tbl_vecs[stockTableID].resize(partitionNum);
+            auto stock_cxl_btreetables =
+                reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
+                    cxl_memory.cxlalloc_malloc_wrapper(
+                        sizeof(CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree) * partitionNum,
+                        CXLMemory::INDEX_ALLOCATION));
+            for (int i = 0; i < partitionNum; i++) {
+                auto cxl_table = &stock_cxl_btreetables[i];
+                new (cxl_table) CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree();
+                cxl_table_ptrs[stockTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
+                cxl_tbl_vecs[stockTableID][i] =
+                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i, context);
+            }
+
+            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index, cxl_table_ptrs);
+            LOG(INFO) << "TPCC initializes data migration metadata";
+        } else {
+            // other hosts wait and retrieve the CXL tables
+            void* tmp = nullptr;
+            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index, tmp);
+            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
+                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
+
+            auto customerTableID = customer::tableID;
+            cxl_tbl_vecs[customerTableID].resize(partitionNum);
+            for (int i = 0; i < partitionNum; i++) {
+                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
+                    cxl_table_ptrs[customerTableID * partitionNum + i].get());
+                cxl_tbl_vecs[customerTableID][i] =
+                    new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(cxl_table, customerTableID, i, context);
+            }
+
+            auto stockTableID = stock::tableID;
+            cxl_tbl_vecs[stockTableID].resize(partitionNum);
+            for (int i = 0; i < partitionNum; i++) {
+                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
+                    cxl_table_ptrs[stockTableID * partitionNum + i].get());
+                cxl_tbl_vecs[stockTableID][i] =
+                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i, context);
+            }
+
+            LOG(INFO) << "TPCC retrieves data migration metadata";
+        }
+
+        return cxl_tbl_vecs;
+    }
 
     void move_all_tables_into_cxl(
         std::function<migration_result(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
@@ -1155,6 +1232,8 @@ class Database {
     std::vector<std::unique_ptr<ITable>> tbl_order_line_vec;
     std::vector<std::unique_ptr<ITable>> tbl_item_vec;
     std::vector<std::unique_ptr<ITable>> tbl_stock_vec;
+
+    std::vector<std::vector<CXLTableBase*>> cxl_tbl_vecs;
 
     static constexpr int TPCC_TABLE_NUM = 11;
 };

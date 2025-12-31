@@ -279,7 +279,7 @@ class Database {
                 cxl_table_ptrs[savingsTableID * partitionNum + i] =
                     reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[savingsTableID][i] =
-                    new CXLTableHashMap<savings::key>(cxl_table, savingsTableID, i);
+                    new CXLTableHashMap<savings::key>(cxl_table, savingsTableID, i, context);
             }
 
             auto checkingTableID = checking::tableID;
@@ -293,7 +293,7 @@ class Database {
                 cxl_table_ptrs[checkingTableID * partitionNum + i] =
                     reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[checkingTableID][i] =
-                    new CXLTableHashMap<checking::key>(cxl_table, checkingTableID, i);
+                    new CXLTableHashMap<checking::key>(cxl_table, checkingTableID, i, context);
             }
 
             CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index,
@@ -313,7 +313,7 @@ class Database {
                 auto cxl_table = reinterpret_cast<CCHashTable*>(
                     cxl_table_ptrs[savingsTableID * partitionNum + i].get());
                 cxl_tbl_vecs[savingsTableID][i] =
-                    new CXLTableHashMap<savings::key>(cxl_table, savingsTableID, i);
+                    new CXLTableHashMap<savings::key>(cxl_table, savingsTableID, i, context);
             }
 
             auto checkingTableID = checking::tableID;
@@ -322,7 +322,7 @@ class Database {
                 auto cxl_table = reinterpret_cast<CCHashTable*>(
                     cxl_table_ptrs[checkingTableID * partitionNum + i].get());
                 cxl_tbl_vecs[checkingTableID][i] =
-                    new CXLTableHashMap<checking::key>(cxl_table, checkingTableID, i);
+                    new CXLTableHashMap<checking::key>(cxl_table, checkingTableID, i, context);
             }
             LOG(INFO) << "SmallBank retrieves data migration metadata";
         }

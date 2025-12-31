@@ -9,7 +9,7 @@
 #include "common/HashMap.h"
 #include "common/StringPiece.h"
 #include "common/btree_olc/BTreeOLC.h"
-#include "common/btree_olc_cxl/BTreeOLC_CXL.h"
+#include <bit>
 #include <thread>
 
 namespace star {
@@ -150,7 +150,8 @@ template <std::size_t N,
           class ValueType,
           class KeyComparator,
           class ValueComparator,
-          class MetaInitFunc = MetaInitFuncNothing>
+          class MetaInitFunc = MetaInitFuncNothing,
+          template<typename> typename Allocator = std::allocator>
 class TableHashMap : public ITable {
   public:
     using MetaDataType = std::atomic<uint64_t>;
@@ -200,7 +201,7 @@ class TableHashMap : public ITable {
               std::function<bool(const void* key, MetaDataType* meta, void* data, bool)>
                   scan_processor) override {
         // hash table does not support scan
-        CHECK(0);
+        CHECK(false) << "Hash table does not support scan";
     }
 
     bool insert(const void* key, const void* value, bool is_placeholder = false) override {
@@ -324,16 +325,33 @@ class TableHashMap : public ITable {
     }
 
   private:
-    HashMap<N, KeyType, std::tuple<MetaDataType, ValueType>> map_;
+    HashMap<N, KeyType, std::tuple<MetaDataType, ValueType>, Allocator> map_;
     std::size_t tableID_;
     std::size_t partitionID_;
 };
+
+template <std::size_t N,
+          class KeyType,
+          class ValueType,
+          class KeyComparator,
+          class ValueComparator,
+          class MetaInitFunc = MetaInitFuncNothing>
+using CXLSWccTableHashMap = TableHashMap <N, KeyType, ValueType, KeyComparator, ValueComparator, MetaInitFunc, CXLSWccAllocator>;
+
+template <std::size_t N,
+          class KeyType,
+          class ValueType,
+          class KeyComparator,
+          class ValueComparator,
+          class MetaInitFunc = MetaInitFuncNothing>
+using CXLHWccTableHashMap = TableHashMap <N, KeyType, ValueType, KeyComparator, ValueComparator, MetaInitFunc, CXLHWccAllocator>;
 
 template <class KeyType,
           class ValueType,
           class KeyComparator,
           class ValueComparator,
-          class MetaInitFunc = MetaInitFuncNothing>
+          class MetaInitFunc = MetaInitFuncNothing,
+          template<typename> typename Allocator = std::allocator>
 class TableBTreeOLC : public ITable {
   public:
     using MetaDataType = std::atomic<uint64_t>;
@@ -377,9 +395,10 @@ class TableBTreeOLC : public ITable {
                                       BTreeOLCValueComparator,
                                       update_threshold,
                                       leaf_page_size,
-                                      inner_page_size>;
+                                      inner_page_size,
+                                      Allocator>;
 
-    virtual ~TableBTreeOLC() override = default;
+    virtual ~TableBTreeOLC() override {};
 
     TableBTreeOLC(std::size_t tableID, std::size_t partitionID)
         : tableID_(tableID), partitionID_(partitionID) {}
@@ -402,7 +421,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            MetaDataType* meta_ptr = reinterpret_cast<MetaDataType*>(&value.row->meta);
+            MetaDataType* meta_ptr = static_cast<MetaDataType*>(&value.row->meta);
             return std::make_tuple(meta_ptr, &value.row->data);
         } else {
             return std::make_tuple(nullptr, nullptr);
@@ -615,15 +634,15 @@ class TableBTreeOLC : public ITable {
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta = reinterpret_cast<void*>(prev_value->row->meta.load());
+                prev_meta = std::bit_cast<void*>(prev_value->row->meta.load());
                 prev_data = &prev_value->row->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = reinterpret_cast<void*>(cur_value->row->meta.load());
+                cur_meta = std::bit_cast<void*>(cur_value->row->meta.load());
                 cur_data = &cur_value->row->data;
             }
             if (next_value != nullptr) {
-                next_meta = reinterpret_cast<void*>(next_value->row->meta.load());
+                next_meta = std::bit_cast<void*>(next_value->row->meta.load());
                 next_data = &next_value->row->data;
             }
 
@@ -762,6 +781,13 @@ class TableBTreeOLC : public ITable {
     std::size_t tableID_;
     std::size_t partitionID_;
 };
+
+template <class KeyType,
+          class ValueType,
+          class KeyComparator,
+          class ValueComparator,
+          class MetaInitFunc = MetaInitFuncNothing>
+using CXLSWccTableBTreeOLC = TableBTreeOLC < KeyType, ValueType, KeyComparator, ValueComparator, MetaInitFunc, CXLSWccAllocator>;
 
 template <class KeyType, class ValueType, class KeyComparator, class ValueComparator>
 class HStoreTable : public ITable {

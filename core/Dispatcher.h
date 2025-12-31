@@ -323,7 +323,7 @@ class OutgoingDispatcher {
         if (context.use_cxl_transport == false) {
             sockets[dest_node_id].write_n_bytes(message->get_raw_ptr(), message_length);
         } else {
-            cxl_transport->send(message);
+            context.cxl_transport->send(message);
         }
 
         if (message->get_message_gen_time())

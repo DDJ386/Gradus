@@ -3,6 +3,7 @@
 #include "common/WALLogger.h"
 #include "core/Coordinator.h"
 #include "core/Macros.h"
+#include "common/Zipf.h"
 
 #include <gflags/gflags.h>
 

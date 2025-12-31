@@ -11,6 +11,8 @@
 
 namespace star {
 class WALLogger;
+class CXLTransport;
+class CXL_EBR;
 class Context {
   public:
     void set_star_partitioner() {
@@ -99,6 +101,10 @@ class Context {
     bool use_output_thread = false;
     uint64_t cxl_trans_entry_struct_size = 8192;
     uint64_t cxl_trans_entry_num = 4096;
+    CXLTransport* cxl_transport;
+
+    // CXL EBR
+    CXL_EBR* global_ebr_meta;
 
     // Pasha migration policy
     bool enable_migration_optimization = true;

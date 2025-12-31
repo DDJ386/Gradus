@@ -503,6 +503,8 @@ class BPlusTree {
              * page.
              */
             memset(n, 0xff, LeafPageSize);
+            LOG(INFO) << "BTreeOLC Deallocator called, addr: " << n;
+            // allocator_traits<NodeBase>::deallocate(allocator_type<NodeBase>(), reinterpret_cast<NodeBase*>(n), 1);
             // delete[] reinterpret_cast<char *>(n);  // free memory
         }
     };
@@ -860,17 +862,22 @@ class BPlusTree {
          *  | Key 0 | Key 1 | ... | Key N | Child 0 | Child 1 | ... | Child N |
          *  -------------------------------------------------------------------
          */
-        char data_[0];
+        KeyType keys_[maxEntries];
+        NodeBase* children_[maxEntries];
+        
+        // char data_[0];
 
         BTreeInner() : NodeBase(NodeType::BTreeInner) {}
 
         KeyType& keyAt(size_t i) {
-            return *reinterpret_cast<KeyType*>(reinterpret_cast<intptr_t>(data_) + i * sizeof(KeyType));
+            return keys_[i];
+            // return *reinterpret_cast<KeyType*>(reinterpret_cast<intptr_t>(data_) + i * sizeof(KeyType));
         }
 
         NodeBase*& childAt(size_t i) {
-            return *reinterpret_cast<NodeBase**>(reinterpret_cast<intptr_t>(data_) + childOffset
-                                                 + i * sizeof(NodeBase*)); // NOLINT(bugprone-sizeof-expression)
+            return children_[i];
+            // return *reinterpret_cast<NodeBase**>(reinterpret_cast<intptr_t>(data_) + childOffset
+            //                                      + i * sizeof(NodeBase*)); // NOLINT(bugprone-sizeof-expression)
         }
 
         void newKey(const size_t pos, const KeyType& key) {
@@ -1109,7 +1116,7 @@ class BPlusTree {
             }
         }
     };
-    static_assert(InnerPageSize > sizeof(BTreeInner), "InnerPageSize too small");
+    static_assert(InnerPageSize >= sizeof(BTreeInner), "InnerPageSize too small");
 
     /**
      * NOTE: developing

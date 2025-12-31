@@ -352,7 +352,7 @@ class Database {
                 cxl_table_ptrs[subscriberTableID * partitionNum + i] =
                     reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[subscriberTableID][i] =
-                    new CXLTableHashMap<subscriber::key>(cxl_table, subscriberTableID, i);
+                    new CXLTableHashMap<subscriber::key>(cxl_table, subscriberTableID, i, context);
             }
 
             // secondary subscriber
@@ -367,7 +367,7 @@ class Database {
                 cxl_table_ptrs[secSubscriberTableID * partitionNum + i] =
                     reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[secSubscriberTableID][i] =
-                    new CXLTableHashMap<sec_subscriber::key>(cxl_table, secSubscriberTableID, i);
+                    new CXLTableHashMap<sec_subscriber::key>(cxl_table, secSubscriberTableID, i, context);
             }
 
             // access_info
@@ -382,7 +382,7 @@ class Database {
                 cxl_table_ptrs[accessInfoTableID * partitionNum + i] =
                     reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[accessInfoTableID][i] =
-                    new CXLTableHashMap<access_info::key>(cxl_table, accessInfoTableID, i);
+                    new CXLTableHashMap<access_info::key>(cxl_table, accessInfoTableID, i, context);
             }
 
             CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index,
@@ -403,7 +403,7 @@ class Database {
                 auto cxl_table = reinterpret_cast<CCHashTable*>(
                     cxl_table_ptrs[subscriberTableID * partitionNum + i].get());
                 cxl_tbl_vecs[subscriberTableID][i] =
-                    new CXLTableHashMap<subscriber::key>(cxl_table, subscriberTableID, i);
+                    new CXLTableHashMap<subscriber::key>(cxl_table, subscriberTableID, i, context);
             }
 
             // secondary subscriber
@@ -413,7 +413,7 @@ class Database {
                 auto cxl_table = reinterpret_cast<CCHashTable*>(
                     cxl_table_ptrs[secSubscriberTableID * partitionNum + i].get());
                 cxl_tbl_vecs[secSubscriberTableID][i] =
-                    new CXLTableHashMap<sec_subscriber::key>(cxl_table, secSubscriberTableID, i);
+                    new CXLTableHashMap<sec_subscriber::key>(cxl_table, secSubscriberTableID, i, context);
             }
 
             // access_info
@@ -423,7 +423,7 @@ class Database {
                 auto cxl_table = reinterpret_cast<CCHashTable*>(
                     cxl_table_ptrs[accessInfoTableID * partitionNum + i].get());
                 cxl_tbl_vecs[accessInfoTableID][i] =
-                    new CXLTableHashMap<access_info::key>(cxl_table, accessInfoTableID, i);
+                    new CXLTableHashMap<access_info::key>(cxl_table, accessInfoTableID, i, context);
             }
             LOG(INFO) << "TATP retrieves data migration metadata";
         }

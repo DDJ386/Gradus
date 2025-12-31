@@ -86,8 +86,8 @@ template <class Workload, class Protocol> class Executor : public Worker {
             context.worker_num + 1, id + 1, context.coordinator_num, context.coordinator_id);
 
         // init per-thread EBR metadata
-        if (global_ebr_meta != nullptr) {
-            global_ebr_meta->thread_init_ebr_meta(context.coordinator_id, id);
+        if (context.global_ebr_meta != nullptr) {
+            context.global_ebr_meta->thread_init_ebr_meta(context.coordinator_id, id);
         }
 
         uint64_t last_seed = 0;
@@ -133,7 +133,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     setupHandlers(*transaction);
                 }
 
-                global_ebr_meta->enter_critical_section();
+                context.global_ebr_meta->enter_critical_section();
                 auto result = transaction->execute(id);
                 if (result == TransactionResult::READY_TO_COMMIT) {
                     bool commit;
@@ -217,6 +217,8 @@ template <class Workload, class Protocol> class Executor : public Worker {
 
             status = static_cast<ExecutorStatus>(worker_status.load());
         } while (status != ExecutorStatus::STOP);
+        
+        LOG(INFO) << "Executor " << id << " receives stop signal.";
 
         n_complete_workers.fetch_add(1);
 
@@ -230,7 +232,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
         process_request();
         n_complete_workers.fetch_add(1);
 
-        global_ebr_meta->print_statistics();
+        context.global_ebr_meta->print_statistics();
 
         LOG(INFO) << "Executor " << id << " exits.";
     }
@@ -376,7 +378,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                 out_queue.push(messages[i].release());
                 // message is reclaimed by the output thread
             } else {
-                cxl_transport->send(messages[i].get());
+                context.cxl_transport->send(messages[i].get());
                 // must reclaim the message here - otherwise memory leakage
                 // would occur we do it by not releasing it
             }

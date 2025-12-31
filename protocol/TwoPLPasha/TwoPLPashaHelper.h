@@ -1451,14 +1451,14 @@ class TwoPLPashaHelper {
                                                  sizeof(TwoPLPashaSharedDataSCC)
                                                      + table->value_size(),
                                                  CXLMemory::DATA_FREE);
-                global_ebr_meta->add_retired_object(smeta->get_scc_data(),
+                context.global_ebr_meta->add_retired_object(smeta->get_scc_data(),
                                                     sizeof(TwoPLPashaSharedDataSCC)
                                                         + table->value_size(),
                                                     CXLMemory::DATA_FREE);
             }
             cxl_memory.cxlalloc_free_wrapper(
                 smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
-            global_ebr_meta->add_retired_object(
+            context.global_ebr_meta->add_retired_object(
                 smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
 
             // release the CXL latch
@@ -1582,14 +1582,14 @@ class TwoPLPashaHelper {
                                                      sizeof(TwoPLPashaSharedDataSCC)
                                                          + table->value_size(),
                                                      CXLMemory::DATA_FREE);
-                    global_ebr_meta->add_retired_object(cur_smeta->get_scc_data(),
+                    context.global_ebr_meta->add_retired_object(cur_smeta->get_scc_data(),
                                                         sizeof(TwoPLPashaSharedDataSCC)
                                                             + table->value_size(),
                                                         CXLMemory::DATA_FREE);
                 }
                 cxl_memory.cxlalloc_free_wrapper(
                     cur_smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
-                global_ebr_meta->add_retired_object(
+                context.global_ebr_meta->add_retired_object(
                     cur_smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
 
                 // release the CXL latch

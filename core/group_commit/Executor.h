@@ -289,7 +289,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                 out_queue.push(messages[i].release());
                 // message is reclaimed by the output thread
             } else {
-                cxl_transport->send(messages[i].get());
+                context.cxl_transport->send(messages[i].get());
                 // must reclaim the message here - otherwise memory leakage
                 // would occur we do it by not releasing it
             }
