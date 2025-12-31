@@ -48,7 +48,6 @@ int main(int argc, char* argv[]) {
     db.initialize(context);
 
     star::Coordinator c(FLAGS_id, db, context);
-    c.connectToPeers();
     c.start();
     return 0;
 }

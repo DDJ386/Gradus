@@ -54,7 +54,7 @@ int main(int argc, char* argv[]) {
 
     db.check_consistency(context);
     star::Coordinator c(FLAGS_id, db, context);
-    c.connectToPeers();
+    // c.connectToPeers();
     c.start();
 
     db.check_consistency(context);
