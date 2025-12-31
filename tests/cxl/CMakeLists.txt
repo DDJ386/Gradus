@@ -19,6 +19,13 @@ add_test(
     COMMAND /home/ddj/tigon/tests/cxl/cxl_mpscringbuffer_test.sh
 )
 
+add_executable(cxl_btree_olc_table_test cxl_btree_olc_table_test.cpp)
+target_link_libraries(cxl_btree_olc_table_test PRIVATE tigon_build_options)
+add_test(
+    NAME cxl_btree_olc_table_test
+    COMMAND /home/ddj/tigon/tests/cxl/cxl_btree_olc_table_test.sh
+)
+
 add_custom_target(cxl_tests)
 add_dependencies(cxl_tests
     cxl_allocator_test
