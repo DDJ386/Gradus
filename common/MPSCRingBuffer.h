@@ -43,6 +43,9 @@ class MPSCRingBuffer {
         LOG(INFO) << "Entries buffer allocated at " << entries_buffer.begin().base().get();
     }
 
+    MPSCRingBuffer(const MPSCRingBuffer&) = delete;
+    MPSCRingBuffer& operator=(const MPSCRingBuffer&) = delete;
+
     uint64_t size() { return std::min(count.load(std::memory_order_relaxed), entries_buffer.size()); }
 
     bool is_empty() { return count.load(std::memory_order_relaxed) == 0; }
