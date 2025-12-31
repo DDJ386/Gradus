@@ -13,8 +13,6 @@
 #include "benchmark/tpcc/Workload.h"
 #include "benchmark/ycsb/Workload.h"
 
-#include "protocol/Gradus/GradusExecutor.h"
-#include "protocol/Gradus/GradusTransaction.h"
 #include "protocol/Silo/Silo.h"
 #include "protocol/Silo/SiloExecutor.h"
 #include "protocol/TwoPL/TwoPL.h"
@@ -50,6 +48,10 @@
 #include "protocol/SundialPasha/SundialPashaExecutor.h"
 #include "protocol/TwoPLPasha/TwoPLPasha.h"
 #include "protocol/TwoPLPasha/TwoPLPashaExecutor.h"
+
+#include "protocol/Gradus/GradusExecutor.h"
+#include "protocol/Gradus/GradusTransaction.h"
+#include "protocol/Gradus/GradusOwnership.h"
 
 #include <unordered_set>
 
