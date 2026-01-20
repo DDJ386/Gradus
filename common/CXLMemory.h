@@ -288,6 +288,7 @@ inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, 
                   threads_num_per_host * hosts_num, host_id, hosts_num);
     if (thread_id == 0) {
         if (host_id == 0) {
+            // HWcc tracker and Swcc tracker should be allocated in HWcc memory
             HWcc = static_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
             new (HWcc) MemoryUsage();
             SWcc = static_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));

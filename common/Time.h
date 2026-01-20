@@ -29,6 +29,7 @@ class ScopedTimer {
         startTime = std::chrono::steady_clock::now();
         ended = false;
     }
+    
     void end() {
         auto us = std::chrono::duration_cast<std::chrono::microseconds>(
                       std::chrono::steady_clock::now() - startTime)

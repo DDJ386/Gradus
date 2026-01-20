@@ -166,12 +166,12 @@ class IncomingDispatcher {
             socket_read_syscalls += buffered_readers[i].get_read_call_cnt();
         }
         LOG(INFO) << "Incoming Dispatcher exits, network size: " << network_size
-                  << ". socket_message_recv_latency(50th) " << socket_message_recv_latency.nth(50)
-                  << " socket_message_recv_latency(75th) " << socket_message_recv_latency.nth(75)
-                  << " socket_message_recv_latency(95th) " << socket_message_recv_latency.nth(95)
-                  << " socket_message_recv_latency(99th) " << socket_message_recv_latency.nth(99)
+                  << ". socket_message_recv_latency(50th) " << socket_message_recv_latency.nth(50) << " ms"
+                  << " socket_message_recv_latency(75th) " << socket_message_recv_latency.nth(75) << " ms"
+                  << " socket_message_recv_latency(95th) " << socket_message_recv_latency.nth(95) << " ms"
+                  << " socket_message_recv_latency(99th) " << socket_message_recv_latency.nth(99) << " ms"
                   << " internal_message_recv_latency(50th) "
-                  << internal_message_recv_latency.nth(50) / 1000.0 << " socket_message_recv_cnt "
+                  << internal_message_recv_latency.nth(50) / 1000.0  << " ms" << " socket_message_recv_cnt "
                   << socket_message_recv_latency.size() << " socket_read_syscall "
                   << socket_read_syscalls << " internal_message_recv_cnt "
                   << internal_message_recv_latency.size();

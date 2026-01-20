@@ -46,7 +46,7 @@ class Database {
 
     std::size_t get_table_num_per_partition() { return 2; }
 
-    ITable* find_table(std::size_t table_id, std::size_t partition_id) {
+    ITable* find_table(std::size_t table_id, std::size_t partition_id) const {
         DCHECK(table_id < tbl_vecs.size());
         DCHECK(partition_id < tbl_vecs[table_id].size());
         return tbl_vecs[table_id][partition_id];
