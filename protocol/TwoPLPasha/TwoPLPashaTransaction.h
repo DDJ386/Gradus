@@ -44,6 +44,7 @@ class TwoPLPashaTransaction {
     std::size_t local_work_time_us = 0;
     std::size_t stall_time_us =
         0; // Waiting for locks (partition-level or row-level) due to conflicts
+    std::size_t handle_request_time_us = 0;
 
     std::size_t commit_prepare_time_us = 0;
     std::size_t commit_persistence_time_us = 0;
@@ -82,6 +83,10 @@ class TwoPLPashaTransaction {
     virtual void set_stall_time(uint64_t us) { stall_time_us = us; }
 
     virtual size_t get_stall_time() { return stall_time_us; }
+
+    virtual void record_handle_request_time(uint64_t us) { handle_request_time_us += us; }
+
+    virtual size_t get_handle_request_time() { return handle_request_time_us; }
 
     virtual void deserialize_lock_status(Decoder& dec) {}
 
