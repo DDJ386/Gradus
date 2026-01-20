@@ -1,9 +1,8 @@
 #pragma once
-#include <assert.h>
-
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <glog/logging.h>
 #include <iostream>
 #include <list>
 #include <utility>
@@ -70,7 +69,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
                 auto target_epoch =
                     (global_epoch_.load(std::memory_order_relaxed) + kNumberEpochs - 1)
                     % kNumberEpochs;
-                assert(target_epoch < kNumberEpochs);
+                DCHECK(target_epoch < kNumberEpochs);
                 // unreclaimed nodes are placed into global_thread_block_list_,
                 // when an unexpected event happend
                 global_thread_block_list_.abandon_retired_nodes(
@@ -102,12 +101,17 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
         }
 
         void leaveCritical() {
-            assert(enter_count_ > 0);
+            DCHECK(enter_count_ > 0);
             if (--enter_count_ == 0)
                 doLeaveCritical();
         }
 
         void addRetiredNode(void* p) {
+            static bool warned = false;
+            if (!warned) {
+                std::cerr << "WARNING: EBR is kind of disabled now." << std::endl;
+                warned = true;
+            }
             // TODO: EBR is kind of disabled now
             //     addRetiredNode(p,
             //     control_block_->local_epoch_.load(std::memory_order_relaxed));
@@ -161,7 +165,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
          * Be called when a node needs to be delete
          */
         void addRetiredNode(void* p, size_t epoch) {
-            assert(epoch < kNumberEpochs);
+            DCHECK(epoch < kNumberEpochs);
             retire_lists_[epoch].push_back(p);
         }
 
