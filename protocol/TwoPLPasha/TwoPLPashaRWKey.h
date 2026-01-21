@@ -193,11 +193,11 @@ class TwoPLPashaRWKey {
     void set_inserted_cxl_row(char* cxl_row) { this->inserted_cxl_row = cxl_row; }
 
     // cached rows
-    std::tuple<star::ITable::MetaDataType*, void*> get_cached_local_row() {
+    std::tuple<void*, void*> get_cached_local_row() {
         return this->cached_local_row;
     }
 
-    void set_cached_local_row(std::tuple<star::ITable::MetaDataType*, void*> cached_local_row) {
+    void set_cached_local_row(std::tuple<void*, void*> cached_local_row) {
         this->cached_local_row = cached_local_row;
     }
 
@@ -250,7 +250,7 @@ class TwoPLPashaRWKey {
     char* inserted_cxl_row = nullptr;
 
     // local cache to avoid extra index search
-    std::tuple<star::ITable::MetaDataType*, void*> cached_local_row;
+    std::tuple<void*, void*> cached_local_row;
     char* cached_migrated_row = nullptr;
 
   public:

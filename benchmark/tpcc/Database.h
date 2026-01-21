@@ -60,134 +60,134 @@ class Database {
                 auto warehouseTableID = warehouse::tableID;
                 tbl_warehouse_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
-                                                          warehouse::ValueComparator, MetaInitFuncGradus>>(
+                                                          warehouse::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(
                         warehouseTableID, partitionID));
 
                 auto districtTableID = district::tableID;
                 tbl_district_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<district::key, district::value, district::KeyComparator,
-                                                          district::ValueComparator, MetaInitFuncGradus>>(
+                                                          district::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(
                         districtTableID, partitionID));
 
                 auto customerTableID = customer::tableID;
                 tbl_customer_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
-                                                          customer::ValueComparator, MetaInitFuncGradus>>(
+                                                          customer::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(
                         customerTableID, partitionID));
 
                 auto customerNameIdxTableID = customer_name_idx::tableID;
                 tbl_customer_name_idx_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<customer_name_idx::key, customer_name_idx::value,
                                                           customer_name_idx::KeyComparator,
-                                                          customer_name_idx::ValueComparator, MetaInitFuncGradus>>(
+                                                          customer_name_idx::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(
                         customerNameIdxTableID, partitionID));
 
                 auto historyTableID = history::tableID;
                 tbl_history_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<history::key, history::value, history::KeyComparator,
-                                                          history::ValueComparator, MetaInitFuncGradus>>(historyTableID,
+                                                          history::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(historyTableID,
                                                                                                          partitionID));
 
                 auto newOrderTableID = new_order::tableID;
                 tbl_new_order_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
-                                                          new_order::ValueComparator, MetaInitFuncGradus>>(
+                                                          new_order::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(
                         newOrderTableID, partitionID));
 
                 auto orderTableID = order::tableID;
                 tbl_order_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<order::key, order::value, order::KeyComparator,
-                                                          order::ValueComparator, MetaInitFuncGradus>>(orderTableID,
+                                                          order::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(orderTableID,
                                                                                                        partitionID));
 
                 auto orderCustTableID = order_customer::tableID;
                 tbl_order_cust_vec.push_back(
                     std::make_unique<
                         CXLSWccTableBTreeOLC<order_customer::key, order_customer::value, order_customer::KeyComparator,
-                                             order_customer::ValueComparator, MetaInitFuncGradus>>(orderCustTableID,
+                                             order_customer::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(orderCustTableID,
                                                                                                    partitionID));
 
                 auto orderLineTableID = order_line::tableID;
                 tbl_order_line_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
-                                                          order_line::ValueComparator, MetaInitFuncGradus>>(
+                                                          order_line::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(
                         orderLineTableID, partitionID));
 
                 auto stockTableID = stock::tableID;
                 tbl_stock_vec.push_back(
                     std::make_unique<CXLSWccTableBTreeOLC<stock::key, stock::value, stock::KeyComparator,
-                                                          stock::ValueComparator, MetaInitFuncGradus>>(stockTableID,
+                                                          stock::ValueComparator, std::atomic<uint64_t>, MetaInitFuncGradus>>(stockTableID,
                                                                                                        partitionID));
             }
             auto itemTableID = item::tableID;
             tbl_item_vec.push_back(
                 std::make_unique<CXLSWccTableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator,
-                                               MetaInitFuncGradus>>(itemTableID, 0));
+                                               std::atomic<uint64_t>, MetaInitFuncGradus>>(itemTableID, 0));
         } else if (context.protocol == "TwoPLPasha") {
             for (auto partitionID = 0u; partitionID < partition_num; partitionID++) {
                 auto warehouseTableID = warehouse::tableID;
                 tbl_warehouse_vec.push_back(
                     std::make_unique<TableBTreeOLC<warehouse::key, warehouse::value, warehouse::KeyComparator,
-                                                   warehouse::ValueComparator, MetaInitFuncTwoPLPasha>>(warehouseTableID,
+                                                   warehouse::ValueComparator,std::atomic<uint64_t> , MetaInitFuncTwoPLPasha>>(warehouseTableID,
                                                                                                     partitionID));
 
                 auto districtTableID = district::tableID;
                 tbl_district_vec.push_back(
                     std::make_unique<TableBTreeOLC<district::key, district::value, district::KeyComparator,
-                                                   district::ValueComparator, MetaInitFuncTwoPLPasha>>(districtTableID,
+                                                   district::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(districtTableID,
                                                                                                    partitionID));
 
                 auto customerTableID = customer::tableID;
                 tbl_customer_vec.push_back(
                     std::make_unique<TableBTreeOLC<customer::key, customer::value, customer::KeyComparator,
-                                                   customer::ValueComparator, MetaInitFuncTwoPLPasha>>(customerTableID,
+                                                   customer::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(customerTableID,
                                                                                                    partitionID));
 
                 auto customerNameIdxTableID = customer_name_idx::tableID;
                 tbl_customer_name_idx_vec.push_back(
                     std::make_unique<TableBTreeOLC<customer_name_idx::key, customer_name_idx::value,
-                                                   customer_name_idx::KeyComparator, customer_name_idx::ValueComparator,
+                                                   customer_name_idx::KeyComparator, customer_name_idx::ValueComparator,std::atomic<uint64_t>,
                                                    MetaInitFuncTwoPLPasha>>(customerNameIdxTableID, partitionID));
 
                 auto historyTableID = history::tableID;
                 tbl_history_vec.push_back(
                     std::make_unique<TableBTreeOLC<history::key, history::value, history::KeyComparator,
-                                                   history::ValueComparator, MetaInitFuncTwoPLPasha>>(historyTableID,
+                                                   history::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(historyTableID,
                                                                                                   partitionID));
 
                 auto newOrderTableID = new_order::tableID;
                 tbl_new_order_vec.push_back(
                     std::make_unique<TableBTreeOLC<new_order::key, new_order::value, new_order::KeyComparator,
-                                                   new_order::ValueComparator, MetaInitFuncTwoPLPasha>>(newOrderTableID,
+                                                   new_order::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(newOrderTableID,
                                                                                                     partitionID));
 
                 auto orderTableID = order::tableID;
                 tbl_order_vec.push_back(std::make_unique<TableBTreeOLC<order::key, order::value, order::KeyComparator,
-                                                                       order::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                                                                       order::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(
                     orderTableID, partitionID));
 
                 auto orderCustTableID = order_customer::tableID;
                 tbl_order_cust_vec.push_back(
                     std::make_unique<
                         TableBTreeOLC<order_customer::key, order_customer::value, order_customer::KeyComparator,
-                                      order_customer::ValueComparator, MetaInitFuncTwoPLPasha>>(orderCustTableID,
+                                      order_customer::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(orderCustTableID,
                                                                                             partitionID));
 
                 auto orderLineTableID = order_line::tableID;
                 tbl_order_line_vec.push_back(
                     std::make_unique<TableBTreeOLC<order_line::key, order_line::value, order_line::KeyComparator,
-                                                   order_line::ValueComparator, MetaInitFuncTwoPLPasha>>(orderLineTableID,
+                                                   order_line::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(orderLineTableID,
                                                                                                      partitionID));
 
                 auto stockTableID = stock::tableID;
                 tbl_stock_vec.push_back(std::make_unique<TableBTreeOLC<stock::key, stock::value, stock::KeyComparator,
-                                                                       stock::ValueComparator, MetaInitFuncTwoPLPasha>>(
+                                                                       stock::ValueComparator,std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(
                     stockTableID, partitionID));
             }
             auto itemTableID = item::tableID;
             tbl_item_vec.push_back(
                 std::make_unique<TableBTreeOLC<item::key, item::value, item::KeyComparator, item::ValueComparator,
-                                               MetaInitFuncTwoPLPasha>>(itemTableID, 0));
+                                               std::atomic<uint64_t>, MetaInitFuncTwoPLPasha>>(itemTableID, 0));
         } else {
             CHECK(false) << "protocol " << context.protocol << " not supported in tpcc benchmark.";
         }
@@ -272,7 +272,7 @@ class Database {
             warehouse::key wh_max_key = warehouse::key(INT32_MAX);
             std::vector<ITable::row_entity> warehouse_scan_results;
 
-            auto warehouse_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+            auto warehouse_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                 if (warehouse_table->compare_key(key, &wh_max_key) > 0)
                     return true;
@@ -296,7 +296,7 @@ class Database {
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+            auto district_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
@@ -349,7 +349,7 @@ class Database {
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> district_scan_results;
 
-            auto district_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+            auto district_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
@@ -373,7 +373,7 @@ class Database {
             order::key order_max_key = order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> order_scan_results;
 
-            auto order_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+            auto order_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                             bool is_last_tuple) -> bool {
                 if (order_table->compare_key(key, &order_max_key) > 0)
                     return true;
@@ -396,7 +396,7 @@ class Database {
             new_order::key new_order_max_key = new_order::key(INT32_MAX, INT32_MAX, INT32_MAX);
             std::vector<ITable::row_entity> new_order_scan_results;
 
-            auto new_order_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+            auto new_order_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                 if (new_order_table->compare_key(key, &new_order_max_key) > 0)
                     return true;
@@ -420,7 +420,7 @@ class Database {
             order_line::key order_line_max_key = order_line::key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
             std::vector<ITable::row_entity> order_line_scan_results;
 
-            auto order_line_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+            auto order_line_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                  bool is_last_tuple) -> bool {
                 if (order_line_table->compare_key(key, &order_line_max_key) > 0)
                     return true;
@@ -546,7 +546,7 @@ class Database {
             dec >> district_key.D_W_ID >> district_key.D_ID;
 
             auto row = tbl_district_vec[district_key.D_W_ID - 1]->search(&district_key);
-            MetaDataType& tid = *std::get<0>(row);
+            MetaDataType& tid = *static_cast<MetaDataType*>(std::get<0>(row));
             tid.store(operation.tid);
             district::value& district_value = *static_cast<district::value*>(std::get<1>(row));
             dec >> district_value.D_NEXT_O_ID;
@@ -558,7 +558,7 @@ class Database {
                 dec >> stock_key.S_W_ID >> stock_key.S_I_ID;
 
                 auto row = tbl_stock_vec[stock_key.S_W_ID - 1]->search(&stock_key);
-                MetaDataType& tid = *std::get<0>(row);
+                MetaDataType& tid = *static_cast<MetaDataType*>(std::get<0>(row));
                 tid.store(operation.tid);
                 stock::value& stock_value = *static_cast<stock::value*>(std::get<1>(row));
 
@@ -573,7 +573,7 @@ class Database {
                 dec >> warehouse_key.W_ID;
 
                 auto row = tbl_warehouse_vec[warehouse_key.W_ID - 1]->search(&warehouse_key);
-                MetaDataType& tid = *std::get<0>(row);
+                MetaDataType& tid = *static_cast<MetaDataType*>(std::get<0>(row));
                 tid.store(operation.tid);
 
                 warehouse::value& warehouse_value = *static_cast<warehouse::value*>(std::get<1>(row));
@@ -588,7 +588,7 @@ class Database {
                 dec >> district_key.D_W_ID >> district_key.D_ID;
 
                 auto row = tbl_district_vec[district_key.D_W_ID - 1]->search(&district_key);
-                MetaDataType& tid = *std::get<0>(row);
+                MetaDataType& tid = *static_cast<MetaDataType*>(std::get<0>(row));
                 tid.store(operation.tid);
 
                 district::value& district_value = *static_cast<district::value*>(std::get<1>(row));
@@ -603,7 +603,7 @@ class Database {
                 dec >> customer_key.C_W_ID >> customer_key.C_D_ID >> customer_key.C_ID;
 
                 auto row = tbl_customer_vec[customer_key.C_W_ID - 1]->search(&customer_key);
-                MetaDataType& tid = *std::get<0>(row);
+                MetaDataType& tid = *static_cast<MetaDataType*>(std::get<0>(row));
                 tid.store(operation.tid);
 
                 customer::value& customer_value = *static_cast<customer::value*>(std::get<1>(row));
@@ -771,13 +771,13 @@ class Database {
     }
 
     void move_all_tables_into_cxl(
-        std::function<migration_result(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+        std::function<migration_result(ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         // disabled for now
         CHECK(0);
     }
 
     void move_non_part_tables_into_cxl(
-        std::function<migration_result(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+        std::function<migration_result(ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         // customer ID
         for (int i = 0; i < tbl_customer_vec.size(); i++) {
             tbl_customer_vec[i]->move_all_into_cxl(move_in_func);
@@ -1012,7 +1012,7 @@ class Database {
                 new_order::key max_key(NO_W_ID, i, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> new_order_scan_results;
 
-                auto local_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                auto local_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_key) > 0)
                         return true;
@@ -1117,7 +1117,7 @@ class Database {
                 order_customer::key max_order_customer_key(O_W_ID, i, j, MAX_ORDER_ID);
                 std::vector<ITable::row_entity> order_customer_scan_results;
 
-                auto local_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                auto local_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_customer_key) > 0)
                         return true;
@@ -1187,7 +1187,7 @@ class Database {
                 order_line::key max_order_line_key = order_line::key(OL_W_ID, i, j, MAX_ORDER_LINE_PER_ORDER);
                 std::vector<ITable::row_entity> order_line_scan_results;
 
-                auto local_scan_processor = [&](const void* key, std::atomic<uint64_t>* meta_ptr, void* data_ptr,
+                auto local_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                     if (table->compare_key(key, &max_order_line_key) > 0)
                         return true;

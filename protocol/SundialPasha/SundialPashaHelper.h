@@ -36,11 +36,11 @@ class SundialPashaHelper {
         : coordinator_id(coordinator_id), cxl_tbl_vecs(cxl_tbl_vecs) {}
 
     // Returns <rts, wts> of the tuple.
-    std::pair<uint64_t, uint64_t> read(const std::tuple<MetaDataType*, void*>& row,
+    std::pair<uint64_t, uint64_t> read(const std::tuple<void*, void*>& row,
                                        void* dest,
                                        std::size_t size,
                                        std::atomic<uint64_t>& local_cxl_access) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
         uint64_t rts = 0, wts = 0;
@@ -88,10 +88,10 @@ class SundialPashaHelper {
     }
 
     // Returns <rts, wts> of the tuple.
-    static bool write_lock(const std::tuple<MetaDataType*, void*>& row,
+    static bool write_lock(const std::tuple<void*, void*>& row,
                            std::pair<uint64_t, uint64_t>& rwts,
                            uint64_t transaction_id) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
         bool success = false;
@@ -147,8 +147,8 @@ class SundialPashaHelper {
     }
 
     static bool
-    renew_lease(const std::tuple<MetaDataType*, void*>& row, uint64_t wts, uint64_t commit_ts) {
-        MetaDataType& meta = *std::get<0>(row);
+    renew_lease(const std::tuple<void*, void*>& row, uint64_t wts, uint64_t commit_ts) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
         bool success = false;
@@ -201,7 +201,7 @@ class SundialPashaHelper {
         return success;
     }
 
-    static void replica_update(const std::tuple<MetaDataType*, void*>& row,
+    static void replica_update(const std::tuple<void*, void*>& row,
                                const void* value,
                                std::size_t value_size,
                                uint64_t commit_ts) {
@@ -215,12 +215,12 @@ class SundialPashaHelper {
         CHECK(0);
     }
 
-    void update(const std::tuple<MetaDataType*, void*>& row,
+    void update(const std::tuple<void*, void*>& row,
                 const void* value,
                 std::size_t value_size,
                 uint64_t commit_ts,
                 uint64_t transaction_id) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
 
@@ -262,8 +262,8 @@ class SundialPashaHelper {
         smeta->unlock();
     }
 
-    static void unlock(const std::tuple<MetaDataType*, void*>& row, uint64_t transaction_id) {
-        MetaDataType& meta = *std::get<0>(row);
+    static void unlock(const std::tuple<void*, void*>& row, uint64_t transaction_id) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
 
@@ -295,8 +295,8 @@ class SundialPashaHelper {
         smeta->unlock();
     }
 
-    static void mark_tuple_as_valid(const std::tuple<MetaDataType*, void*>& row) {
-        MetaDataType& meta = *std::get<0>(row);
+    static void mark_tuple_as_valid(const std::tuple<void*, void*>& row) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
 
@@ -363,10 +363,10 @@ class SundialPashaHelper {
 
     migration_result move_from_hashmap_to_shared_region(ITable* table,
                                                         const void* key,
-                                                        const std::tuple<MetaDataType*, void*>& row,
+                                                        const std::tuple<void*, void*>& row,
                                                         bool inc_ref_cnt,
                                                         void*& migration_policy_meta) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
         void* local_data = std::get<1>(row);
@@ -455,10 +455,10 @@ class SundialPashaHelper {
 
     migration_result move_from_btree_to_shared_region(ITable* table,
                                                       const void* key,
-                                                      const std::tuple<MetaDataType*, void*>& row,
+                                                      const std::tuple<void*, void*>& row,
                                                       bool inc_ref_cnt,
                                                       void*& migration_policy_meta) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
         void* local_data = std::get<1>(row);
@@ -610,7 +610,7 @@ class SundialPashaHelper {
     migration_result
     move_from_partition_to_shared_region(ITable* table,
                                          const void* key,
-                                         const std::tuple<MetaDataType*, void*>& row,
+                                         const std::tuple<void*, void*>& row,
                                          bool inc_ref_cnt,
                                          void*& migration_policy_meta) {
         migration_result res = migration_result::FAIL_OOM;
@@ -637,8 +637,8 @@ class SundialPashaHelper {
 
     bool move_from_hashmap_to_partition(ITable* table,
                                         const void* key,
-                                        const std::tuple<MetaDataType*, void*>& row) {
-        MetaDataType& meta = *std::get<0>(row);
+                                        const std::tuple<void*, void*>& row) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
         void* local_data = std::get<1>(row);
@@ -709,8 +709,8 @@ class SundialPashaHelper {
 
     bool move_from_btree_to_partition(ITable* table,
                                       const void* key,
-                                      const std::tuple<MetaDataType*, void*>& row) {
-        MetaDataType& meta = *std::get<0>(row);
+                                      const std::tuple<void*, void*>& row) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialPashaMetadataLocal* lmeta =
             reinterpret_cast<SundialPashaMetadataLocal*>(meta.load());
         void* local_data = std::get<1>(row);
@@ -828,7 +828,7 @@ class SundialPashaHelper {
 
     bool move_from_shared_region_to_partition(ITable* table,
                                               const void* key,
-                                              const std::tuple<MetaDataType*, void*>& row) {
+                                              const std::tuple<void*, void*>& row) {
         bool move_out_success = false;
 
         if (table->tableType() == ITable::HASHMAP) {

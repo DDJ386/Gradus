@@ -366,7 +366,7 @@ class TwoPLPashaMessageHandler {
         // do a scan to find all the tuples within the range plus the next tuple
         std::vector<ITable::row_entity> scan_results;
         auto scan_processor = [&](const void* key,
-                                  std::atomic<uint64_t>* meta_ptr,
+                                  void* meta_ptr,
                                   void* data_ptr,
                                   bool is_last_tuple) -> bool {
             DCHECK(key != nullptr);
@@ -411,8 +411,7 @@ class TwoPLPashaMessageHandler {
         // move in every tuple - the return value does not matter
         // note that we do NOT increase reference count here!
         for (int i = 0; i < scan_results.size(); i++) {
-            std::tuple<std::atomic<uint64_t>*, void*> row_tuple(scan_results[i].meta,
-                                                                scan_results[i].data);
+            std::tuple<void*, void*> row_tuple(scan_results[i].meta, scan_results[i].data);
             migration_manager->move_row_in(&table, scan_results[i].key, row_tuple, false);
         }
 

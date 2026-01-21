@@ -121,7 +121,7 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
 
             if (local_scan) {
                 auto local_scan_processor = [&](const void* key,
-                                                std::atomic<uint64_t>* meta_ptr,
+                                                void* meta_ptr,
                                                 void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                     CHECK(key != nullptr);

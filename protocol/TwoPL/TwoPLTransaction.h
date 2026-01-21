@@ -338,7 +338,7 @@ class TwoPLTransaction {
             }
 
             const TwoPLRWKey& readKey = readSet[i];
-            std::tuple<star::ITable::MetaDataType*, void*> cached_row;
+            std::tuple<void*, void*> cached_row;
             bool success = false, remote = false;
             auto tid = lock_request_handler(readKey.get_table_id(),
                                             readKey.get_partition_id(),
@@ -520,7 +520,7 @@ class TwoPLTransaction {
                            void*,
                            bool,
                            bool,
-                           std::tuple<star::ITable::MetaDataType*, void*>&,
+                           std::tuple<void*, void*>&,
                            bool&,
                            bool&)>
         lock_request_handler;

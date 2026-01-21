@@ -339,7 +339,7 @@ class TwoPLPashaTransaction {
             }
 
             const TwoPLPashaRWKey& readKey = readSet[i];
-            std::tuple<star::ITable::MetaDataType*, void*> cached_local_row;
+            std::tuple<void*, void*> cached_local_row;
             char* cached_migrated_row = nullptr;
             bool success = false, remote = false;
             auto tid = lock_request_handler(readKey.get_table_id(),
@@ -531,7 +531,7 @@ class TwoPLPashaTransaction {
                            void*,
                            bool,
                            bool,
-                           std::tuple<star::ITable::MetaDataType*, void*>&,
+                           std::tuple<void*, void*>&,
                            char*&,
                            bool&,
                            bool&)>

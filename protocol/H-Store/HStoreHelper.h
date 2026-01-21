@@ -15,7 +15,7 @@ class HStoreHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
 
-    static void read(const std::tuple<MetaDataType*, void*>& row, void* dest, std::size_t size) {
+    static void read(const std::tuple<void*, void*>& row, void* dest, std::size_t size) {
         void* src = std::get<1>(row);
         std::memcpy(dest, src, size);
         return;
@@ -40,7 +40,7 @@ class HStoreHelper {
 
     static uint64_t read_lock_max() { return READ_LOCK_BIT_MASK; }
 
-    static uint64_t read_lock(std::atomic<uint64_t>& a, bool& success) {
+    static uint64_t read_lock(MetaDataType& a, bool& success) {
         uint64_t old_value, new_value;
         do {
             old_value = a.load();
@@ -54,7 +54,7 @@ class HStoreHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t write_lock(std::atomic<uint64_t>& a, bool& success) {
+    static uint64_t write_lock(MetaDataType& a, bool& success) {
         uint64_t old_value = a.load();
         if (is_read_locked(old_value) || is_write_locked(old_value)) {
             success = false;
@@ -65,7 +65,7 @@ class HStoreHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t write_lock(std::atomic<uint64_t>& a) {
+    static uint64_t write_lock(MetaDataType& a) {
         uint64_t old_value, new_value;
 
         do {
@@ -79,7 +79,7 @@ class HStoreHelper {
         return remove_lock_bit(old_value);
     }
 
-    static void read_lock_release(std::atomic<uint64_t>& a) {
+    static void read_lock_release(MetaDataType& a) {
         uint64_t old_value, new_value;
         do {
             old_value = a.load();
@@ -89,7 +89,7 @@ class HStoreHelper {
         } while (!a.compare_exchange_weak(old_value, new_value));
     }
 
-    static void write_lock_release(std::atomic<uint64_t>& a) {
+    static void write_lock_release(MetaDataType& a) {
         uint64_t old_value, new_value;
         old_value = a.load();
         DCHECK(!is_read_locked(old_value));
@@ -99,7 +99,7 @@ class HStoreHelper {
         DCHECK(ok);
     }
 
-    static void write_lock_release(std::atomic<uint64_t>& a, uint64_t new_value) {
+    static void write_lock_release(MetaDataType& a, uint64_t new_value) {
         uint64_t old_value;
         old_value = a.load();
         DCHECK(!is_read_locked(old_value));

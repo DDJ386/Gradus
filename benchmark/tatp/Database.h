@@ -116,6 +116,7 @@ class Database {
                                                   tatp::subscriber::value,
                                                   tatp::subscriber::KeyComparator,
                                                   tatp::subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(subscriberTableID,
                                                                         partitionID));
             } else if (context.protocol == "SundialPasha") {
@@ -125,6 +126,7 @@ class Database {
                                                   tatp::subscriber::value,
                                                   tatp::subscriber::KeyComparator,
                                                   tatp::subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundialPasha>>(subscriberTableID,
                                                                              partitionID));
             } else if (context.protocol == "Gradus") {
@@ -134,6 +136,7 @@ class Database {
                                                   tatp::subscriber::value,
                                                   tatp::subscriber::KeyComparator,
                                                   tatp::subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncGradus>>(subscriberTableID,
                                                                        partitionID));
             } else if (context.protocol == "TwoPL") {
@@ -143,6 +146,7 @@ class Database {
                                                   tatp::subscriber::value,
                                                   tatp::subscriber::KeyComparator,
                                                   tatp::subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPL>>(subscriberTableID,
                                                                       partitionID));
             } else if (context.protocol == "TwoPLPasha") {
@@ -152,6 +156,7 @@ class Database {
                                                   tatp::subscriber::value,
                                                   tatp::subscriber::KeyComparator,
                                                   tatp::subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPLPasha>>(subscriberTableID,
                                                                            partitionID));
             } else if (context.protocol != "HStore") {
@@ -169,6 +174,7 @@ class Database {
                                                   tatp::sec_subscriber::value,
                                                   tatp::sec_subscriber::KeyComparator,
                                                   tatp::sec_subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(sec_subscriberTableID,
                                                                         partitionID));
             } else if (context.protocol == "SundialPasha") {
@@ -178,6 +184,7 @@ class Database {
                                                   tatp::sec_subscriber::value,
                                                   tatp::sec_subscriber::KeyComparator,
                                                   tatp::sec_subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundialPasha>>(sec_subscriberTableID,
                                                                              partitionID));
             } else if (context.protocol == "Gradus") {
@@ -187,6 +194,7 @@ class Database {
                                                   tatp::sec_subscriber::value,
                                                   tatp::sec_subscriber::KeyComparator,
                                                   tatp::sec_subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncGradus>>(sec_subscriberTableID,
                                                                        partitionID));
             } else if (context.protocol == "TwoPL") {
@@ -196,6 +204,7 @@ class Database {
                                                   tatp::sec_subscriber::value,
                                                   tatp::sec_subscriber::KeyComparator,
                                                   tatp::sec_subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPL>>(sec_subscriberTableID,
                                                                       partitionID));
             } else if (context.protocol == "TwoPLPasha") {
@@ -205,6 +214,7 @@ class Database {
                                                   tatp::sec_subscriber::value,
                                                   tatp::sec_subscriber::KeyComparator,
                                                   tatp::sec_subscriber::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPLPasha>>(sec_subscriberTableID,
                                                                            partitionID));
             } else if (context.protocol != "HStore") {
@@ -222,6 +232,7 @@ class Database {
                                                   tatp::access_info::value,
                                                   tatp::access_info::KeyComparator,
                                                   tatp::access_info::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(accessInfoTableID,
                                                                         partitionID));
             } else if (context.protocol == "SundialPasha") {
@@ -231,6 +242,7 @@ class Database {
                                                   tatp::access_info::value,
                                                   tatp::access_info::KeyComparator,
                                                   tatp::access_info::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundialPasha>>(accessInfoTableID,
                                                                              partitionID));
             } else if (context.protocol == "Gradus") {
@@ -240,6 +252,7 @@ class Database {
                                                   tatp::access_info::value,
                                                   tatp::access_info::KeyComparator,
                                                   tatp::access_info::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncGradus>>(accessInfoTableID,
                                                                        partitionID));
             } else if (context.protocol == "TwoPL") {
@@ -249,6 +262,7 @@ class Database {
                                                   tatp::access_info::value,
                                                   tatp::access_info::KeyComparator,
                                                   tatp::access_info::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPL>>(accessInfoTableID,
                                                                       partitionID));
             } else if (context.protocol == "TwoPLPasha") {
@@ -258,6 +272,7 @@ class Database {
                                                   tatp::access_info::value,
                                                   tatp::access_info::KeyComparator,
                                                   tatp::access_info::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPLPasha>>(accessInfoTableID,
                                                                            partitionID));
             } else if (context.protocol != "HStore") {
@@ -433,7 +448,7 @@ class Database {
 
     void move_all_tables_into_cxl(
         std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+            ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
                 tbl_vecs[i][j]->move_all_into_cxl(move_in_func);
@@ -443,7 +458,7 @@ class Database {
 
     void move_non_part_tables_into_cxl(
         std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+            ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
                 tbl_vecs[i][j]->move_all_into_cxl(move_in_func);

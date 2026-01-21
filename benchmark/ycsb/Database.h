@@ -114,12 +114,14 @@ class Database {
                                                    ycsb::value,
                                                    ycsb::KeyComparator,
                                                    ycsb::ValueComparator,
+                                                   std::atomic<uint64_t>,
                                                    MetaInitFuncSundial>>(ycsbTableID, partitionID));
             } else if (context.protocol == "SundialPasha") {
                 tbl_ycsb_vec.push_back(std::make_unique<TableBTreeOLC<ycsb::key,
                                                                       ycsb::value,
                                                                       ycsb::KeyComparator,
                                                                       ycsb::ValueComparator,
+                                                                      std::atomic<uint64_t>,
                                                                       MetaInitFuncSundialPasha>>(
                     ycsbTableID, partitionID));
             } else if (context.protocol == "Gradus") {
@@ -128,6 +130,7 @@ class Database {
                                                    ycsb::value,
                                                    ycsb::KeyComparator,
                                                    ycsb::ValueComparator,
+                                                   std::atomic<uint64_t>,
                                                    MetaInitFuncGradus>>(ycsbTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_ycsb_vec.push_back(
@@ -135,12 +138,14 @@ class Database {
                                                    ycsb::value,
                                                    ycsb::KeyComparator,
                                                    ycsb::ValueComparator,
+                                                   std::atomic<uint64_t>,
                                                    MetaInitFuncTwoPL>>(ycsbTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_ycsb_vec.push_back(std::make_unique<TableBTreeOLC<ycsb::key,
                                                                       ycsb::value,
                                                                       ycsb::KeyComparator,
                                                                       ycsb::ValueComparator,
+                                                                      std::atomic<uint64_t>,
                                                                       MetaInitFuncTwoPLPasha>>(
                     ycsbTableID, partitionID));
             } else if (context.protocol != "HStore") {
@@ -148,7 +153,8 @@ class Database {
                                                                      ycsb::key,
                                                                      ycsb::value,
                                                                      ycsb::KeyComparator,
-                                                                     ycsb::ValueComparator>>(
+                                                                     ycsb::ValueComparator,
+                                                                     std::atomic<uint64_t>>>(
                     ycsbTableID, partitionID));
             } else {
                 if (context.lotus_checkpoint
@@ -163,13 +169,13 @@ class Database {
                                                                            ycsb::key,
                                                                            ycsb::value,
                                                                            ycsb::KeyComparator,
-                                                                           ycsb::ValueComparator>>(
+                                                                           ycsb::ValueComparator,std::atomic<uint64_t>>>(
                         ycsbTableID, partitionID));
                 } else {
                     tbl_ycsb_vec.push_back(std::make_unique<HStoreTable<ycsb::key,
                                                                         ycsb::value,
                                                                         ycsb::KeyComparator,
-                                                                        ycsb::ValueComparator>>(
+                                                                        ycsb::ValueComparator,std::atomic<uint64_t>>>(
                         ycsbTableID, partitionID));
                 }
             }
@@ -316,7 +322,7 @@ class Database {
 
     void move_all_tables_into_cxl(
         std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+            ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
                 tbl_vecs[i][j]->move_all_into_cxl(move_in_func);
@@ -326,7 +332,7 @@ class Database {
 
     void move_non_part_tables_into_cxl(
         std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+            ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
                 tbl_vecs[i][j]->move_all_into_cxl(move_in_func);

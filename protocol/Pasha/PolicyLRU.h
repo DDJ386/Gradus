@@ -138,9 +138,9 @@ class PolicyLRU : public MigrationManager {
 
     PolicyLRU(
         std::function<migration_result(
-            ITable*, const void*, const std::tuple<std::atomic<uint64_t>*, void*>&, bool, void*&)>
+            ITable*, const void*, const std::tuple<void*, void*>&, bool, void*&)>
             move_from_partition_to_shared_region,
-        std::function<bool(ITable*, const void*, const std::tuple<std::atomic<uint64_t>*, void*>&)>
+        std::function<bool(ITable*, const void*, const std::tuple<void*, void*>&)>
             move_from_shared_region_to_partition,
         std::function<bool(ITable*, const void*, bool, bool&, void*&)>
             delete_and_update_next_key_info,
@@ -174,7 +174,7 @@ class PolicyLRU : public MigrationManager {
     void init_migration_policy_metadata(void* migration_policy_meta,
                                         ITable* table,
                                         const void* key,
-                                        const std::tuple<MetaDataType*, void*>& row,
+                                        const std::tuple<void*, void*>& row,
                                         uint64_t metadata_size) override {
         LRUMeta* lru_meta = reinterpret_cast<LRUMeta*>(migration_policy_meta);
         new (lru_meta) LRUMeta();
@@ -194,7 +194,7 @@ class PolicyLRU : public MigrationManager {
 
     migration_result move_row_in(ITable* table,
                                  const void* key,
-                                 const std::tuple<MetaDataType*, void*>& row,
+                                 const std::tuple<void*, void*>& row,
                                  bool inc_ref_cnt) override {
         LRUTracker& lru_tracker = lru_trackers[table->partitionID()];
         void* migration_policy_meta = nullptr;

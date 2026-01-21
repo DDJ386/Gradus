@@ -106,7 +106,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                          void* value,
                          bool local_index_read,
                          bool write_lock,
-                         std::tuple<star::ITable::MetaDataType*, void*>& cached_local_row,
+                         std::tuple<void*, void*>& cached_local_row,
                          char*& cached_migrated_row,
                          bool& success,
                          bool& remote) -> uint64_t {
@@ -244,7 +244,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                     bool scan_success = true; // it is possible that the range
                                               // is empty - we accept this case
                     auto local_scan_processor = [&](const void* key,
-                                                    std::atomic<uint64_t>* meta_ptr,
+                                                    void* meta_ptr,
                                                     void* data_ptr,
                                                     bool is_last_tuple) -> bool {
                         DCHECK(key != nullptr);
@@ -593,7 +593,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
 
                 if (local_scan) {
                     auto local_scan_processor = [&](const void* key,
-                                                    std::atomic<uint64_t>* meta_ptr,
+                                                    void* meta_ptr,
                                                     void* data_ptr,
                                                     bool is_last_tuple) -> bool {
                         DCHECK(key != nullptr);

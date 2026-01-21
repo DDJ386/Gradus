@@ -9,7 +9,9 @@
 #include "common/HashMap.h"
 #include "common/StringPiece.h"
 #include "common/btree_olc/BTreeOLC.h"
+#include <atomic>
 #include <bit>
+#include <cstdint>
 #include <thread>
 
 namespace star {
@@ -18,13 +20,13 @@ class ITable {
   public:
     enum { HASHMAP, BTREE };
 
-    using MetaDataType = std::atomic<uint64_t>;
+    // using MetaDataType = std::atomic<uint64_t>;
 
     class row_entity {
       public:
         row_entity() = default;
         row_entity(
-            const void* key, uint64_t key_size, MetaDataType* meta, void* data, uint64_t row_size)
+            const void* key, uint64_t key_size, void* meta, void* data, uint64_t row_size)
             : key_size(key_size), meta(meta), data(data), row_size(row_size) {
             memcpy(this->key, key, key_size);
         }
@@ -32,8 +34,8 @@ class ITable {
         static constexpr uint64_t max_key_size = 64;
         char key[max_key_size];
         uint64_t key_size;
-        MetaDataType* meta{nullptr};
-        void* data{nullptr};
+        void* meta{nullptr}; // MetadataType*
+        void* data{nullptr}; // DataType*
         uint64_t row_size;
     };
 
@@ -43,34 +45,33 @@ class ITable {
 
     virtual int compare_key(const void* a, const void* b) = 0;
 
-    virtual std::tuple<MetaDataType*, void*> search(const void* key) = 0;
+    virtual std::tuple<void*, void*> search(const void* key) = 0;
 
     virtual bool contains(const void* key) { return true; }
 
     virtual void* search_value(const void* key) = 0;
 
-    virtual MetaDataType* search_metadata(const void* key) = 0;
+    virtual void* search_metadata(const void* key) = 0;
 
     virtual void
     scan(const void* min_key,
-         std::function<bool(const void*, MetaDataType*, void*, bool)> scan_processor) = 0;
-
+         std::function<bool(const void*, void*, void*, bool)> scan_processor) = 0;
     virtual bool insert(const void* key, const void* value, bool is_placeholder = false) = 0;
 
     virtual bool
     insert_lock_next_key(const void* key,
                          const void* value,
-                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         std::function<bool(const void*, void*, void*)> next_key_processor,
                          bool is_placeholder = false) = 0;
 
     virtual bool
     insert_and_process_adjacent_tuples(const void* key,
                                        const void* value,
                                        std::function<bool(const void* prev_key,
-                                                          MetaDataType* prev_meta,
+                                                          void* prev_meta,
                                                           void* prev_data,
                                                           const void* next_key,
-                                                          MetaDataType* next_meta,
+                                                          void* next_meta,
                                                           void* next_data)> update_processor,
                                        bool is_placeholder = false) = 0;
 
@@ -134,7 +135,7 @@ class ITable {
     }
 
     virtual void move_all_into_cxl(
-        std::function<bool(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)>
+        std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)>
             move_in_func) {
         CHECK(0);
     }
@@ -150,12 +151,11 @@ template <std::size_t N,
           class ValueType,
           class KeyComparator,
           class ValueComparator,
+          class MetaDataType = std::atomic<uint64_t>,
           class MetaInitFunc = MetaInitFuncNothing,
           template<typename> typename Allocator = std::allocator>
 class TableHashMap : public ITable {
   public:
-    using MetaDataType = std::atomic<uint64_t>;
-
     virtual ~TableHashMap() override = default;
 
     TableHashMap(std::size_t tableID, std::size_t partitionID)
@@ -172,7 +172,7 @@ class TableHashMap : public ITable {
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType*, void*> search(const void* key) override {
+    std::tuple<void*, void*> search(const void* key) override {
         CHECK(contains(key) == true);
         const auto& k = *static_cast<const KeyType*>(key);
         CHECK(map_.contains(k) == true);
@@ -186,7 +186,7 @@ class TableHashMap : public ITable {
         return &std::get<1>(map_[k]);
     }
 
-    MetaDataType* search_metadata(const void* key) override {
+    void* search_metadata(const void* key) override {
         CHECK(contains(key) == true);
         const auto& k = *static_cast<const KeyType*>(key);
         return &std::get<0>(map_[k]);
@@ -198,7 +198,7 @@ class TableHashMap : public ITable {
     }
 
     void scan(const void* min_key,
-              std::function<bool(const void* key, MetaDataType* meta, void* data, bool)>
+              std::function<bool(const void* key, void* meta, void* data, bool)>
                   scan_processor) override {
         // hash table does not support scan
         CHECK(false) << "Hash table does not support scan";
@@ -221,7 +221,7 @@ class TableHashMap : public ITable {
     bool
     insert_lock_next_key(const void* key,
                          const void* value,
-                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         std::function<bool(const void*, void*, void*)> next_key_processor,
                          bool is_placeholder = false) override {
         CHECK(0);
     }
@@ -229,10 +229,10 @@ class TableHashMap : public ITable {
     bool insert_and_process_adjacent_tuples(const void* key,
                                             const void* value,
                                             std::function<bool(const void* prev_key,
-                                                               MetaDataType* prev_meta,
+                                                               void* prev_meta,
                                                                void* prev_data,
                                                                const void* next_key,
-                                                               MetaDataType* next_meta,
+                                                               void* next_meta,
                                                                void* next_data)> update_processor,
                                             bool is_placeholder = false) override {
         CHECK(0);
@@ -312,12 +312,12 @@ class TableHashMap : public ITable {
     int tableType() override { return HASHMAP; }
 
     void move_all_into_cxl(
-        std::function<bool(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)>
+        std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)>
             move_in_func) override {
         auto processor = [&](const KeyType& key, std::tuple<MetaDataType, ValueType>& row) {
-            MetaDataType* meta_ptr = &std::get<0>(row);
-            ValueType* data_ptr = &std::get<1>(row);
-            std::tuple<MetaDataType*, void*> row_tuple(meta_ptr, data_ptr);
+            void* meta_ptr = &std::get<0>(row);
+            void* data_ptr = &std::get<1>(row);
+            std::tuple<void*, void*> row_tuple(meta_ptr, data_ptr);
             bool ret = move_in_func(this, &key, row_tuple, false);
         };
 
@@ -335,27 +335,28 @@ template <std::size_t N,
           class ValueType,
           class KeyComparator,
           class ValueComparator,
+          class MetaDataType = std::atomic<uint64_t>,
           class MetaInitFunc = MetaInitFuncNothing>
-using CXLSWccTableHashMap = TableHashMap <N, KeyType, ValueType, KeyComparator, ValueComparator, MetaInitFunc, CXLSWccAllocator>;
+using CXLSWccTableHashMap = TableHashMap <N, KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType, MetaInitFunc, CXLSWccAllocator>;
 
 template <std::size_t N,
           class KeyType,
           class ValueType,
           class KeyComparator,
           class ValueComparator,
+          class MetaDataType = std::atomic<uint64_t>,
           class MetaInitFunc = MetaInitFuncNothing>
-using CXLHWccTableHashMap = TableHashMap <N, KeyType, ValueType, KeyComparator, ValueComparator, MetaInitFunc, CXLHWccAllocator>;
+using CXLHWccTableHashMap = TableHashMap <N, KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType, MetaInitFunc, CXLHWccAllocator>;
 
 template <class KeyType,
           class ValueType,
           class KeyComparator,
           class ValueComparator,
+          class MetaDataType = std::atomic<uint64_t>,
           class MetaInitFunc = MetaInitFuncNothing,
           template<typename> typename Allocator = std::allocator>
 class TableBTreeOLC : public ITable {
   public:
-    using MetaDataType = std::atomic<uint64_t>;
-
     static constexpr uint64_t update_threshold = 1024;
     static constexpr uint64_t leaf_page_size = 4096;
     static constexpr uint64_t inner_page_size = 4096;
@@ -414,14 +415,14 @@ class TableBTreeOLC : public ITable {
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType*, void*> search(const void* key) override {
+    std::tuple<void*, void*> search(const void* key) override {
         const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            MetaDataType* meta_ptr = static_cast<MetaDataType*>(&value.row->meta);
+            void* meta_ptr = static_cast<void*>(&value.row->meta);
             return std::make_tuple(meta_ptr, &value.row->data);
         } else {
             return std::make_tuple(nullptr, nullptr);
@@ -441,7 +442,7 @@ class TableBTreeOLC : public ITable {
         }
     }
 
-    MetaDataType* search_metadata(const void* key) override {
+    void* search_metadata(const void* key) override {
         const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
@@ -469,7 +470,7 @@ class TableBTreeOLC : public ITable {
 
     void
     scan(const void* min_key,
-         std::function<bool(const void*, MetaDataType*, void*, bool)> scan_processor) override {
+         std::function<bool(const void*, void*, void*, bool)> scan_processor) override {
         const auto& min_k = *static_cast<const KeyType*>(min_key);
 
         auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool is_last_tuple) -> bool {
@@ -516,7 +517,7 @@ class TableBTreeOLC : public ITable {
     bool
     insert_lock_next_key(const void* key,
                          const void* value,
-                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         std::function<bool(const void*, void*, void*)> next_key_processor,
                          bool is_placeholder = false) override {
         const auto& k = *static_cast<const KeyType*>(key);
         const auto& v = *static_cast<const ValueType*>(value);
@@ -552,10 +553,10 @@ class TableBTreeOLC : public ITable {
     bool insert_and_process_adjacent_tuples(const void* key,
                                             const void* value,
                                             std::function<bool(const void* prev_key,
-                                                               MetaDataType* prev_meta,
+                                                               void* prev_meta,
                                                                void* prev_data,
                                                                const void* next_key,
-                                                               MetaDataType* next_meta,
+                                                               void* next_meta,
                                                                void* next_data)> processor,
                                             bool is_placeholder = false) override {
         const auto& k = *static_cast<const KeyType*>(key);
@@ -634,15 +635,15 @@ class TableBTreeOLC : public ITable {
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta = std::bit_cast<void*>(prev_value->row->meta.load());
+                prev_meta = reinterpret_cast<void*>(prev_value->row->meta.load());
                 prev_data = &prev_value->row->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = std::bit_cast<void*>(cur_value->row->meta.load());
+                cur_meta = reinterpret_cast<void*>(cur_value->row->meta.load());
                 cur_data = &cur_value->row->data;
             }
             if (next_value != nullptr) {
-                next_meta = std::bit_cast<void*>(next_value->row->meta.load());
+                next_meta = reinterpret_cast<void*>(next_value->row->meta.load());
                 next_data = &next_value->row->data;
             }
 
@@ -651,7 +652,7 @@ class TableBTreeOLC : public ITable {
                              prev_data,
                              cur_key,
                              cur_meta,
-                             cur_value,
+                             cur_data,
                              next_key,
                              next_meta,
                              next_data);
@@ -760,12 +761,12 @@ class TableBTreeOLC : public ITable {
     int tableType() override { return BTREE; }
 
     void move_all_into_cxl(
-        std::function<bool(ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)>
+        std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)>
             move_in_func) override {
         auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool) -> bool {
-            MetaDataType* meta_ptr = &value.row->meta;
-            ValueType* data_ptr = &value.row->data;
-            std::tuple<MetaDataType*, void*> row_tuple(meta_ptr, data_ptr);
+            void* meta_ptr = &value.row->meta;
+            void* data_ptr = &value.row->data;
+            std::tuple<void*, void*> row_tuple(meta_ptr, data_ptr);
             bool ret = move_in_func(this, &key, row_tuple, false);
             return false;
         };
@@ -786,13 +787,13 @@ template <class KeyType,
           class ValueType,
           class KeyComparator,
           class ValueComparator,
+          class MetaDataType = std::atomic<uint64_t>,
           class MetaInitFunc = MetaInitFuncNothing>
-using CXLSWccTableBTreeOLC = TableBTreeOLC < KeyType, ValueType, KeyComparator, ValueComparator, MetaInitFunc, CXLSWccAllocator>;
+using CXLSWccTableBTreeOLC = TableBTreeOLC < KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType, MetaInitFunc, CXLSWccAllocator>;
 
-template <class KeyType, class ValueType, class KeyComparator, class ValueComparator>
+template <class KeyType, class ValueType, class KeyComparator, class ValueComparator,class MetaDataType = std::atomic<uint64_t>>
 class HStoreTable : public ITable {
   public:
-    using MetaDataType = std::atomic<uint64_t>;
 
     virtual ~HStoreTable() override = default;
 
@@ -810,7 +811,7 @@ class HStoreTable : public ITable {
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType*, void*> search(const void* key) override {
+    std::tuple<void*, void*> search(const void* key) override {
         CHECK(contains(key) == true);
         const auto& k = *static_cast<const KeyType*>(key);
         auto& v = map_[k];
@@ -823,7 +824,7 @@ class HStoreTable : public ITable {
         return &map_[k];
     }
 
-    MetaDataType* search_metadata(const void* key) override {
+    void* search_metadata(const void* key) override {
         static MetaDataType v;
         return &v;
     }
@@ -834,7 +835,7 @@ class HStoreTable : public ITable {
     }
 
     void scan(const void* min_key,
-              std::function<bool(const void* key, MetaDataType* meta, void* data, bool)>
+              std::function<bool(const void* key, void* meta, void* data, bool)>
                   scan_processor) override {
         // hash table does not support scan
         CHECK(0);
@@ -854,7 +855,7 @@ class HStoreTable : public ITable {
     bool
     insert_lock_next_key(const void* key,
                          const void* value,
-                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         std::function<bool(const void*, void*, void*)> next_key_processor,
                          bool is_placeholder = false) override {
         CHECK(0);
     }
@@ -862,10 +863,10 @@ class HStoreTable : public ITable {
     bool insert_and_process_adjacent_tuples(const void* key,
                                             const void* value,
                                             std::function<bool(const void* prev_key,
-                                                               MetaDataType* prev_meta,
+                                                               void* prev_meta,
                                                                void* prev_data,
                                                                const void* next_key,
-                                                               MetaDataType* next_meta,
+                                                               void* next_meta,
                                                                void* next_data)> update_processor,
                                             bool is_placeholder = false) override {
         CHECK(0);
@@ -950,11 +951,9 @@ class HStoreTable : public ITable {
     std::size_t partitionID_;
 };
 
-template <std::size_t N, class KeyType, class ValueType, class KeyComparator, class ValueComparator>
+template <std::size_t N, class KeyType, class ValueType, class KeyComparator, class ValueComparator, class MetaDataType = std::atomic<uint64_t>>
 class HStoreCOWTable : public ITable {
   public:
-    using MetaDataType = std::atomic<uint64_t>;
-
     virtual ~HStoreCOWTable() override = default;
 
     HStoreCOWTable(std::size_t tableID, std::size_t partitionID)
@@ -971,7 +970,7 @@ class HStoreCOWTable : public ITable {
         return KeyComparator()(k_a, k_b);
     }
 
-    std::tuple<MetaDataType*, void*> search(const void* key) override {
+    std::tuple<void*, void*> search(const void* key) override {
         CHECK(contains(key) == true);
         const auto& k = *static_cast<const KeyType*>(key);
         auto& v = map_[k];
@@ -984,7 +983,7 @@ class HStoreCOWTable : public ITable {
         return &map_[k];
     }
 
-    MetaDataType* search_metadata(const void* key) override {
+    void* search_metadata(const void* key) override {
         static MetaDataType v;
         return &v;
     }
@@ -995,7 +994,7 @@ class HStoreCOWTable : public ITable {
     }
 
     void scan(const void* min_key,
-              std::function<bool(const void* key, MetaDataType* meta, void* data, bool)>
+              std::function<bool(const void* key, void* meta, void* data, bool)>
                   scan_processor) override {
         // hash table does not support scan
         CHECK(0);
@@ -1015,7 +1014,7 @@ class HStoreCOWTable : public ITable {
     bool
     insert_lock_next_key(const void* key,
                          const void* value,
-                         std::function<bool(const void*, MetaDataType*, void*)> next_key_processor,
+                         std::function<bool(const void*, void*, void*)> next_key_processor,
                          bool is_placeholder = false) override {
         CHECK(0);
     }
@@ -1023,10 +1022,10 @@ class HStoreCOWTable : public ITable {
     bool insert_and_process_adjacent_tuples(const void* key,
                                             const void* value,
                                             std::function<bool(const void* prev_key,
-                                                               MetaDataType* prev_meta,
+                                                               void* prev_meta,
                                                                void* prev_data,
                                                                const void* next_key,
-                                                               MetaDataType* next_meta,
+                                                               void* next_meta,
                                                                void* next_data)> update_processor,
                                             bool is_placeholder = false) override {
         CHECK(0);

@@ -21,9 +21,9 @@ class MigrationManager {
 
     MigrationManager(
         std::function<migration_result(
-            ITable*, const void*, const std::tuple<std::atomic<uint64_t>*, void*>&, bool, void*&)>
+            ITable*, const void*, const std::tuple<void*, void*>&, bool, void*&)>
             move_from_partition_to_shared_region,
-        std::function<bool(ITable*, const void*, const std::tuple<std::atomic<uint64_t>*, void*>&)>
+        std::function<bool(ITable*, const void*, const std::tuple<void*, void*>&)>
             move_from_shared_region_to_partition,
         std::function<bool(ITable*, const void*, bool, bool&, void*&)>
             delete_and_update_next_key_info,
@@ -45,7 +45,7 @@ class MigrationManager {
         migrated_row_entity() = default;
         migrated_row_entity(ITable* table,
                             const void* key,
-                            const std::tuple<MetaDataType*, void*> row,
+                            const std::tuple<void*, void*> row,
                             uint64_t metadata_size)
             : table(table), metadata_size(metadata_size), local_row(row) {
             memcpy(this->key, key, table->key_size());
@@ -55,21 +55,21 @@ class MigrationManager {
         ITable* table{nullptr};
         char key[max_key_size];
         uint64_t metadata_size{0};
-        std::tuple<MetaDataType*, void*> local_row;
+        std::tuple<void*, void*> local_row;
         void* migration_manager_meta{nullptr};
     };
 
     virtual void init_migration_policy_metadata(void* migration_policy_meta,
                                                 ITable* table,
                                                 const void* key,
-                                                const std::tuple<MetaDataType*, void*>& row,
+                                                const std::tuple<void*, void*>& row,
                                                 uint64_t metadata_size) {}
 
     virtual void access_row(void* migration_policy_meta, uint64_t partition_id) {}
 
     virtual migration_result move_row_in(ITable* table,
                                          const void* key,
-                                         const std::tuple<MetaDataType*, void*>& row,
+                                         const std::tuple<void*, void*>& row,
                                          bool inc_ref_cnt) = 0;
     virtual bool move_row_out(uint64_t partition_id) = 0;
     virtual bool
@@ -78,11 +78,11 @@ class MigrationManager {
     // user-provided functions
     std::function<migration_result(ITable*,
                                    const void*,
-                                   const std::tuple<std::atomic<uint64_t>*, void*>&,
+                                   const std::tuple<void*, void*>&,
                                    bool inc_ref_cnt,
                                    void*&)>
         move_from_partition_to_shared_region;
-    std::function<bool(ITable*, const void*, const std::tuple<std::atomic<uint64_t>*, void*>&)>
+    std::function<bool(ITable*, const void*, const std::tuple<void*, void*>&)>
         move_from_shared_region_to_partition;
     std::function<bool(ITable*, const void*, bool, bool&, void*&)> delete_and_update_next_key_info;
 

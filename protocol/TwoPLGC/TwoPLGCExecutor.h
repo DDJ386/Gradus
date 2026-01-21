@@ -50,7 +50,7 @@ class TwoPLGCExecutor
                          void* value,
                          bool local_index_read,
                          bool write_lock,
-                         std::tuple<star::ITable::MetaDataType*, void*>& cached_row,
+                         std::tuple<void*, void*>& cached_row,
                          bool& success,
                          bool& remote) -> uint64_t {
             if (local_index_read) {
@@ -64,7 +64,7 @@ class TwoPLGCExecutor
             if (this->partitioner->has_master_partition(partition_id)) {
                 remote = false;
 
-                std::atomic<uint64_t>& tid = *table->search_metadata(key);
+                std::atomic<uint64_t>& tid = *static_cast<std::atomic<uint64_t>*>(std::get<0>(cached_row));
 
                 if (write_lock) {
                     TwoPLHelper::write_lock(tid, success);

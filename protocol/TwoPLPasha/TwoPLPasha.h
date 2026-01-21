@@ -78,7 +78,7 @@ template <class Database> class TwoPLPasha {
                     // release the read lock for the next row
                     if (insertKey.get_next_row_locked() == true) {
                         auto next_row_entity = insertKey.get_next_row_entity();
-                        std::atomic<uint64_t>* next_key_meta = next_row_entity.meta;
+                        std::atomic<uint64_t>* next_key_meta = static_cast<MetaDataType*>(next_row_entity.meta);
                         DCHECK(next_key_meta != nullptr);
                         TwoPLPashaHelper::write_lock_release(*next_key_meta);
                     }
@@ -113,7 +113,7 @@ template <class Database> class TwoPLPasha {
                                 cached_row, tableId, partitionId, readKey.get_key());
                         }
 
-                        TwoPLPashaHelper::read_lock_release(*std::get<0>(cached_row));
+                        TwoPLPashaHelper::read_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
                     } else {
                         char* migrated_row = readKey.get_cached_migrated_row();
                         DCHECK(migrated_row != nullptr);
@@ -134,7 +134,7 @@ template <class Database> class TwoPLPasha {
                                 cached_row, tableId, partitionId, readKey.get_key());
                         }
 
-                        TwoPLPashaHelper::write_lock_release(*std::get<0>(cached_row));
+                        TwoPLPashaHelper::write_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
                     } else {
                         char* migrated_row = readKey.get_cached_migrated_row();
                         DCHECK(migrated_row != nullptr);
@@ -158,7 +158,7 @@ template <class Database> class TwoPLPasha {
                 if (scanKey.get_next_row_locked() == true) {
                     if (partitioner.has_master_partition(partitionId)) {
                         auto next_row_entity = scanKey.get_next_row_entity();
-                        std::atomic<uint64_t>* meta = next_row_entity.meta;
+                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
                         DCHECK(meta != nullptr);
                         if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_READ) {
                             TwoPLPashaHelper::read_lock_release(*meta);
@@ -193,7 +193,7 @@ template <class Database> class TwoPLPasha {
                     // release read locks
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            std::atomic<uint64_t>* meta = scan_results[i].meta;
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
                             DCHECK(meta != nullptr);
                             TwoPLPashaHelper::read_lock_release(*meta);
                         }
@@ -210,7 +210,7 @@ template <class Database> class TwoPLPasha {
                     // release write locks
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            std::atomic<uint64_t>* meta = scan_results[i].meta;
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
                             DCHECK(meta != nullptr);
                             TwoPLPashaHelper::write_lock_release(*meta);
                         }
@@ -295,7 +295,7 @@ template <class Database> class TwoPLPasha {
                                 cached_row, tableId, partitionId, readKey.get_key());
                         }
 
-                        TwoPLPashaHelper::read_lock_release(*std::get<0>(cached_row));
+                        TwoPLPashaHelper::read_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
                     } else {
                         char* migrated_row = readKey.get_cached_migrated_row();
                         DCHECK(migrated_row != nullptr);
@@ -316,7 +316,7 @@ template <class Database> class TwoPLPasha {
                                 cached_row, tableId, partitionId, readKey.get_key());
                         }
 
-                        TwoPLPashaHelper::write_lock_release(*std::get<0>(cached_row));
+                        TwoPLPashaHelper::write_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
                     } else {
                         char* migrated_row = readKey.get_cached_migrated_row();
                         DCHECK(migrated_row != nullptr);
@@ -445,7 +445,7 @@ template <class Database> class TwoPLPasha {
 
                     // make the placeholder as valid
                     std::atomic<uint64_t>* meta =
-                        table->search_metadata(key); // cannot use cached row
+                       static_cast<TwoPLPashaHelper::MetaDataType*>(table->search_metadata(key)); // cannot use cached row
                     DCHECK(meta != nullptr);
                     TwoPLPashaHelper::modify_tuple_valid_bit(*meta, true);
                 } else {
@@ -515,7 +515,7 @@ template <class Database> class TwoPLPasha {
                     // make the placeholder as valid
                     auto key = insertKey.get_key();
                     std::atomic<uint64_t>* meta =
-                        table->search_metadata(key); // cannot use cached row
+                        static_cast<TwoPLPashaHelper::MetaDataType*>(table->search_metadata(key)); // cannot use cached row
                     DCHECK(meta != nullptr);
                     TwoPLPashaHelper::modify_tuple_valid_bit(*meta, true);
                 } else {
@@ -692,7 +692,7 @@ template <class Database> class TwoPLPasha {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
                             auto value = scan_results[i].data;
                             auto value_size = table->value_size();
-                            std::tuple<MetaDataType*, void*> row =
+                            std::tuple<void*, void*> row =
                                 std::make_tuple(scan_results[i].meta, scan_results[i].data);
                             DCHECK(std::get<0>(row) != nullptr && std::get<1>(row) != nullptr);
                             twopl_pasha_global_helper->update(row, value, value_size);
@@ -824,7 +824,7 @@ template <class Database> class TwoPLPasha {
                             cached_row, tableId, partitionId, readKey.get_key());
                     }
 
-                    TwoPLPashaHelper::read_lock_release(*std::get<0>(cached_row));
+                    TwoPLPashaHelper::read_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
                 } else {
                     char* migrated_row = readKey.get_cached_migrated_row();
                     DCHECK(migrated_row != nullptr);
@@ -847,7 +847,7 @@ template <class Database> class TwoPLPasha {
 
                     uint64_t epoch_version = generate_epoch_version(tid, cur_global_epoch);
                     twopl_pasha_global_helper->write_lock_release(
-                        *std::get<0>(cached_row), table->value_size(), epoch_version);
+                        *static_cast<MetaDataType*>(std::get<0>(cached_row)), table->value_size(), epoch_version);
                 } else {
                     char* migrated_row = readKey.get_cached_migrated_row();
                     auto tid = readKey.get_tid();
@@ -874,7 +874,7 @@ template <class Database> class TwoPLPasha {
                 if (insertKey.get_next_row_locked() == true) {
                     if (partitioner.has_master_partition(partitionId)) {
                         auto next_row_entity = insertKey.get_next_row_entity();
-                        std::atomic<uint64_t>* meta = next_row_entity.meta;
+                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
                         DCHECK(meta != nullptr);
                         twopl_pasha_global_helper->write_lock_release(
                             *meta, table->value_size(), commit_tid);
@@ -905,7 +905,7 @@ template <class Database> class TwoPLPasha {
                 if (scanKey.get_next_row_locked() == true) {
                     if (partitioner.has_master_partition(partitionId)) {
                         auto next_row_entity = scanKey.get_next_row_entity();
-                        std::atomic<uint64_t>* meta = next_row_entity.meta;
+                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
                         DCHECK(meta != nullptr);
                         if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_READ) {
                             TwoPLPashaHelper::read_lock_release(*meta);
@@ -942,7 +942,7 @@ template <class Database> class TwoPLPasha {
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                            std::atomic<uint64_t>* meta = scan_results[i].meta;
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
                             DCHECK(meta != nullptr);
                             TwoPLPashaHelper::read_lock_release(*meta);
                         }
@@ -958,7 +958,7 @@ template <class Database> class TwoPLPasha {
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                            std::atomic<uint64_t>* meta = scan_results[i].meta;
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
                             DCHECK(meta != nullptr);
                             // TODO: update epoch-version
                             TwoPLPashaHelper::write_lock_release(*meta);
@@ -976,7 +976,7 @@ template <class Database> class TwoPLPasha {
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                            std::atomic<uint64_t>* meta = scan_results[i].meta;
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
                             DCHECK(meta != nullptr);
                             // TODO: update epoch-version
                             TwoPLPashaHelper::write_lock_release(*meta);

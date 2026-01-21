@@ -15,8 +15,8 @@ class SiloHelper {
     using MetaDataType = std::atomic<uint64_t>;
 
     static uint64_t
-    read(const std::tuple<MetaDataType*, void*>& row, void* dest, std::size_t size) {
-        MetaDataType& tid = *std::get<0>(row);
+    read(const std::tuple<void*, void*>& row, void* dest, std::size_t size) {
+        MetaDataType& tid = *static_cast<MetaDataType*>(std::get<0>(row));
         void* src = std::get<1>(row);
 
         // read from a consistent view. read the value even it's locked by
@@ -32,7 +32,7 @@ class SiloHelper {
 
     static bool is_locked(uint64_t value) { return (value >> LOCK_BIT_OFFSET) & LOCK_BIT_MASK; }
 
-    static uint64_t lock(std::atomic<uint64_t>& a) {
+    static uint64_t lock(MetaDataType& a) {
         uint64_t oldValue, newValue;
         do {
             do {
@@ -44,7 +44,7 @@ class SiloHelper {
         return oldValue;
     }
 
-    static uint64_t lock(std::atomic<uint64_t>& a, bool& success) {
+    static uint64_t lock(MetaDataType& a, bool& success) {
         uint64_t oldValue = a.load();
 
         if (is_locked(oldValue)) {
@@ -56,7 +56,7 @@ class SiloHelper {
         return oldValue;
     }
 
-    static void unlock(std::atomic<uint64_t>& a) {
+    static void unlock(MetaDataType& a) {
         uint64_t oldValue = a.load();
         DCHECK(is_locked(oldValue));
         uint64_t newValue = remove_lock_bit(oldValue);
@@ -64,7 +64,7 @@ class SiloHelper {
         DCHECK(ok);
     }
 
-    static void unlock(std::atomic<uint64_t>& a, uint64_t newValue) {
+    static void unlock(MetaDataType& a, uint64_t newValue) {
         uint64_t oldValue = a.load();
         DCHECK(is_locked(oldValue));
         DCHECK(is_locked(newValue) == false);

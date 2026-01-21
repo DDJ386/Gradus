@@ -314,7 +314,7 @@ class TwoPLMessageHandler {
 
         const void* key = stringPiece.data();
         auto row = table.search(key);
-        std::atomic<uint64_t>* meta = std::get<0>(row);
+        std::atomic<uint64_t>* meta = static_cast<TwoPLHelper::MetaDataType*>(std::get<0>(row));
         CHECK(meta != nullptr);
 
         stringPiece.remove_prefix(key_size);
@@ -430,7 +430,7 @@ class TwoPLMessageHandler {
 
         const void* key = stringPiece.data();
         auto row = table.search(key);
-        std::atomic<uint64_t>* meta = std::get<0>(row);
+        std::atomic<uint64_t>* meta = static_cast<TwoPLHelper::MetaDataType*>(std::get<0>(row));
         CHECK(meta != nullptr);
 
         stringPiece.remove_prefix(key_size);
@@ -546,7 +546,7 @@ class TwoPLMessageHandler {
         Decoder dec(stringPiece);
         dec >> write_lock;
 
-        std::atomic<uint64_t>* meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = static_cast<TwoPLHelper::MetaDataType*>(table.search_metadata(key));
         CHECK(meta != nullptr);
 
         if (write_lock) {
@@ -813,7 +813,7 @@ class TwoPLMessageHandler {
 
         DCHECK(dec.size() == 0);
 
-        std::atomic<uint64_t>* meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = static_cast<TwoPLHelper::MetaDataType*>(table.search_metadata(key));
         CHECK(meta != nullptr);
 
         uint64_t last_tid = TwoPLHelper::write_lock(*meta);
@@ -909,7 +909,7 @@ class TwoPLMessageHandler {
         const void* key = stringPiece.data();
         stringPiece.remove_prefix(key_size);
 
-        std::atomic<uint64_t>* meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = static_cast<TwoPLHelper::MetaDataType*>(table.search_metadata(key));
         CHECK(meta != nullptr);
 
         TwoPLHelper::read_lock_release(*meta);
@@ -976,7 +976,7 @@ class TwoPLMessageHandler {
         Decoder dec(stringPiece);
         dec >> commit_tid;
 
-        std::atomic<uint64_t>* meta = table.search_metadata(key);
+        std::atomic<uint64_t>* meta = static_cast<TwoPLHelper::MetaDataType*>(table.search_metadata(key));
         CHECK(meta != nullptr);
         TwoPLHelper::write_lock_release(*meta, commit_tid);
 

@@ -197,7 +197,7 @@ class CalvinMessageHandler {
         const void* key = dec.bytes.data();
         auto row = table.search(key);
 
-        std::atomic<uint64_t>& meta = *std::get<0>(row);
+        std::atomic<uint64_t>& meta = *static_cast<CalvinHelper::MetaDataType*>(std::get<0>(row));
 
         //    DCHECK(CalvinHelper::is_read_locked(meta) ||
         //    CalvinHelper::is_write_locked(meta));

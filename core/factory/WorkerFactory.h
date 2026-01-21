@@ -51,7 +51,6 @@
 
 #include "protocol/Gradus/GradusExecutor.h"
 #include "protocol/Gradus/GradusTransaction.h"
-#include "protocol/Gradus/GradusOwnership.h"
 
 #include <unordered_set>
 

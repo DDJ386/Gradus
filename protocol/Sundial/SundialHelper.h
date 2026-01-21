@@ -36,8 +36,8 @@ class SundialHelper {
 
     // Returns <rts, wts> of the tuple.
     static std::pair<uint64_t, uint64_t>
-    read(const std::tuple<MetaDataType*, void*>& row, void* dest, std::size_t size) {
-        MetaDataType& meta = *std::get<0>(row);
+    read(const std::tuple<void*, void*>& row, void* dest, std::size_t size) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
         void* src = std::get<1>(row);
 
@@ -51,10 +51,10 @@ class SundialHelper {
     }
 
     // Returns <rts, wts> of the tuple.
-    static bool write_lock(const std::tuple<MetaDataType*, void*>& row,
+    static bool write_lock(const std::tuple<void*, void*>& row,
                            std::pair<uint64_t, uint64_t>& rwts,
                            uint64_t transaction_id) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
         bool success = false;
 
@@ -75,8 +75,8 @@ class SundialHelper {
     }
 
     static bool
-    renew_lease(const std::tuple<MetaDataType*, void*>& row, uint64_t wts, uint64_t commit_ts) {
-        MetaDataType& meta = *std::get<0>(row);
+    renew_lease(const std::tuple<void*, void*>& row, uint64_t wts, uint64_t commit_ts) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
         bool success = false;
 
@@ -96,19 +96,19 @@ class SundialHelper {
         return success;
     }
 
-    static void replica_update(const std::tuple<MetaDataType*, void*>& row,
+    static void replica_update(const std::tuple<void*, void*>& row,
                                const void* value,
                                std::size_t value_size,
                                uint64_t commit_ts) {
         CHECK(0);
     }
 
-    static void update(const std::tuple<MetaDataType*, void*>& row,
+    static void update(const std::tuple<void*, void*>& row,
                        const void* value,
                        std::size_t value_size,
                        uint64_t commit_ts,
                        uint64_t transaction_id) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
         void* data_ptr = std::get<1>(row);
 
@@ -120,12 +120,12 @@ class SundialHelper {
         lmeta->unlock();
     }
 
-    static void update_unlock(const std::tuple<MetaDataType*, void*>& row,
+    static void update_unlock(const std::tuple<void*, void*>& row,
                               const void* value,
                               std::size_t value_size,
                               uint64_t commit_ts,
                               uint64_t transaction_id) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
         void* data_ptr = std::get<1>(row);
 
@@ -138,8 +138,8 @@ class SundialHelper {
         lmeta->unlock();
     }
 
-    static void unlock(const std::tuple<MetaDataType*, void*>& row, uint64_t transaction_id) {
-        MetaDataType& meta = *std::get<0>(row);
+    static void unlock(const std::tuple<void*, void*>& row, uint64_t transaction_id) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
 
         lmeta->lock();
@@ -149,8 +149,8 @@ class SundialHelper {
         lmeta->unlock();
     }
 
-    static void mark_tuple_as_valid(const std::tuple<MetaDataType*, void*>& row) {
-        MetaDataType& meta = *std::get<0>(row);
+    static void mark_tuple_as_valid(const std::tuple<void*, void*>& row) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(meta.load());
 
         lmeta->lock();

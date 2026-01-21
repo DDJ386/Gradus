@@ -62,8 +62,8 @@ class CalvinHelper {
         return partition_id / replica_group_size % n_lock_manager;
     }
 
-    static void read(const std::tuple<MetaDataType*, void*>& row, void* dest, std::size_t size) {
-        MetaDataType& tid = *std::get<0>(row);
+    static void read(const std::tuple<void*, void*>& row, void* dest, std::size_t size) {
+        MetaDataType& tid = *static_cast<MetaDataType*>(std::get<0>(row));
         void* src = std::get<1>(row);
         std::memcpy(dest, src, size);
     }
@@ -92,7 +92,7 @@ class CalvinHelper {
 
     static uint64_t read_lock_max() { return READ_LOCK_BIT_MASK; }
 
-    static uint64_t read_lock(std::atomic<uint64_t>& a) {
+    static uint64_t read_lock(MetaDataType& a) {
         uint64_t old_value, new_value;
         do {
             do {
@@ -103,7 +103,7 @@ class CalvinHelper {
         return remove_lock_bit(old_value);
     }
 
-    static uint64_t write_lock(std::atomic<uint64_t>& a) {
+    static uint64_t write_lock(MetaDataType& a) {
         uint64_t old_value, new_value;
 
         do {
@@ -117,7 +117,7 @@ class CalvinHelper {
         return remove_lock_bit(old_value);
     }
 
-    static void read_lock_release(std::atomic<uint64_t>& a) {
+    static void read_lock_release(MetaDataType& a) {
         uint64_t old_value, new_value;
         do {
             old_value = a.load();
@@ -127,7 +127,7 @@ class CalvinHelper {
         } while (!a.compare_exchange_weak(old_value, new_value));
     }
 
-    static void write_lock_release(std::atomic<uint64_t>& a) {
+    static void write_lock_release(MetaDataType& a) {
         uint64_t old_value, new_value;
         old_value = a.load();
         DCHECK(!is_read_locked(old_value));

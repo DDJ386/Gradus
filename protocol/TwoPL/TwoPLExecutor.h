@@ -50,7 +50,7 @@ class TwoPLExecutor : public Executor<Workload, TwoPL<typename Workload::Databas
                          void* value,
                          bool local_index_read,
                          bool write_lock,
-                         std::tuple<star::ITable::MetaDataType*, void*>& cached_row,
+                         std::tuple<void*, void*>& cached_row,
                          bool& success,
                          bool& remote) -> uint64_t {
             if (local_index_read) {
@@ -129,7 +129,7 @@ class TwoPLExecutor : public Executor<Workload, TwoPL<typename Workload::Databas
                 bool scan_success = true; // it is possible that the range is
                                           // empty - we accept this case
                 auto local_scan_processor = [&](const void* key,
-                                                std::atomic<uint64_t>* meta_ptr,
+                                                void* meta_ptr,
                                                 void* data_ptr,
                                                 bool is_last_tuple) -> bool {
                     CHECK(key != nullptr);
@@ -227,7 +227,7 @@ class TwoPLExecutor : public Executor<Workload, TwoPL<typename Workload::Databas
 
             if (local_insert) {
                 auto local_next_key_processor = [&](const void* next_key,
-                                                    std::atomic<uint64_t>* meta_ptr,
+                                                    void* meta_ptr,
                                                     void* data_ptr) -> bool {
                     CHECK(key != nullptr);
                     CHECK(meta_ptr != nullptr);

@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <glog/logging.h>
 #include <thread>
 #include <unordered_map>
@@ -114,6 +115,7 @@ class Database {
                                                   smallbank::savings::value,
                                                   smallbank::savings::KeyComparator,
                                                   smallbank::savings::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(savingsTableID,
                                                                         partitionID));
             } else if (context.protocol == "SundialPasha") {
@@ -123,6 +125,7 @@ class Database {
                                                   smallbank::savings::value,
                                                   smallbank::savings::KeyComparator,
                                                   smallbank::savings::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundialPasha>>(savingsTableID,
                                                                              partitionID));
             } else if (context.protocol == "Gradus") {
@@ -132,6 +135,7 @@ class Database {
                                                   smallbank::savings::value,
                                                   smallbank::savings::KeyComparator,
                                                   smallbank::savings::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncGradus>>(savingsTableID,
                                                                        partitionID));
             } else if (context.protocol == "TwoPL") {
@@ -141,6 +145,7 @@ class Database {
                                                   smallbank::savings::value,
                                                   smallbank::savings::KeyComparator,
                                                   smallbank::savings::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPL>>(savingsTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_savings_vec.push_back(
@@ -149,6 +154,7 @@ class Database {
                                                   smallbank::savings::value,
                                                   smallbank::savings::KeyComparator,
                                                   smallbank::savings::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPLPasha>>(savingsTableID,
                                                                            partitionID));
             } else if (context.protocol != "HStore") {
@@ -166,6 +172,7 @@ class Database {
                                                   smallbank::checking::value,
                                                   smallbank::checking::KeyComparator,
                                                   smallbank::checking::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(checkingTableID,
                                                                         partitionID));
             } else if (context.protocol == "SundialPasha") {
@@ -175,6 +182,7 @@ class Database {
                                                   smallbank::checking::value,
                                                   smallbank::checking::KeyComparator,
                                                   smallbank::checking::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncSundialPasha>>(checkingTableID,
                                                                              partitionID));
             } else if (context.protocol == "Gradus") {
@@ -184,6 +192,7 @@ class Database {
                                                   smallbank::checking::value,
                                                   smallbank::checking::KeyComparator,
                                                   smallbank::checking::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncGradus>>(checkingTableID,
                                                                        partitionID));
             } else if (context.protocol == "TwoPL") {
@@ -193,6 +202,7 @@ class Database {
                                                   smallbank::checking::value,
                                                   smallbank::checking::KeyComparator,
                                                   smallbank::checking::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPL>>(checkingTableID,
                                                                       partitionID));
             } else if (context.protocol == "TwoPLPasha") {
@@ -202,6 +212,7 @@ class Database {
                                                   smallbank::checking::value,
                                                   smallbank::checking::KeyComparator,
                                                   smallbank::checking::ValueComparator,
+                                                  std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPLPasha>>(checkingTableID,
                                                                            partitionID));
             } else if (context.protocol != "HStore") {
@@ -332,7 +343,7 @@ class Database {
 
     void move_all_tables_into_cxl(
         std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+            ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
                 tbl_vecs[i][j]->move_all_into_cxl(move_in_func);
@@ -342,7 +353,7 @@ class Database {
 
     void move_non_part_tables_into_cxl(
         std::function<migration_result(
-            ITable*, const void*, std::tuple<MetaDataType*, void*>&, bool)> move_in_func) {
+            ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) {
         for (int i = 0; i < tbl_vecs.size(); i++) {
             for (int j = 0; j < tbl_vecs[i].size(); j++) {
                 tbl_vecs[i][j]->move_all_into_cxl(move_in_func);

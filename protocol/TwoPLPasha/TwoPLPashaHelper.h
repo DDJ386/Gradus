@@ -35,11 +35,11 @@ class TwoPLPashaHelper {
                      std::vector<std::vector<CXLTableBase*>>& cxl_tbl_vecs)
         : coordinator_id(coordinator_id), context(context), cxl_tbl_vecs(cxl_tbl_vecs) {}
 
-    uint64_t read(const std::tuple<MetaDataType*, void*>& row,
+    uint64_t read(const std::tuple<void*, void*>& row,
                   void* dest,
                   std::size_t size,
                   std::atomic<uint64_t>& local_cxl_access) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t tid_ = 0;
 
@@ -77,8 +77,8 @@ class TwoPLPashaHelper {
     }
 
     void
-    update(const std::tuple<MetaDataType*, void*>& row, const void* value, std::size_t value_size) {
-        MetaDataType& meta = *std::get<0>(row);
+    update(const std::tuple<void*, void*>& row, const void* value, std::size_t value_size) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
 
         lmeta->lock();
@@ -147,7 +147,7 @@ class TwoPLPashaHelper {
         value &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET);
     }
 
-    uint64_t read_lock(std::atomic<uint64_t>& meta, void* data_ptr, uint64_t size, bool& success) {
+    uint64_t read_lock(MetaDataType& meta, void* data_ptr, uint64_t size, bool& success) {
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
         uint64_t tid = 0;
@@ -231,12 +231,12 @@ class TwoPLPashaHelper {
         return tid;
     }
 
-    uint64_t take_read_lock_and_read(const std::tuple<MetaDataType*, void*>& row,
+    uint64_t take_read_lock_and_read(const std::tuple<void*, void*>& row,
                                      void* dest,
                                      std::size_t size,
                                      bool& success,
                                      std::atomic<uint64_t>& local_cxl_access) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
         uint64_t tid = 0;
@@ -426,7 +426,7 @@ class TwoPLPashaHelper {
         return tid;
     }
 
-    uint64_t write_lock(std::atomic<uint64_t>& meta, void* data_ptr, uint64_t size, bool& success) {
+    uint64_t write_lock(MetaDataType& meta, void* data_ptr, uint64_t size, bool& success) {
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
         uint64_t tid = 0;
@@ -509,12 +509,12 @@ class TwoPLPashaHelper {
         return tid;
     }
 
-    uint64_t take_write_lock_and_read(const std::tuple<MetaDataType*, void*>& row,
+    uint64_t take_write_lock_and_read(const std::tuple<void*, void*>& row,
                                       void* dest,
                                       std::size_t size,
                                       bool& success,
                                       std::atomic<uint64_t>& local_cxl_access) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
         uint64_t tid = 0;
@@ -701,7 +701,7 @@ class TwoPLPashaHelper {
         return tid;
     }
 
-    static void read_lock_release(std::atomic<uint64_t>& meta) {
+    static void read_lock_release(MetaDataType& meta) {
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
@@ -739,7 +739,7 @@ class TwoPLPashaHelper {
         smeta->unlock();
     }
 
-    static void write_lock_release(std::atomic<uint64_t>& meta) {
+    static void write_lock_release(MetaDataType& meta) {
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
 
@@ -776,7 +776,7 @@ class TwoPLPashaHelper {
         smeta->unlock();
     }
 
-    void write_lock_release(std::atomic<uint64_t>& meta, uint64_t size, uint64_t new_value) {
+    void write_lock_release(MetaDataType& meta, uint64_t size, uint64_t new_value) {
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0;
 
@@ -828,7 +828,7 @@ class TwoPLPashaHelper {
         smeta->unlock();
     }
 
-    static void modify_tuple_valid_bit(std::atomic<uint64_t>& meta, bool is_valid) {
+    static void modify_tuple_valid_bit(MetaDataType& meta, bool is_valid) {
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
 
         lmeta->lock();
@@ -892,11 +892,11 @@ class TwoPLPashaHelper {
 
     // used for modelling the overhead of always go through the CXL indexes for
     // local search
-    void model_cxl_search_overhead(const std::tuple<MetaDataType*, void*>& row,
+    void model_cxl_search_overhead(const std::tuple<void*, void*>& row,
                                    std::size_t table_id,
                                    std::size_t partition_id,
                                    const void* key) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
 
         lmeta->lock();
@@ -976,10 +976,10 @@ class TwoPLPashaHelper {
 
     migration_result move_from_hashmap_to_shared_region(ITable* table,
                                                         const void* key,
-                                                        const std::tuple<MetaDataType*, void*>& row,
+                                                        const std::tuple<void*, void*>& row,
                                                         bool inc_ref_cnt,
                                                         void*& migration_policy_meta) {
-        MetaDataType& meta = *std::get<0>(row);
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         void* local_data = std::get<1>(row);
         bool insert_ret = false;
@@ -1105,7 +1105,7 @@ class TwoPLPashaHelper {
 
     migration_result move_from_btree_to_shared_region(ITable* table,
                                                       const void* key,
-                                                      const std::tuple<MetaDataType*, void*>& row,
+                                                      const std::tuple<void*, void*>& row,
                                                       bool inc_ref_cnt,
                                                       void*& migration_policy_meta) {
         bool insert_ret = false;
@@ -1353,7 +1353,7 @@ class TwoPLPashaHelper {
     migration_result
     move_from_partition_to_shared_region(ITable* table,
                                          const void* key,
-                                         const std::tuple<MetaDataType*, void*>& row,
+                                         const std::tuple<void*, void*>& row,
                                          bool inc_ref_cnt,
                                          void*& migration_policy_meta) {
         migration_result res = migration_result::FAIL_OOM;
@@ -1385,8 +1385,8 @@ class TwoPLPashaHelper {
 
     bool move_from_hashmap_to_partition(ITable* table,
                                         const void* key,
-                                        const std::tuple<MetaDataType*, void*>& row) {
-        MetaDataType& meta = *std::get<0>(row);
+                                        const std::tuple<void*, void*>& row) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         void* local_data = std::get<1>(row);
         bool ret = false;
@@ -1473,7 +1473,7 @@ class TwoPLPashaHelper {
 
     bool move_from_btree_to_partition(ITable* table,
                                       const void* key,
-                                      const std::tuple<MetaDataType*, void*>& row) {
+                                      const std::tuple<void*, void*>& row) {
         bool move_out_success = false;
         bool ret = false;
 
@@ -1619,7 +1619,7 @@ class TwoPLPashaHelper {
 
     bool move_from_shared_region_to_partition(ITable* table,
                                               const void* key,
-                                              const std::tuple<MetaDataType*, void*>& row) {
+                                              const std::tuple<void*, void*>& row) {
         bool move_out_success = false;
 
         if (this->context.enable_phantom_detection == true) {
@@ -1651,17 +1651,17 @@ class TwoPLPashaHelper {
                                          bool require_lock_next_key,
                                          ITable::row_entity& next_row_entity) {
         auto adjacent_tuples_processor = [&](const void* prev_key,
-                                             MetaDataType* prev_meta,
+                                             void* prev_meta,
                                              void* prev_data,
                                              const void* next_key,
-                                             MetaDataType* next_meta,
+                                             void* next_meta,
                                              void* next_data) -> bool {
             TwoPLPashaMetadataLocal *prev_lmeta = nullptr, *next_lmeta = nullptr;
             if (prev_meta != nullptr) {
-                prev_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(prev_meta->load());
+                prev_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(static_cast<MetaDataType*>(prev_meta)->load());
             }
             if (next_meta != nullptr) {
-                next_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(next_meta->load());
+                next_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(static_cast<MetaDataType*>(next_meta)->load());
             }
 
             if (require_lock_next_key == true) {
