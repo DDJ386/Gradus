@@ -111,17 +111,17 @@ class ITable {
 
     virtual void serialize_value(Encoder& enc, const void* value) = 0;
 
-    virtual std::size_t key_size() = 0;
+    virtual std::size_t key_size() const = 0;
 
-    virtual std::size_t value_size() = 0;
+    virtual std::size_t value_size() const = 0;
 
-    virtual std::size_t field_size() = 0;
+    virtual std::size_t field_size() const = 0;
 
-    virtual std::size_t tableID() = 0;
+    virtual std::size_t tableID() const = 0;
 
-    virtual std::size_t partitionID() = 0;
+    virtual std::size_t partitionID() const = 0;
 
-    virtual int tableType() = 0;
+    virtual int tableType() const = 0;
 
     virtual void turn_on_cow() {}
 
@@ -212,7 +212,7 @@ class TableHashMap : public ITable {
         bool ok = map_.contains(k);
         DCHECK(ok == false);
         auto& row = map_[k];
-        std::get<0>(row).store(MetaInitFunc()());
+        std::get<0>(row) = MetaInitFunc()();
         std::get<1>(row) = v;
 
         return true;
@@ -299,17 +299,17 @@ class TableHashMap : public ITable {
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
     }
 
-    std::size_t key_size() override { return sizeof(KeyType); }
+    std::size_t key_size() const override { return sizeof(KeyType); }
 
-    std::size_t value_size() override { return sizeof(ValueType); }
+    std::size_t value_size() const override { return sizeof(ValueType); }
 
-    std::size_t field_size() override { return ClassOf<ValueType>::size(); }
+    std::size_t field_size() const override { return ClassOf<ValueType>::size(); }
 
-    std::size_t tableID() override { return tableID_; }
+    std::size_t tableID() const override { return tableID_; }
 
-    std::size_t partitionID() override { return partitionID_; }
+    std::size_t partitionID() const override { return partitionID_; }
 
-    int tableType() override { return HASHMAP; }
+    int tableType() const override { return HASHMAP; }
 
     void move_all_into_cxl(
         std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)>
@@ -498,7 +498,7 @@ class TableBTreeOLC : public ITable {
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct* row = new ValueStruct;
+        ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
         CHECK(row != nullptr);
         row->meta = MetaInitFunc()(is_tuple_valid);
         row->data = v;
@@ -534,7 +534,7 @@ class TableBTreeOLC : public ITable {
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct* row = new ValueStruct;
+        ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
         CHECK(row != nullptr);
         row->meta = MetaInitFunc()(is_tuple_valid);
         row->data = v;
@@ -567,7 +567,7 @@ class TableBTreeOLC : public ITable {
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct* row = new ValueStruct;
+        ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
         CHECK(row != nullptr);
         row->meta = MetaInitFunc()(is_tuple_valid);
         row->data = v;
@@ -748,17 +748,17 @@ class TableBTreeOLC : public ITable {
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
     }
 
-    std::size_t key_size() override { return sizeof(KeyType); }
+    std::size_t key_size() const override { return sizeof(KeyType); }
 
-    std::size_t value_size() override { return sizeof(ValueType); }
+    std::size_t value_size() const override { return sizeof(ValueType); }
 
-    std::size_t field_size() override { return ClassOf<ValueType>::size(); }
+    std::size_t field_size() const override { return ClassOf<ValueType>::size(); }
 
-    std::size_t tableID() override { return tableID_; }
+    std::size_t tableID() const override { return tableID_; }
 
-    std::size_t partitionID() override { return partitionID_; }
+    std::size_t partitionID() const override { return partitionID_; }
 
-    int tableType() override { return BTREE; }
+    int tableType() const override { return BTREE; }
 
     void move_all_into_cxl(
         std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)>
@@ -933,17 +933,17 @@ class HStoreTable : public ITable {
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
     }
 
-    std::size_t key_size() override { return sizeof(KeyType); }
+    std::size_t key_size() const override { return sizeof(KeyType); }
 
-    std::size_t value_size() override { return sizeof(ValueType); }
+    std::size_t value_size() const override { return sizeof(ValueType); }
 
-    std::size_t field_size() override { return ClassOf<ValueType>::size(); }
+    std::size_t field_size() const override { return ClassOf<ValueType>::size(); }
 
-    std::size_t tableID() override { return tableID_; }
+    std::size_t tableID() const override { return tableID_; }
 
-    std::size_t partitionID() override { return partitionID_; }
+    std::size_t partitionID() const override { return partitionID_; }
 
-    int tableType() override { return HASHMAP; }
+    int tableType() const override { return HASHMAP; }
 
   private:
     UnsafeHashMap<KeyType, ValueType> map_;
@@ -1103,17 +1103,17 @@ class HStoreCOWTable : public ITable {
         DCHECK(enc.size() - size == ClassOf<ValueType>::size());
     }
 
-    std::size_t key_size() override { return sizeof(KeyType); }
+    std::size_t key_size() const override { return sizeof(KeyType); }
 
-    std::size_t value_size() override { return sizeof(ValueType); }
+    std::size_t value_size() const override { return sizeof(ValueType); }
 
-    std::size_t field_size() override { return ClassOf<ValueType>::size(); }
+    std::size_t field_size() const override { return ClassOf<ValueType>::size(); }
 
-    std::size_t tableID() override { return tableID_; }
+    std::size_t tableID() const override { return tableID_; }
 
-    std::size_t partitionID() override { return partitionID_; }
+    std::size_t partitionID() const override { return partitionID_; }
 
-    int tableType() override { return HASHMAP; }
+    int tableType() const override { return HASHMAP; }
 
     virtual void turn_on_cow() override {
         CHECK(cow == false);
