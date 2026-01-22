@@ -12,7 +12,9 @@
 #include <functional>
 #include <glog/logging.h>
 #include <mutex>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 namespace star {
 
@@ -42,7 +44,8 @@ class HashMap {
                         bucketNo(key));
     }
 
-    bool insert(const KeyType& key, const ValueType& value) {
+    bool insert(const KeyType& key, const ValueType& value)
+    requires(std::is_copy_assignable_v<ValueType> && std::is_copy_constructible_v<ValueType>) {
         return _applyAt(
             [&key, &value](hashmap_t& map) {
                 if (map.contains(key)) {
@@ -50,6 +53,29 @@ class HashMap {
                 }
                 map[key] = value;
                 return true;
+            },
+            bucketNo(key));
+    }
+
+    template <class... Args> bool emplace(Args... args) {
+        const auto& key = std::get<0>(std::forward_as_tuple(args...));
+        return _applyAt(
+            [&key, &args...](hashmap_t& map) {
+                if (map.contains(key)) {
+                    return false;
+                }
+                map.emplace(std::forward<Args>(args)...);
+                return true;
+            },
+            bucketNo(key));
+    }
+
+    template <class... Args>
+    bool try_emplace(const KeyType& key, Args&&... args) {
+        return _applyAt(
+            [&key, &args...](hashmap_t& map) {
+                auto [it, inserted] = map.try_emplace(key, std::forward<Args>(args)...);
+                return inserted;
             },
             bucketNo(key));
     }

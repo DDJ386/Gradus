@@ -10,9 +10,10 @@
 #include "common/StringPiece.h"
 #include "common/btree_olc/BTreeOLC.h"
 #include <atomic>
-#include <bit>
 #include <cstdint>
 #include <thread>
+#include <tuple>
+#include <utility>
 
 namespace star {
 
@@ -209,12 +210,12 @@ class TableHashMap : public ITable {
         // succeed
         const auto& k = *static_cast<const KeyType*>(key);
         const auto& v = *static_cast<const ValueType*>(value);
-        bool ok = map_.contains(k);
-        DCHECK(ok == false);
-        auto& row = map_[k];
-        std::get<0>(row) = MetaInitFunc()();
-        std::get<1>(row) = v;
-
+        // bool ok = map_.contains(k);
+        // DCHECK(ok == false);
+        // auto& row = map_[k];
+        // std::get<1>(row) = v;
+        bool ok = map_.try_emplace(k, MetaInitFunc()(),v);
+        return ok;
         return true;
     }
 
@@ -500,7 +501,7 @@ class TableBTreeOLC : public ITable {
         // create value that will not be moved around
         ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
         CHECK(row != nullptr);
-        row->meta = MetaInitFunc()(is_tuple_valid);
+        row->meta.store(MetaInitFunc()(is_tuple_valid));
         row->data = v;
 
         // BTreeOLCValue will be moved around and thus only stores pointers to
@@ -536,7 +537,7 @@ class TableBTreeOLC : public ITable {
         // create value that will not be moved around
         ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
         CHECK(row != nullptr);
-        row->meta = MetaInitFunc()(is_tuple_valid);
+        row->meta.store(MetaInitFunc()(is_tuple_valid));
         row->data = v;
 
         // BTreeOLCValue will be moved around and thus only stores pointers to
@@ -569,7 +570,7 @@ class TableBTreeOLC : public ITable {
         // create value that will not be moved around
         ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
         CHECK(row != nullptr);
-        row->meta = MetaInitFunc()(is_tuple_valid);
+        row->meta.store(MetaInitFunc()(is_tuple_valid));
         row->data = v;
 
         // BTreeOLCValue will be moved around and thus only stores pointers to
@@ -635,15 +636,15 @@ class TableBTreeOLC : public ITable {
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta = reinterpret_cast<void*>(prev_value->row->meta.load());
+                prev_meta = &prev_value->row->meta;
                 prev_data = &prev_value->row->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = reinterpret_cast<void*>(cur_value->row->meta.load());
+                cur_meta = &cur_value->row->meta;
                 cur_data = &cur_value->row->data;
             }
             if (next_value != nullptr) {
-                next_meta = reinterpret_cast<void*>(next_value->row->meta.load());
+                next_meta = &next_value->row->meta;
                 next_data = &next_value->row->data;
             }
 
@@ -698,15 +699,15 @@ class TableBTreeOLC : public ITable {
             void *prev_meta = nullptr, *cur_meta = nullptr, *next_meta = nullptr;
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
             if (prev_value != nullptr) {
-                prev_meta = reinterpret_cast<void*>(prev_value->row->meta.load());
+                prev_meta = &prev_value->row->meta;
                 prev_data = &prev_value->row->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = reinterpret_cast<void*>(cur_value->row->meta.load());
+                cur_meta = &cur_value->row->meta;
                 cur_data = &cur_value->row->data;
             }
             if (next_value != nullptr) {
-                next_meta = reinterpret_cast<void*>(next_value->row->meta.load());
+                next_meta = &next_value->row->meta;
                 next_data = &next_value->row->data;
             }
             update_processor(prev_key,
@@ -1138,7 +1139,7 @@ class HStoreCOWTable : public ITable {
         auto clear_COW_status_bits_processor = [&](const KeyType& key,
                                                    std::tuple<MetaDataType, ValueType>& row) {
             auto& meta = std::get<0>(row);
-            meta.store(0);
+            meta = 0;
         };
         map_.iterate_non_const(clear_COW_status_bits_processor, []() {});
     }
