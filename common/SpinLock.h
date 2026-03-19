@@ -17,9 +17,11 @@ class SpinLock {
     SpinLock& operator=(const SpinLock&) = delete; // non copyable
 
     // Modifiers
+    bool try_lock() { return !lock_.test_and_set(std::memory_order_acquire); }
+
     void lock() {
         while (true) {
-            if (!lock_.test_and_set(std::memory_order_acquire)) {
+            if (try_lock()) {
                 return;
             }
             while (lock_.test(std::memory_order_relaxed)) {

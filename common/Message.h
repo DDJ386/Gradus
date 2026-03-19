@@ -111,7 +111,7 @@ class Message {
         set_put_to_out_queue_time(gen_time);
     }
 
-    virtual ~Message() {}
+    virtual ~Message() = default;
 
     void set_put_to_in_queue_time(uint64_t ts) { put_to_in_queue_time = ts; }
     uint64_t get_put_to_in_queue_time() { return put_to_in_queue_time; }

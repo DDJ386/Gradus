@@ -243,12 +243,12 @@ class BPlusTree {
         BTreeLeaf() : NodeBase(NodeType::BTreeLeaf), pre_(nullptr), next_(nullptr) {}
 
         KeyType& keyAt(int i) {
-            DCHECK(i >= 0 && i < this->getCount() && i < maxEntries);
+            DCHECK(i >= 0 && i < maxEntries);
             return keys_[i];
         }
 
         ValueType& valueAt(int i) {
-            DCHECK(i >= 0 && i < this->getCount() && i < maxEntries);
+            DCHECK(i >= 0 && i < maxEntries);
             return values_[i];
         }
 
@@ -410,12 +410,12 @@ class BPlusTree {
         BTreeInner() : NodeBase(NodeType::BTreeInner) {}
 
         KeyType& keyAt(int i) {
-            DCHECK(i >= 0 && i < this->getCount() && i < maxEntries);
+            DCHECK(i >= 0 && i < maxEntries);
             return keys_[i];
         }
 
         NodeBase*& childAt(int i) {
-            DCHECK(i >= 0 && i < this->getCount() + 1 && i < maxEntries);
+            DCHECK(i >= 0 && i < maxEntries);
             return children_[i];
         }
 

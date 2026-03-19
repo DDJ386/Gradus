@@ -17,11 +17,12 @@
 #include "core/Executor.h"
 #include "core/Worker.h"
 #include "core/factory/WorkerFactory.h"
-#include "protocol/Pasha/MigrationManager.h"
 
-#include <boost/algorithm/string.hpp>
-#include <chrono>
+#include <boost/algorithm/string/classification.hpp>
+#include <boost/algorithm/string/split.hpp>
 #include <glog/logging.h>
+
+#include <chrono>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -130,8 +131,8 @@ class Coordinator {
                 ++i;
             }
         }
-        // exit(0);
     }
+    
     void start() {
 
         // start dispatcher threads
@@ -339,9 +340,9 @@ class Coordinator {
         // print CXL memory usage
         cxl_memory.print_stats();
 
-        // print software cache-coherence stats
-        if (scc_manager != nullptr)
-            scc_manager->print_stats();
+        // // print software cache-coherence stats
+        // if (scc_manager != nullptr)
+        //     scc_manager->print_stats();
 
         // gather throughput
         gather_and_print(1.0 * total_commit / count,
@@ -376,7 +377,7 @@ class Coordinator {
             context.master_logger->print_sync_stats();
         }
 
-        measure_round_trip();
+        // measure_round_trip();
         close_sockets();
 
         LOG(INFO) << "Coordinator exits.";
@@ -430,7 +431,7 @@ class Coordinator {
 
     template<class Context>
     void initLogger(Context& context) {
-                if (context.log_path != "" && context.wal_group_commit_time != 0) {
+        if (context.log_path != "" && context.wal_group_commit_time != 0) {
             std::string redo_filename = context.log_path + "_group_commit.txt";
             std::string logger_type;
             if (context.lotus_checkpoint

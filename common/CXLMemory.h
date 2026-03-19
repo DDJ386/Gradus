@@ -227,6 +227,20 @@ inline CXLMemory cxl_memory;
 // -----------------------------------------------------------------------------------------------
 // New CXL Memory Design
 // -----------------------------------------------------------------------------------------------
+
+inline uint64_t cxl_pointer_to_offset(const void* ptr) {
+    uint64_t offset = 0;
+    bool success = cxlalloc_pointer_to_offset(ptr, &offset);
+    if (!success) {
+        LOG(DFATAL) << "Failed to get cxl offset from pointer.";
+    }
+    return offset;
+}
+
+inline void* cxl_offset_to_pointer(const uint64_t offset) {
+    return cxlalloc_offset_to_pointer(offset);
+}
+
 enum class CXLCCType { HWcc, SWcc };
 
 /**
@@ -280,8 +294,8 @@ inline void* wait_and_retrieve_cxl_shared_data(const uint64_t root_index) {
     return shared_data;
 }
 
-inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, const uint64_t thread_id, const uint64_t hosts_num,
-                                           const uint64_t host_id) {
+inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, const uint64_t thread_id,
+                                           const uint64_t hosts_num, const uint64_t host_id) {
     constexpr std::size_t default_cxl_mem_size = (((1024 * 1024 * 1024) + 64 * 1024) * 16ull);
     cxlalloc_init_backend("ivshmem");
     cxlalloc_init("SS", default_cxl_mem_size, thread_id + threads_num_per_host * host_id,
@@ -313,6 +327,10 @@ inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, 
  * @tparam MT Memory usage tracker type.
  */
 template <typename T, CXLCCType MT> class CXLAllocator {
+    struct Header {
+        std::size_t n;
+    };
+
   public:
     using value_type = T;
     using pointer = CXLOffsetPtr<T>;
@@ -331,31 +349,39 @@ template <typename T, CXLCCType MT> class CXLAllocator {
     template <typename... Args> constexpr pointer create(Args&&... args) {
         pointer p = allocate(1);
         construct(p, std::forward<Args>(args)...);
-        // new (p.get()) T(std::forward<Args>(args)...);
         return p;
     }
 
     constexpr pointer allocate(const std::size_t n) {
-        void* p = cxlalloc_malloc(n * sizeof(T));
-        if (!p)
-            throw std::bad_alloc();
-        if (!usage_tracker)
-            throw std::runtime_error("CXLAllocator: usage_tracker is null");
+        constexpr std::size_t payload_offset = (sizeof(Header) + alignof(T) - 1) / alignof(T) * alignof(T);
+
+        void* p = cxlalloc_malloc(payload_offset + n * sizeof(T));
+
+        if (!p) throw std::bad_alloc();
+
+        if (!usage_tracker) throw std::runtime_error("CXLAllocator: usage_tracker is null");
         usage_tracker->add_usage(n * sizeof(T));
-        return pointer(static_cast<T*>(p));
+
+        std::construct_at(static_cast<Header*>(p), Header{n});
+
+        return pointer(reinterpret_cast<T*>(reinterpret_cast<std::byte*>(p) + payload_offset));
     }
 
-    template <typename... Args>
-    constexpr void construct(pointer p, Args&&... args) {
-        new (p.get()) T(std::forward<Args>(args)...);
+    template <typename... Args> constexpr void construct(pointer p, Args&&... args) {
+        std::construct_at(p.get(), std::forward<Args>(args)...);
     }
 
-    constexpr void deallocate(pointer p, const std::size_t n) const {
+    constexpr void deallocate(pointer p, const std::size_t = 0) const {
         if (!p)
             return;
-        cxlalloc_free(p.get());
-        if (!usage_tracker)
-            throw std::runtime_error("CXLAllocator: usage_tracker is null");
+
+        constexpr std::size_t payload_offset = (sizeof(Header) + alignof(T) - 1) / alignof(T) * alignof(T);
+        const Header& header = *(reinterpret_cast<Header*>(reinterpret_cast<std::byte*>(p.get()) - payload_offset));
+        const std::size_t n = header.n;
+
+        cxlalloc_free(reinterpret_cast<void*>(reinterpret_cast<std::byte*>(p.get()) - payload_offset));
+
+        if (!usage_tracker) throw std::runtime_error("CXLAllocator: usage_tracker is null");
         usage_tracker->sub_usage(n * sizeof(T));
     }
 

@@ -2,6 +2,8 @@
 
 #include "core/Table.h"
 
+#include <atomic>
+#include <cstdint>
 #include <glog/logging.h>
 #include <utility>
 
@@ -70,7 +72,7 @@ int main(int argc, char* argv[]) {
     const uint64_t hosts_id = std::stoi(argv[1]);
     star::init_cxlalloc_for_given_thread(1, 0, 3, hosts_id);
 
-    star::CXLSWccTableBTreeOLC<Key, Value, KeyComparator, ValueComparator, star::MetaInitFuncNothing> table(0, 0);
+    star::CXLSWccTableBTreeOLC<Key, Value, KeyComparator, ValueComparator> table(0, 0);
     bool success = test_function(table);
     if (success) {
         std::cout << "Test passed." << std::endl;

@@ -167,8 +167,14 @@ DO_STRUCT(customer_name_idx,
 #define HISTORY_VALUE_FIELDS(x, y) x(float, H_AMOUNT) y(FixedString<24>, H_DATA)
 #define HISTORY_GET_PLAIN_KEY_FUNC                                                                                     \
     uint64_t get_plain_key() const {                                                                                   \
-        DCHECK(0);                                                                                                     \
-        return 0;                                                                                                      \
+        uint64_t key = 0;                                                                                              \
+        key += H_W_ID;                                                                                                 \
+        key = key * (DISTRICT_PER_WAREHOUSE + 1) + H_D_ID;                                                             \
+        key = key * (CUSTOMER_PER_DISTRICT + 1) + H_C_W_ID;                                                            \
+        key = key * (DISTRICT_PER_WAREHOUSE + 1) + H_C_D_ID;                                                           \
+        key = key * (CUSTOMER_PER_DISTRICT + 1) + H_C_ID;                                                              \
+        key = (key << 32) + (H_DATE & 0xffffffff);                                                                     \
+        return key;                                                                                                    \
     }
 #define HISTORY_KEY_COMPARATOR                                                                                         \
     struct KeyComparator {                                                                                             \

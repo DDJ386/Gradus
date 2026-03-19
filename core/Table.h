@@ -4,13 +4,17 @@
 
 #pragma once
 
+#include "common/CXLMemory.h"
 #include "common/ClassOf.h"
 #include "common/Encoder.h"
 #include "common/HashMap.h"
 #include "common/StringPiece.h"
 #include "common/btree_olc/BTreeOLC.h"
+
 #include <atomic>
 #include <cstdint>
+#include <cstring>
+#include <memory>
 #include <thread>
 #include <tuple>
 #include <utility>
@@ -29,7 +33,8 @@ class ITable {
         row_entity(
             const void* key, uint64_t key_size, void* meta, void* data, uint64_t row_size)
             : key_size(key_size), meta(meta), data(data), row_size(row_size) {
-            memcpy(this->key, key, key_size);
+            DCHECK(key_size <= max_key_size);
+            std::memcpy(this->key, key, key_size);
         }
 
         static constexpr uint64_t max_key_size = 64;
@@ -57,24 +62,32 @@ class ITable {
     virtual void
     scan(const void* min_key,
          std::function<bool(const void*, void*, void*, bool)> scan_processor) = 0;
+
     virtual bool insert(const void* key, const void* value, bool is_placeholder = false) = 0;
+
+    virtual bool insert_alias(const void* key, void* new_data_ptr, bool is_placeholder = false) {
+        CHECK(false) << "insert_alias is not supported by this table type.";
+        return false;
+    }
 
     virtual bool
     insert_lock_next_key(const void* key,
                          const void* value,
                          std::function<bool(const void*, void*, void*)> next_key_processor,
-                         bool is_placeholder = false) = 0;
+                         bool is_placeholder = false) {
+        CHECK(false) << "insert_lock_next_key is not supported by this table type.";
+        return false;
+    }
 
-    virtual bool
-    insert_and_process_adjacent_tuples(const void* key,
-                                       const void* value,
-                                       std::function<bool(const void* prev_key,
-                                                          void* prev_meta,
-                                                          void* prev_data,
-                                                          const void* next_key,
-                                                          void* next_meta,
-                                                          void* next_data)> update_processor,
-                                       bool is_placeholder = false) = 0;
+    virtual bool insert_and_process_adjacent_tuples(
+        const void* key, const void* value,
+        std::function<bool(const void* prev_key, void* prev_meta, void* prev_data, const void* next_key,
+                           void* next_meta, void* next_data)>
+            update_processor,
+        bool is_placeholder = false) {
+        CHECK(false) << "insert_and_process_adjacent_tuples is not supported by this table type.";
+        return false;
+    }
 
     virtual bool remove(const void* key) = 0;
 
@@ -88,13 +101,22 @@ class ITable {
                                                           void* cur_data,
                                                           const void* next_key,
                                                           void* next_meta,
-                                                          void* next_data)> processor) = 0;
+                                                          void* next_data)> processor) {
+        CHECK(false) << "remove_and_process_adjacent_tuples is not supported by this table type.";
+        return false;
+    }
 
     virtual void update(
         const void* key,
         const void* value,
         std::function<void(const void*, const void*)> on_update = [](const void*, const void*) {
         }) = 0;
+
+    virtual void update_alias(
+        const void* key, void* new_data_ptr,
+        std::function<void(const void*, void*)> on_update = [](const void*, void*) {}) {
+        CHECK(false) << "update_alias is not supported by this table type.";
+    }
 
     virtual bool
     search_and_update_next_key_info(const void* key,
@@ -106,7 +128,10 @@ class ITable {
                                                        void* cur_data,
                                                        const void* next_key,
                                                        void* next_meta,
-                                                       void* next_data)> update_processor) = 0;
+                                                       void* next_data)> update_processor) {
+        CHECK(false) << "remove_and_process_adjacent_tuples is not supported by this table type.";
+        return false;
+    }
 
     virtual void deserialize_value(const void* key, StringPiece stringPiece) = 0;
 
@@ -791,6 +816,269 @@ template <class KeyType,
           class MetaDataType = std::atomic<uint64_t>,
           class MetaInitFunc = MetaInitFuncNothing>
 using CXLSWccTableBTreeOLC = TableBTreeOLC < KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType, MetaInitFunc, CXLSWccAllocator>;
+
+template <class KeyType,
+          class ValueType,
+          class KeyComparator,
+          class ValueComparator,
+          class MetaDataType>
+class GradusBTreeOLCTable : public ITable {
+  public:
+    static constexpr uint64_t update_threshold = 1024;
+    static constexpr uint64_t leaf_page_size = 4096;
+    static constexpr uint64_t inner_page_size = 4096;
+
+    template<typename T>
+    using Allocator = CXLSWccAllocator<T>;
+
+    struct ValueStruct {
+        MetaDataType* meta;
+        ValueType* data;
+
+        ValueStruct(bool is_tuple_valid = true) {
+            auto meta_allocator = Allocator<MetaDataType>();
+            meta = std::to_address(std::allocator_traits<Allocator<MetaDataType>>::allocate(meta_allocator, 1));
+            std::allocator_traits<Allocator<MetaDataType>>::construct(meta_allocator, meta, is_tuple_valid);
+            
+            auto data_allocator = Allocator<ValueType>();
+            data = std::to_address(std::allocator_traits<Allocator<ValueType>>::allocate(data_allocator, 1));
+            std::allocator_traits<Allocator<ValueType>>::construct(data_allocator, data);
+        }
+
+        ValueStruct(ValueType* value_ptr, bool is_tuple_valid = true) : data(value_ptr) {
+            auto meta_allocator = Allocator<MetaDataType>();
+            meta = std::to_address(std::allocator_traits<Allocator<MetaDataType>>::allocate(meta_allocator, 1));
+            std::allocator_traits<Allocator<MetaDataType>>::construct(meta_allocator, meta, is_tuple_valid);
+        }
+
+        ~ValueStruct() {
+            auto meta_allocator = Allocator<MetaDataType>();
+            auto data_allocator = Allocator<ValueType>();
+            std::allocator_traits<Allocator<MetaDataType>>::destroy(meta_allocator, meta);
+            std::allocator_traits<Allocator<ValueType>>::destroy(data_allocator, data);
+            std::allocator_traits<Allocator<MetaDataType>>::deallocate(meta_allocator, meta, 1);
+            std::allocator_traits<Allocator<ValueType>>::deallocate(data_allocator, data, 1);
+        }
+    };
+
+    // std::atomic has implicitly deleted copy-constructor
+    // so we need to define a ValueType that supports it
+    struct BTreeOLCValue {
+        ValueStruct* row;
+    };
+
+    struct BTreeOLCValueComparator {
+        int operator()(const BTreeOLCValue& a, const BTreeOLCValue& b) const {
+            if (a.row == b.row)
+                return 0;
+            else
+                return 1;
+        }
+    };
+
+    using BTree = btreeolc::BPlusTree<KeyType,
+                                      BTreeOLCValue,
+                                      KeyComparator,
+                                      BTreeOLCValueComparator,
+                                      update_threshold,
+                                      leaf_page_size,
+                                      inner_page_size>;
+
+    virtual ~GradusBTreeOLCTable() override = default;
+
+    GradusBTreeOLCTable(std::size_t tableID, std::size_t partitionID)
+        : tableID_(tableID), partitionID_(partitionID) {}
+
+    uint64_t get_plain_key(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        return k.get_plain_key();
+    }
+
+    int compare_key(const void* a, const void* b) override {
+        const auto& k_a = *static_cast<const KeyType*>(a);
+        const auto& k_b = *static_cast<const KeyType*>(b);
+        return KeyComparator()(k_a, k_b);
+    }
+
+    std::tuple<void*, void*> search(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+
+        BTreeOLCValue value;
+        bool success = btree.lookup(k, value);
+
+        if (success == true) {
+            return std::make_tuple(value.row->meta, value.row->data);
+        } else {
+            return std::make_tuple(nullptr, nullptr);
+        }
+    }
+
+    void* search_value(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+
+        BTreeOLCValue value;
+        bool success = btree.lookup(k, value);
+
+        if (success == true) {
+            return value.row->data;
+        } else {
+            return nullptr;
+        }
+    }
+
+    void* search_metadata(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+
+        BTreeOLCValue value;
+        bool success = btree.lookup(k, value);
+
+        if (success == true) {
+            return value.row->meta;
+        } else {
+            return nullptr;
+        }
+    }
+
+    bool contains(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+
+        BTreeOLCValue value;
+        bool success = btree.lookup(k, value);
+
+        if (success) {
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    void
+    scan(const void* min_key,
+         std::function<bool(const void*, void*, void*, bool)> scan_processor) override {
+        const auto& min_k = *static_cast<const KeyType*>(min_key);
+
+        auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool is_last_tuple) -> bool {
+            MetaDataType* meta_ptr = value.row->meta;
+            ValueType* data_ptr = value.row->data;
+
+            bool should_end = scan_processor(&key, meta_ptr, data_ptr, is_last_tuple);
+
+            if (should_end == false) {
+                CHECK(KeyComparator()(key, min_k) >= 0);
+                return false;
+            } else {
+                return true;
+            }
+        };
+
+        btree.scanForUpdate(min_k, processor);
+    }
+
+    // used by other baselines
+    bool insert(const void* key, const void* value, bool is_placeholder = false) override {
+        BTreeOLCValue btree_value;
+
+        btree_value.row = new ValueStruct(!is_placeholder);
+        std::memcpy(btree_value.row->data, value, value_size());
+
+        // insert BTreeOLCValue to BTreeOLC
+        const auto& k = *static_cast<const KeyType*>(key);
+        bool success = btree.insert(k, btree_value);
+        return success;
+    }
+
+    bool insert_alias(const void* key, void* new_data_ptr, bool is_placeholder = false) override {
+        BTreeOLCValue btree_value;
+
+        btree_value.row = new ValueStruct(static_cast<ValueType*>(new_data_ptr), !is_placeholder);
+
+        // insert BTreeOLCValue to BTreeOLC
+        const auto& k = *static_cast<const KeyType*>(key);
+        bool success = btree.insert(k, btree_value);
+        return success;
+    }
+
+    void update(const void* key,
+                const void* value,
+                std::function<void(const void*, const void*)> on_update = [](const void*, const void*){}) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        const auto& v = *static_cast<const ValueType*>(value);
+
+        BTreeOLCValue btree_value;
+        bool success = btree.lookup(k, btree_value);
+        CHECK(success == true);
+        on_update(key, btree_value.row->data);
+        std::memcpy(btree_value.row->data, value, value_size());
+    }
+
+    void update_alias(const void* key, void* new_data_ptr,
+                             std::function<void(const void*, void*)> on_update = [](const void*, const void*){}) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        
+        BTreeOLCValue btree_value;
+        bool success = btree.lookup(k, btree_value);
+        CHECK(success == true);
+
+        on_update(key, btree_value.row);
+        btree_value.row->data = static_cast<ValueType*>(new_data_ptr);
+    }
+
+    bool remove(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+
+        bool success = btree.remove(k);
+        CHECK(success == true);
+
+        return success;
+    }
+
+    void deserialize_value(const void* key, StringPiece stringPiece) override {
+        std::size_t size = stringPiece.size();
+        const auto& k = *static_cast<const KeyType*>(key);
+
+        BTreeOLCValue value;
+        bool success = btree.lookup(k, value);
+        CHECK(success == true);
+
+        auto& v = *(static_cast<ValueType*>(value.row->data));
+
+        Decoder dec(stringPiece);
+        dec >> v;
+
+        DCHECK(size - dec.size() == ClassOf<ValueType>::size());
+    }
+
+    void serialize_value(Encoder& enc, const void* value) override {
+        std::size_t size = enc.size();
+        const auto& v = *static_cast<const ValueType*>(value);
+        enc << v;
+
+        DCHECK(enc.size() - size == ClassOf<ValueType>::size());
+    }
+
+    std::size_t key_size() const override { return sizeof(KeyType); }
+
+    std::size_t value_size() const override { return sizeof(ValueType); }
+
+    std::size_t field_size() const override { return ClassOf<ValueType>::size(); }
+
+    std::size_t tableID() const override { return tableID_; }
+
+    std::size_t partitionID() const override { return partitionID_; }
+
+    int tableType() const override { return BTREE; }
+
+    void move_all_into_cxl(
+        std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)>
+            move_in_func) override {
+        CHECK(false);
+    }
+
+  private:
+    BTree btree;
+    std::size_t tableID_;
+    std::size_t partitionID_;
+};
 
 template <class KeyType, class ValueType, class KeyComparator, class ValueComparator,class MetaDataType = std::atomic<uint64_t>>
 class HStoreTable : public ITable {

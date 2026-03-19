@@ -5,7 +5,7 @@
 
 namespace star {
 
-class GradusRWKey { // TODO
+class GradusRWKey {
   public:
     // local index read bit
 
@@ -105,6 +105,13 @@ class GradusRWKey { // TODO
 
     void set_wts(uint64_t wts) { this->wts = wts; }
 
+    int get_read_set_pos() { return read_set_pos; }
+
+    void set_read_set_pos(int32_t pos) {
+        DCHECK(this->read_set_pos = -1);
+        this->read_set_pos = pos;
+    }
+
     // scan
     const void* get_scan_min_key() const { return this->min_key; }
 
@@ -144,6 +151,8 @@ class GradusRWKey { // TODO
     void* value = nullptr;
     uint64_t rts = 0;
     uint64_t wts = 0;
+
+    int32_t read_set_pos = -1;
 
     // for range scan
     const void* min_key = nullptr;

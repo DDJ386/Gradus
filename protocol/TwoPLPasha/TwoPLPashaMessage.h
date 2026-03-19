@@ -8,6 +8,8 @@
 #include "common/MessagePiece.h"
 #include "core/ControlMessage.h"
 #include "core/Table.h"
+#include <cstddef>
+#include <tuple>
 #include <unordered_set>
 
 #include "protocol/TwoPLPasha/TwoPLPashaHelper.h"

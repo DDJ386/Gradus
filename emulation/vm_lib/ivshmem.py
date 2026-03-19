@@ -19,6 +19,7 @@ def setup_cxl_host(cxl_host_dir: str, cxl_host_dir_size_mb: int, shmem_dir_numa:
 def cleanup_ivshmem_setup(cxl_host_dir: str):
     run_local_command_allow_fail(["pkill", "-9", "qemu"])
     run_local_command_allow_fail(["pkill", "-9", "ivshmem"])
+    time.sleep(1)
     if os.path.ismount(cxl_host_dir):
         run_local_command(f"sudo umount {cxl_host_dir}".split())
 

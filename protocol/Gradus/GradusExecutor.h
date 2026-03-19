@@ -1,142 +1,498 @@
 #pragma once
 
-#include "core/Executor.h"
+#include "benchmark/tpcc/Schema.h"
+#include "core/Table.h"
+#include "core/Worker.h"
 #include "protocol/Gradus/Gradus.h"
 #include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusMessage.h"
+#include "protocol/Gradus/GradusMetadata.h"
 
+#include <cstddef>
 #include <glog/logging.h>
+
+#include <atomic>
+#include <bit>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <tuple>
+
 namespace star {
 
-template <class Workload>
-class GradusExecutor : public Executor<Workload, Gradus<typename Workload::DatabaseType>> {
+template <class Workload> class GradusExecutor : public Worker {
   public:
-    using base_type = Executor<Workload, Gradus<typename Workload::DatabaseType>>;
-
     using WorkloadType = Workload;
     using ProtocolType = Gradus<typename WorkloadType::DatabaseType>;
     using DatabaseType = typename WorkloadType::DatabaseType;
     using TransactionType = typename WorkloadType::TransactionType;
+    using StorageType = typename WorkloadType::StorageType;
     using ContextType = typename DatabaseType::ContextType;
     using RandomType = typename DatabaseType::RandomType;
     using MessageType = typename ProtocolType::MessageType;
     using MessageFactoryType = typename ProtocolType::MessageFactoryType;
     using MessageHandlerType = typename ProtocolType::MessageHandlerType;
 
-    using StorageType = typename WorkloadType::StorageType;
-
-    GradusExecutor(std::size_t coordinator_id,
-                   std::size_t id,
-                   DatabaseType& db,
-                   const ContextType& context,
-                   std::atomic<uint32_t>& worker_status,
-                   std::atomic<uint32_t>& n_complete_workers,
+    GradusExecutor(std::size_t coordinator_id, std::size_t id, DatabaseType& db, const ContextType& context,
+                   std::atomic<uint32_t>& worker_status, std::atomic<uint32_t>& n_complete_workers,
                    std::atomic<uint32_t>& n_started_workers)
-        : base_type(
-            coordinator_id, id, db, context, worker_status, n_complete_workers, n_started_workers) {
+        : Worker(coordinator_id, id), db(db), context(context), worker_status(worker_status),
+          n_complete_workers(n_complete_workers), n_started_workers(n_started_workers),
+          partitioner(
+              PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num)),
+          random(reinterpret_cast<uint64_t>(this)), protocol(db, context, *partitioner),
+          workload(coordinator_id, db, random, *partitioner) {
+        for (auto i = 0u; i < context.coordinator_num; i++) {
+            messages.emplace_back(std::make_unique<Message>());
+            init_message(messages[i].get(), i);
+        }
+
+        messageHandlers = MessageHandlerType::get_message_handlers();
+        message_stats.resize(messageHandlers.size(), 0);
+        message_sizes.resize(messageHandlers.size(), 0);
+
+        if (context.log_path != "" && context.wal_group_commit_time != 0) {
+            logger = context.slave_loggers[id];
+        } else {
+            logger = context.master_logger;
+        }
     }
 
-    void setupHandlers(TransactionType& txn) override {
+    void setupHandlers(TransactionType& txn) {
+        txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
+                                              const void* key, void* value, bool local_index_read) -> bool {
+            ITable* table = this->db.find_table(table_id, partition_id);
+            auto value_size = table->value_size();
+            auto row = table->search(key);
+            auto [meta, data] = row;
 
-        // txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id,
-        // uint32_t key_offset,
-        //                                       const void *key, void *value, bool
-        //                                       local_index_read, bool write_lock) -> bool {
-        //     ITable *table = this->db.find_table(table_id, partition_id);
-        //     auto value_size = table->value_size();
-        //     bool local_read = false;
-        //     bool ret = true;
+            DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
+                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
 
-        //     if (this->partitioner->has_master_partition(partition_id) ||
-        //         (this->partitioner->is_partition_replicated_on(partition_id,
-        //         this->coordinator_id) &&
-        //          this->context.read_on_replica)) {
-        //         local_read = true;
-        //     }
+            if (local_index_read || this->partitioner->has_master_partition(partition_id)) {
+                // local_index_read indicates whether this index is read only, this name is a bit misleading but we keep
+                // it for now to avoid changing too much code.
 
-        //     if (local_index_read || local_read) {
-        //         // statistics
-        //         this->n_local_access.fetch_add(1);
+                // If this node is the primary node
+                DCHECK(meta != nullptr && data != nullptr);
+                GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
 
-        //         // I am the owner of the data
-        //         auto row = table->search(key);
-        //         CHECK(std::get<0>(row) != nullptr && std::get<1>(row) != nullptr);
-        //         bool success = true;
+                // Take a mutex to ensure the operation of ownership is atomic
+                std::lock_guard lg(lmeta->latch);
 
-        //         std::pair<uint64_t, uint64_t> rwts;
-        //         if (write_lock) {
-        //             DCHECK(local_index_read == false);
-        //             success = GradusHelper::write_lock(row, rwts, txn.transaction_id);
-        //         }
-        //         auto read_rwts = gradus_global_helper->read(row, value, value_size,
-        //         this->n_local_cxl_access); txn.readSet[key_offset].set_wts(read_rwts.first);
-        //         txn.readSet[key_offset].set_rts(read_rwts.second);
-        //         if (write_lock) {
-        //             DCHECK(local_index_read == false);
-        //             if (success) {
-        //                 DCHECK(rwts == read_rwts);
-        //                 txn.readSet[key_offset].set_write_lock_bit();
-        //             } else {
-        //                 txn.abort_lock = true;
-        //                 ret = false;
-        //             }
-        //         }
-        //     } else {
-        //         // statistics
-        //         this->n_remote_access.fetch_add(1);
+                if (lmeta->is_shared || lmeta->ownership[this->coordinator_id]) {
+                    // If this node has the read(or higher) ownership, read it locally
+                    if (!lmeta->ownership[this->coordinator_id]) {
+                        // if the ownership is shared but this node does not have the ownership, we need to set the
+                        // ownership
+                        lmeta->ownership.set(this->coordinator_id);
+                    }
+                    auto rrow = std::make_tuple(lmeta->cc_meta, data);
 
-        //         // I am not the owner of the data
-        //         char *migrated_row = gradus_global_helper->get_migrated_row(table_id,
-        //         partition_id, key, true); if (migrated_row != nullptr) {
-        //             // data is in the shared region
-        //             bool success = true;
+                    auto read_rwts = GradusHelper::read(rrow, value, value_size);
+                    txn.readSet[key_offset].set_rts(read_rwts.first);
+                    txn.readSet[key_offset].set_wts(read_rwts.second);
 
-        //             std::pair<uint64_t, uint64_t> rwts;
-        //             if (write_lock) {
-        //                 DCHECK(local_index_read == false);
-        //                 success = GradusHelper::remote_write_lock(migrated_row, rwts,
-        //                 txn.transaction_id);
-        //             }
-        //             auto read_rwts = gradus_global_helper->remote_read(migrated_row, value,
-        //             value_size); txn.readSet[key_offset].set_wts(read_rwts.first);
-        //             txn.readSet[key_offset].set_rts(read_rwts.second);
-        //             if (write_lock) {
-        //                 DCHECK(local_index_read == false);
-        //                 if (success) {
-        //                     DCHECK(rwts == read_rwts);
-        //                     txn.readSet[key_offset].set_write_lock_bit();
-        //                 } else {
-        //                     txn.abort_lock = true;
-        //                     ret = false;
-        //                 }
-        //             }
-        //             // mark it as reference counted so that we know if we need
-        //             // to release it upon commit/abort
-        //             txn.readSet[key_offset].set_reference_counted();
-        //         } else {
-        //             // statistics
-        //             this->n_remote_access_with_req.fetch_add(1);
+                    return true;
+                } else {
+                    // Otherwise, we need to send a invalidate request to the owner node
+                    std::size_t coordinatorID;
+                    {
+                        std::lock_guard lg(lmeta->latch);
+                        lmeta->pending += 1;
+                        coordinatorID = lmeta->get_owner();
+                    }
+                    txn.network_size += MessageFactoryType::new_invalidate_request_message(
+                        *(this->messages[coordinatorID]), *table, key, true, lmeta, this->coordinator_id, false,
+                        key_offset);
 
-        //             // data is not in the shared region
-        //             // ask the remote host to do the data migration
-        //             auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-        //             txn.network_size += MessageFactoryType::new_data_migration_message(
-        //                 *(this->messages[coordinatorID]), *table, key, txn.transaction_id,
-        //                 key_offset);
-        //             txn.pendingResponses++;
-        //         }
-        //         // multi-host transaction
-        //         txn.distributed_transaction = true;
+                    txn.pendingResponses++;
+                    DLOG(INFO) << "pending responses increased for transaction " << txn.transaction_id
+                               << ", pendingResponses: " << txn.pendingResponses;
 
-        //         if (migration_manager->when_to_move_out == MigrationManager::Reactive) {
-        //             // update remote hosts involved
-        //             auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-        //             txn.remote_hosts_involved.insert(coordinatorID);
-        //         }
-        //     }
+                    txn.distributed_transaction = true;
+                    return true;
+                }
+            } else {
+                if (meta != nullptr && data != nullptr) {
+                    // If this node is not the primary node, check
+                    // whether this node has the ownership
+                    GradusMetadataRemote* metadata = static_cast<GradusMetadataRemote*>(meta);
 
-        //     return ret;
-        // };
+                    std::lock_guard lg(metadata->latch);
+
+                    if (metadata->ownership >= GradusMetadataRemote::Ownership::SHARED) {
+                        // if we have the ownership, and the ownership is at
+                        // least SHARED, then read it locally
+
+                        const std::tuple<void*, void*> lrow = std::make_tuple(metadata->cc_meta, data);
+
+                        auto read_rwts = GradusHelper::read(lrow, value, value_size);
+                        txn.readSet[key_offset].set_rts(read_rwts.first);
+                        txn.readSet[key_offset].set_wts(read_rwts.second);
+                        return true;
+                    } else {
+                        // If do not have the ownership, then send a read request to the primary node
+                        auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+                        txn.network_size += MessageFactoryType::new_read_request_message(
+                            *(this->messages[coordinatorID]), *table, key, key_offset);
+
+                        txn.pendingResponses++;
+                        DLOG(INFO) << "pending responses increased for transaction " << txn.transaction_id
+                                   << ", pendingResponses: " << txn.pendingResponses;
+
+                        txn.distributed_transaction = true;
+                        return true;
+                    }
+                } else {
+                    // If do not have the ownership, then send a read request to the primary node
+                    auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+                    txn.network_size += MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]),
+                                                                                     *table, key, key_offset);
+
+                    txn.pendingResponses++;
+                    DLOG(INFO) << "pending responses increased for transaction " << txn.transaction_id
+                               << ", pendingResponses: " << txn.pendingResponses;
+
+                    txn.distributed_transaction = true;
+                    return true;
+                }
+            }
+            // If it’s none of the above, then something must be wrong.
+            DCHECK(false) << "Should never reach here.";
+            return false;
+        };
+
+        txn.scanRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
+                                              const void* min_key, const void* max_key, uint64_t limit,
+                                              void* results) -> bool {
+            CHECK(false) << "Scan request is not implemented yet.";
+            return true;
+        };
+
+        txn.insertRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
+                                                const void* key, void* value) -> bool {
+            ITable* table = this->db.find_table(table_id, partition_id);
+            auto value_size = table->value_size();
+
+            DLOG(INFO) << "Handling insert request for table_id: " << table_id << ", partition_id: " << partition_id
+                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
+
+            bool local_insert = [this, partition_id]() {
+                return this->partitioner->has_master_partition(partition_id);
+            }();
+
+            if (local_insert) {
+                bool success = table->insert(key, value, true);
+                return success;
+            } else {
+                CHECK(false) << "Remote insert is not implemented yet.";
+                return false;
+            }
+
+            DCHECK(false) << "Should never reach here.";
+            return false;
+        };
+
+        txn.deleteRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
+                                                const void* key) -> bool {
+            ITable* table = this->db.find_table(table_id, partition_id);
+            auto value_size = table->value_size();
+
+            DLOG(INFO) << "Handling delete request for table_id: " << table_id << ", partition_id: " << partition_id
+                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
+
+            bool local_delete = [this, partition_id]() {
+                return this->partitioner->has_master_partition(partition_id);
+            }();
+
+            if (local_delete) {
+                auto row = table->search(key);
+                auto [meta, data] = row;
+                if (meta == nullptr && data == nullptr) {
+                    // someone else has deleted the row, so we abort
+                    txn.abort_delete = true;
+                    return false;
+                }
+
+                std::pair<uint64_t, uint64_t> rwts;
+                GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
+                bool success = GradusHelper::write_lock(lmeta);
+                if (!success) {
+                    txn.abort_delete = true;
+                    return false;
+                }
+                return true;
+            } else {
+                CHECK(false) << "Remote delete is not implemented yet.";
+                return false;
+            }
+
+            DCHECK(false) << "Should never reach here.";
+            return false;
+        };
+        txn.remote_request_handler = [this](std::size_t) { return this->process_request(); };
+        txn.message_flusher = [this]() { this->flush_messages(); };
+        txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
+            return this->db.find_table(tableId, partitionId);
+        };
+        txn.set_logger(this->logger);
     }
+    void start() override {
+        LOG(INFO) << "Executor " << id << " starts.";
+
+        cxl_memory.init_cxlalloc_for_given_thread(context.worker_num + 1, id + 1, context.coordinator_num,
+                                                  context.coordinator_id);
+
+        // init per-thread EBR metadata
+        if (context.global_ebr_meta != nullptr) {
+            context.global_ebr_meta->thread_init_ebr_meta(context.coordinator_id, id);
+        }
+
+        uint64_t last_seed = 0;
+
+        ExecutorStatus status;
+
+        while ((status = static_cast<ExecutorStatus>(worker_status.load())) != ExecutorStatus::START) {
+            std::this_thread::yield();
+        }
+
+        n_started_workers.fetch_add(1);
+
+        bool retry_transaction = false;
+        auto start_time = std::chrono::steady_clock::now();
+        size_t network_process_time = 0;
+        size_t handle_requset_time = 0;
+
+        LOG(INFO) << "Executor " << id << " starts running transactions.";
+        do {
+            process_request();
+
+            if (!partitioner->is_backup()) {
+                // backup node stands by for replication
+                last_seed = random.get_seed();
+
+                if (retry_transaction) {
+                    transaction->reset();
+                } else {
+                    auto partition_id = get_partition_id();
+
+                    transaction = workload.next_transaction(context, partition_id, this->id);
+                    if (!transaction) {
+                        LOG(INFO) << "Executor " << id << " has no more transactions to run.";
+                        continue;
+                    }
+                    setupHandlers(*transaction);
+                }
+
+                context.global_ebr_meta->enter_critical_section();
+                auto result = transaction->execute(id);
+                if (result == TransactionResult::READY_TO_COMMIT) {
+                    bool commit;
+                    {
+                        ScopedTimer t([&, this](uint64_t us) {
+                            if (commit) {
+                                this->transaction->record_commit_work_time(us);
+                            } else {
+                                auto ltc = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                               std::chrono::steady_clock::now() - transaction->startTime)
+                                               .count();
+                                this->transaction->set_stall_time(ltc);
+                            }
+                        });
+                        commit = protocol.commit(*transaction, messages);
+                    }
+                    n_network_size.fetch_add(transaction->network_size);
+                    if (commit) {
+                        // for correctness test
+                        db.global_total_commit.fetch_add(1);
+
+                        n_commit.fetch_add(1);
+                        if (transaction->si_in_serializable) {
+                            n_si_in_serializable.fetch_add(1);
+                        }
+                        if (transaction->local_validated) {
+                            n_local.fetch_add(1);
+                        }
+                        retry_transaction = false;
+                        auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                                           std::chrono::steady_clock::now() - transaction->startTime)
+                                           .count();
+                    } else {
+                        if (transaction->abort_lock) {
+                            n_abort_lock.fetch_add(1);
+                        } else if (transaction->abort_read_validation) {
+                            n_abort_read_validation.fetch_add(1);
+                        }
+                        if (context.sleep_on_retry) {
+                            std::this_thread::sleep_for(
+                                std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
+                        }
+                        random.set_seed(last_seed);
+                        retry_transaction = true;
+                    }
+                } else if (result == TransactionResult::ABORT_NORETRY) {
+                    protocol.abort(*transaction, messages);
+                    n_abort_no_retry.fetch_add(1);
+                    retry_transaction = false;
+                } else {
+                    CHECK(result == TransactionResult::ABORT);
+                    protocol.abort(*transaction, messages);
+                    if (transaction->abort_lock) {
+                        DLOG(INFO) << "Transaction " << transaction->transaction_id << " aborts due to lock conflict.";
+                        n_abort_lock.fetch_add(1);
+                    } else if (transaction->abort_read_validation) {
+                        DLOG(INFO) << "Transaction " << transaction->transaction_id
+                                   << " aborts due to read validation failure.";
+                        n_abort_read_validation.fetch_add(1);
+                    } else if (transaction->abort_insert) {
+                        DLOG(INFO) << "Transaction " << transaction->transaction_id << " aborts due to insert failure.";
+                        // n_abort_insert.fetch_add(1);
+                    } else if (transaction->abort_delete) {
+                        DLOG(INFO) << "Transaction " << transaction->transaction_id << " aborts due to delete failure.";
+                        // n_abort_delete.fetch_add(1);
+                    } else {
+                        CHECK(false) << "Unknown abort reason.";
+                    }
+                    if (context.sleep_on_retry) {
+                        std::this_thread::sleep_for(
+                            std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
+                    }
+                    random.set_seed(last_seed);
+                    retry_transaction = true;
+                }
+            }
+        } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
+
+        LOG(INFO) << "Executor " << id << " receives stop signal.";
+
+        n_complete_workers.fetch_add(1);
+
+        while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::CLEANUP) {
+            process_request();
+        }
+
+        process_request();
+        n_complete_workers.fetch_add(1);
+
+        context.global_ebr_meta->print_statistics();
+
+        LOG(INFO) << "Executor " << id << " exits.";
+    }
+
+    void onExit() override {}
+
+    std::size_t get_partition_id() {
+        std::size_t partition_id;
+
+        if (context.partitioner == "pb") {
+            partition_id = random.uniform_dist(0, context.partition_num - 1);
+        } else {
+            auto partition_num_per_node = context.partition_num / context.coordinator_num;
+            partition_id =
+                random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num + coordinator_id;
+        }
+        CHECK(partitioner->has_master_partition(partition_id));
+        return partition_id;
+    }
+
+    void push_message(Message* message) override { in_queue.push(message); }
+
+    void push_replica_message(Message* message) override { CHECK(false); }
+
+    Message* pop_message() override {
+        if (out_queue.empty())
+            return nullptr;
+
+        Message* message = out_queue.front();
+
+        bool ok = out_queue.pop();
+        CHECK(ok);
+
+        return message;
+    }
+
+    std::size_t process_request() {
+        std::size_t size = 0;
+
+        while (!in_queue.empty()) {
+            // size++;
+            std::unique_ptr<Message> message(in_queue.front());
+            bool ok = in_queue.pop();
+            CHECK(ok);
+
+            for (auto it = message->begin(); it != message->end(); it++) {
+                MessagePiece messagePiece = *it;
+                auto type = messagePiece.get_message_type();
+                DCHECK(type < messageHandlers.size());
+                ITable* table = db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
+
+                messageHandlers[type](messagePiece, messages, message->get_source_node_id(), *table, transaction.get());
+
+                message_stats[type]++;
+                message_sizes[type] += messagePiece.get_message_length();
+            }
+
+            size += message->get_message_count();
+            flush_messages();
+        }
+        return size;
+    }
+
+    void flush_messages() {
+        for (auto i = 0u; i < messages.size(); i++) {
+            if (i == coordinator_id) {
+                continue;
+            }
+
+            if (messages[i]->get_message_count() == 0) {
+                continue;
+            }
+
+            if (context.use_output_thread == true) {
+                out_queue.push(messages[i].release());
+                // message is reclaimed by the output thread
+            } else {
+                context.cxl_transport->send(messages[i].get());
+                // must reclaim the message here - otherwise memory leakage
+                // would occur we do it by not releasing it
+            }
+
+            messages[i] = std::make_unique<Message>();
+            init_message(messages[i].get(), i);
+        }
+    }
+
+    void init_message(Message* message, std::size_t dest_node_id) {
+        message->set_source_node_id(coordinator_id);
+        message->set_dest_node_id(dest_node_id);
+        message->set_worker_id(id);
+    }
+
+  public:
+    DatabaseType& db;
+    const ContextType& context;
+    std::atomic<uint32_t>&worker_status, &n_complete_workers, &n_started_workers;
+    std::unique_ptr<Partitioner> partitioner;
+    RandomType random;
+    ProtocolType protocol;
+    WorkloadType workload;
+    std::unique_ptr<TransactionType> transaction;
+    std::vector<std::unique_ptr<Message>> messages;
+    WALLogger* logger = nullptr;
+
+    alignas(64) LockfreeQueue<Message*> in_queue;
+    alignas(64) LockfreeQueue<Message*> out_queue;
+
+    std::vector<std::function<void(MessagePiece, std::vector<std::unique_ptr<Message>>&, std::size_t, ITable&,
+                                   TransactionType*)>>
+        messageHandlers;
+
+    // statistics records
+    std::vector<uint64_t> message_stats;
+    std::vector<uint64_t> message_sizes;
 };
 
 } // namespace star

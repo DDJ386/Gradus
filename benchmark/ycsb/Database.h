@@ -125,13 +125,13 @@ class Database {
                                                                       MetaInitFuncSundialPasha>>(
                     ycsbTableID, partitionID));
             } else if (context.protocol == "Gradus") {
-                tbl_ycsb_vec.push_back(
-                    std::make_unique<TableBTreeOLC<ycsb::key,
-                                                   ycsb::value,
-                                                   ycsb::KeyComparator,
-                                                   ycsb::ValueComparator,
-                                                   std::atomic<uint64_t>,
-                                                   MetaInitFuncGradus>>(ycsbTableID, partitionID));
+                // tbl_ycsb_vec.push_back(
+                //     std::make_unique<TableBTreeOLC<ycsb::key,
+                //                                    ycsb::value,
+                //                                    ycsb::KeyComparator,
+                //                                    ycsb::ValueComparator,
+                //                                    std::atomic<uint64_t>,
+                //                                    MetaInitFuncGradusLocal>>(ycsbTableID, partitionID));
             } else if (context.protocol == "TwoPL") {
                 tbl_ycsb_vec.push_back(
                     std::make_unique<TableBTreeOLC<ycsb::key,

@@ -19,6 +19,7 @@
 #include "glog/logging.h"
 
 #include <chrono>
+#include <cstddef>
 #include <thread>
 
 namespace star {
@@ -102,23 +103,11 @@ template <class Workload, class Protocol> class Executor : public Worker {
         n_started_workers.fetch_add(1);
 
         bool retry_transaction = false;
-
-        // auto startTime = std::chrono::steady_clock::now();
-        // auto t = workload.next_transaction(context, 0, this->id);
-        // auto dummy_transaction = t.release();
-        // setupHandlers(*dummy_transaction);
+        auto start_time = std::chrono::steady_clock::now();
+        size_t network_process_time = 0;
+        size_t handle_requset_time = 0;
         do {
-            // auto tmp_transaction = transaction.get();
-            // bool replace_with_dummy = tmp_transaction == nullptr;
-            // if (replace_with_dummy) {
-            //     // Hack: Make sure transaction is not nullptr
-            //     transaction.reset(dummy_transaction);
-            // }
             process_request();
-            // if (replace_with_dummy) {
-            //     // swap it back.
-            //     transaction.reset(tmp_transaction);
-            // }
 
             if (!partitioner->is_backup()) {
                 // backup node stands by for replication
@@ -130,6 +119,10 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     auto partition_id = get_partition_id();
 
                     transaction = workload.next_transaction(context, partition_id, this->id);
+                    if (!transaction) {
+                        LOG(INFO) << "Executor " << id << " has no more transactions to run.";
+                        continue;
+                    }
                     setupHandlers(*transaction);
                 }
 
@@ -173,7 +166,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                                 std::chrono::steady_clock::now() - transaction->startTime)
                                 .count();
                         percentile.add(latency);
-                        if (transaction->is_single_partition() == false) {
+                        if (transaction->distributed_transaction) {
                             dist_latency.add(latency);
                         } else {
                             local_latency.add(latency);
@@ -214,10 +207,9 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     retry_transaction = true;
                 }
             }
+            
+        } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
 
-            status = static_cast<ExecutorStatus>(worker_status.load());
-        } while (status != ExecutorStatus::STOP);
-        
         LOG(INFO) << "Executor " << id << " receives stop signal.";
 
         n_complete_workers.fetch_add(1);
@@ -335,7 +327,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
         std::size_t size = 0;
 
         while (!in_queue.empty()) {
-            size++;
+            // size++;
             std::unique_ptr<Message> message(in_queue.front());
             bool ok = in_queue.pop();
             CHECK(ok);
@@ -416,8 +408,8 @@ template <class Workload, class Protocol> class Executor : public Worker {
         dist_txn_local_work_time_pct, dist_txn_commit_replication_time_pct,
         dist_txn_remote_work_time_pct;
     std::unique_ptr<TransactionType> transaction;
-    std::unique_ptr<TransactionType> transaction_replica;
     std::vector<std::unique_ptr<Message>> messages;
+
     std::vector<std::function<void(MessagePiece, Message&, ITable&, TransactionType*)>>
         messageHandlers;
     std::vector<std::size_t> message_stats, message_sizes;
@@ -427,7 +419,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
 
     WALLogger* logger = nullptr;
     void record_txn_breakdown_stats(TransactionType& txn) {
-        if (txn.is_single_partition()) {
+        if (!txn.distributed_transaction) {
             local_txn_stall_time_pct.add(txn.get_stall_time());
             local_txn_commit_work_time_pct.add(txn.get_commit_work_time());
             local_txn_commit_write_back_time_pct.add(txn.get_commit_write_back_time());

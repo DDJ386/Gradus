@@ -106,6 +106,9 @@ template <class Transaction> class Workload {
         }
         p->txn_random_seed_start = random_seed;
         p->transaction_id = next_transaction_id(coordinator_id);
+        DLOG(INFO) << "Worker " << worker_id << " of partition " << partition_id
+                   << " generated transaction with ID: " << p->transaction_id
+                   << " and type: " << transactionType;
         return p;
     }
 

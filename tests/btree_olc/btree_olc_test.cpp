@@ -53,7 +53,7 @@ struct U64ValueCmp {
 // With the current maxEntries formula and uint64_t key/value, LeafPageSize=4096
 // can end up exactly equal to sizeof(BTreeLeaf) and fail the assertion.
 // Pick a slightly larger, non-multiple size to keep tests simple.
-using Tree = btreeolc::BPlusTree<std::uint64_t, std::uint64_t, U64KeyCmp, U64ValueCmp, 1024, 4100, 4096>;
+using Tree = btreeolc::BPlusTree<std::uint64_t, std::uint64_t, U64KeyCmp, U64ValueCmp, 1024, 4096, 4096>;
 
 static constexpr std::uint64_t value_for(std::uint64_t key) { return key * 10 + 1; }
 

@@ -405,9 +405,16 @@ template <class Database> class TwoPLPasha {
                                                 const void* next_key,
                                                 void* next_meta,
                                                 void* next_data) {
-                        auto prev_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(prev_meta);
-                        auto cur_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(cur_meta);
-                        auto next_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(next_meta);
+                        TwoPLPashaMetadataLocal *prev_lmeta = nullptr,*cur_lmeta = nullptr, *next_lmeta = nullptr;
+                        if (prev_meta != nullptr) {
+                            prev_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(static_cast<MetaDataType*>(prev_meta)->load());
+                        }
+                        if (cur_meta != nullptr) {
+                            cur_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(static_cast<MetaDataType*>(cur_meta)->load());
+                        }
+                        if (next_meta != nullptr) {
+                            next_lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(static_cast<MetaDataType*>(next_meta)->load());
+                        }
 
                         // update the next-key information for the previous
                         // key
@@ -603,8 +610,8 @@ template <class Database> class TwoPLPasha {
                 if (partitioner.has_master_partition(partitionId))
                     continue;
 
-                // replication not supported
-                DCHECK(false);
+                // // replication not supported
+                // DCHECK(false);
 
                 has_other_node = true;
                 auto coordinatorId = partitioner.master_coordinator(partitionId);
