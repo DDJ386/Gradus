@@ -14,6 +14,12 @@ set(CMAKE_CXX_COMPILER clang++-15)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+find_program(CCACHE "ccache")
+if(CCACHE)
+    set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE})
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
+endif(CCACHE)
+
 add_library(tigon_build_options INTERFACE)
 
 target_include_directories(tigon_build_options INTERFACE
@@ -23,14 +29,14 @@ target_include_directories(tigon_build_options INTERFACE
 
 target_compile_options(tigon_build_options INTERFACE
     -march=native
-    -Wall -fno-omit-frame-pointer -pedantic
+    -Wall -pedantic
     -Wno-unused-variable -Wno-unused-but-set-variable
     -Wno-unused-lambda-capture -Wno-c99-extensions
     -Wno-zero-length-array
 )
 
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
-    target_compile_options(tigon_build_options INTERFACE -O0 -g3)
+    target_compile_options(tigon_build_options INTERFACE -O0 -g3 -fno-inline -fno-omit-frame-pointer)
 elseif( CMAKE_BUILD_TYPE STREQUAL "Release")
     target_compile_options(tigon_build_options INTERFACE -O2 -g3 -DNDEBUG)
 endif()
