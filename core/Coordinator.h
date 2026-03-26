@@ -179,18 +179,18 @@ class Coordinator {
         auto timeToRun = context.time_to_run, warmup = context.time_to_warmup, cooldown = 0;
         auto startTime = std::chrono::steady_clock::now();
 
-        uint64_t total_commit = 0, total_abort_no_retry = 0, total_abort_lock = 0,
-                 total_abort_read_validation = 0, total_local = 0, total_si_in_serializable = 0,
-                 total_network_size = 0, total_local_access = 0, total_local_cxl_access = 0,
-                 total_remote_access = 0, total_remote_access_with_req = 0, total_data_move_in = 0,
-                 total_data_move_out = 0;
+        uint64_t total_commit = 0, total_abort_no_retry = 0, total_abort_lock = 0, total_abort_read_validation = 0,
+                 total_abort_insert = 0, total_abort_delete = 0, total_abort_ownership = 0, total_local = 0,
+                 total_si_in_serializable = 0, total_network_size = 0, total_local_access = 0,
+                 total_local_cxl_access = 0, total_remote_access = 0, total_remote_access_with_req = 0,
+                 total_data_move_in = 0, total_data_move_out = 0;
         int count = 0;
 
         do {
             std::this_thread::sleep_for(std::chrono::seconds(1));
 
-            uint64_t n_commit = 0, n_abort_no_retry = 0, n_abort_lock = 0,
-                     n_abort_read_validation = 0, n_local = 0, n_si_in_serializable = 0,
+            uint64_t n_commit = 0, n_abort_no_retry = 0, n_abort_lock = 0, n_abort_insert = 0, n_abort_delete = 0,
+                     n_abort_ownership = 0, n_abort_read_validation = 0, n_local = 0, n_si_in_serializable = 0,
                      n_network_size = 0;
             uint64_t total_persistence_latency = 0;
             uint64_t total_txn_latency = 0;
@@ -227,6 +227,15 @@ class Coordinator {
                 n_abort_read_validation += workers[i]->n_abort_read_validation.load();
                 workers[i]->n_abort_read_validation.store(0);
 
+                n_abort_insert += workers[i]->n_abort_insert.load();
+                workers[i]->n_abort_insert.store(0);
+
+                n_abort_delete += workers[i]->n_abort_delete.load();
+                workers[i]->n_abort_delete.store(0);
+
+                n_abort_ownership += workers[i]->n_abort_ownership.load();
+                workers[i]->n_abort_ownership.store(0);
+
                 n_local += workers[i]->n_local.load();
                 workers[i]->n_local.store(0);
 
@@ -261,9 +270,9 @@ class Coordinator {
             num_data_move_in.store(0);
 
             LOG(INFO) << "commit: " << n_commit
-                      << " abort: " << n_abort_no_retry + n_abort_lock + n_abort_read_validation
+                      << " abort: " << n_abort_no_retry + n_abort_lock + n_abort_read_validation + n_abort_insert + n_abort_delete + n_abort_ownership
                       << " (" << n_abort_no_retry << "/" << n_abort_lock << "/"
-                      << n_abort_read_validation << "), persistence latency "
+                      << n_abort_read_validation << "/" << n_abort_insert << "/" << n_abort_delete << "/" << n_abort_ownership << "), persistence latency "
                       << total_persistence_latency / (workers.size() - 1) << ", txn latency "
                       << total_txn_latency / (workers.size() - 1) << ", queued lock latency "
                       << total_queued_lock_latency / (workers.size() - 1) << ", lock latency "
@@ -292,6 +301,9 @@ class Coordinator {
                 total_abort_no_retry += n_abort_no_retry;
                 total_abort_lock += n_abort_lock;
                 total_abort_read_validation += n_abort_read_validation;
+                total_abort_insert += n_abort_insert;
+                total_abort_delete += n_abort_delete;
+                total_abort_ownership += n_abort_ownership;
                 total_local += n_local;
                 total_si_in_serializable += n_si_in_serializable;
                 total_network_size += n_network_size;
@@ -309,26 +321,24 @@ class Coordinator {
                  < timeToRun);
 
         count = timeToRun - warmup - cooldown;
-        double abort_rate = (total_abort_lock) / (total_commit + total_abort_lock + 0.0);
-        LOG(INFO) << "average commit: " << 1.0 * total_commit / count << " abort: "
-                  << 1.0 * (total_abort_no_retry + total_abort_lock + total_abort_read_validation)
-                         / count
-                  << " (" << 1.0 * total_abort_no_retry / count << "/"
-                  << 1.0 * total_abort_lock / count << "/"
-                  << 1.0 * total_abort_read_validation / count << "), abort_rate: " << abort_rate
-                  << ", network size: " << total_network_size
+        double total_abort = total_abort_no_retry + total_abort_lock + total_abort_read_validation + total_abort_insert
+                           + total_abort_delete + total_abort_ownership;
+        double abort_rate = (total_abort) / (total_commit + total_abort_lock + 0.0);
+        LOG(INFO) << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
+                  << 1.0 * total_abort_no_retry / count << "/" << 1.0 * total_abort_lock / count << "/"
+                  << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_delete / count << "/"
+                  << 1.0 * total_abort_insert / count << "/" << 1.0 * total_abort_ownership / count
+                  << "), abort_rate: " << abort_rate << ", network size: " << total_network_size
                   << ", avg network size: " << 1.0 * total_network_size / total_commit
                   << ", si_in_serializable: " << total_si_in_serializable << " "
                   << 100.0 * total_si_in_serializable / total_commit << " %"
                   << ", local: " << 100.0 * total_local / total_commit << " %"
-                  << ", local_access: " << total_local_access
-                  << ", local_cxl_access: " << total_local_cxl_access << " ("
-                  << 100.0 * total_local_cxl_access / total_local_access << "%)"
+                  << ", local_access: " << total_local_access << ", local_cxl_access: " << total_local_cxl_access
+                  << " (" << 100.0 * total_local_cxl_access / total_local_access << "%)"
                   << ", remote_access: " << total_remote_access
                   << ", remote_access_with_req: " << total_remote_access_with_req << " ("
                   << 100.0 * total_remote_access_with_req / total_remote_access << "%)"
-                  << ", data_move_in: " << total_data_move_in
-                  << ", data_move_out: " << total_data_move_out;
+                  << ", data_move_in: " << total_data_move_in << ", data_move_out: " << total_data_move_out;
 
         workerStopFlag.store(true);
 
@@ -339,6 +349,8 @@ class Coordinator {
 
         // print CXL memory usage
         cxl_memory.print_stats();
+        LOG(INFO) << "CXL HWcc total usage(peak usage): " << HWcc->peak_usage
+                  << " SWcc total usage(peak usage): " << SWcc->peak_usage;
 
         // // print software cache-coherence stats
         // if (scc_manager != nullptr)
