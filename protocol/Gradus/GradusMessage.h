@@ -212,6 +212,7 @@ class GradusMessageHandler {
     static void read_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::READ_REQUEST));
+        DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
@@ -231,9 +232,9 @@ class GradusMessageHandler {
         Decoder dec(stringPiece);
         dec >> key_offset;
 
-        DLOG(INFO) << "Handling read request for table_id: " << table.tableID()
-                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
-                   << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+        DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
+                   << ", txn_id: " << txn->transaction_id << ", from node: " << source_node_id
+                   << ", key: " << table.get_plain_key(key);
 
         auto row = table.search(key);
         auto [meta_ptr, data_ptr] = row;
@@ -259,28 +260,40 @@ class GradusMessageHandler {
         if (lmeta->is_shared) {
             lmeta->ownership.set(source_node_id);
             Message& responseMessage = *(messages[source_node_id]);
+            CHECK(lmeta->ownership[source_node_id]);
             GradusMessageFactory::new_read_response_message(responseMessage, table, true, ccmeta_offset,
                                                             cxl_value_offset, key_offset);
         } else {
             std::size_t owner = lmeta->get_owner();
-            CHECK(owner != source_node_id)
-                << "The requester is the owner, but the line is not shared. This should never happen.";
+            if (owner == source_node_id) {
+                CHECK(lmeta->ownership[source_node_id]);
+                Message& responseMessage = *(messages[source_node_id]);
+                GradusMessageFactory::new_read_response_message(responseMessage, table, true, ccmeta_offset,
+                                                                cxl_value_offset, key_offset);
+                return;
+            }
+
+            CHECK(lmeta->ownership.count() == 1);
 
             std::size_t self = txn->coordinator_id;
             if (owner != self) {
                 lmeta->pending += 1;
+                CHECK(lmeta->ownership[owner]);
                 Message& responseMessage = *(messages[owner]);
                 GradusMessageFactory::new_invalidate_request_message(responseMessage, table, key, true, lmeta,
                                                                      source_node_id, false, key_offset);
             } else {
+                CHECK(lmeta->ownership[owner]);
                 Message& responseMessage = *(messages[source_node_id]);
                 if (lmeta->ref_cnt > 0) {
                     GradusMessageFactory::new_read_response_message(responseMessage, table, false, ccmeta_offset,
                                                                     cxl_value_offset, key_offset);
                 } else {
                     lmeta->is_shared = true;
+                    lmeta->ownership.set(source_node_id);
                     GradusHelper::clflush(lmeta->cc_meta, sizeof(CCMetadata));
                     GradusHelper::clflush(ldata, value_size);
+                    CHECK(lmeta->ownership[source_node_id]);
                     GradusMessageFactory::new_read_response_message(responseMessage, table, true, ccmeta_offset,
                                                                     cxl_value_offset, key_offset);
                 }
@@ -294,6 +307,7 @@ class GradusMessageHandler {
     static void read_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::READ_RESPONSE));
+        DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
@@ -349,13 +363,16 @@ class GradusMessageHandler {
             std::lock_guard lg(rmeta->latch);
             rmeta->ownership = GradusMetadataRemote::Ownership::SHARED;
             rmeta->cc_meta = ccmeta_ptr;
-            GradusHelper::read(std::make_tuple(&ccmeta_ptr, &data_ptr), readKey.get_value(), value_size);
+            auto [wts, rts] = GradusHelper::read(std::make_tuple(&ccmeta_ptr, &data_ptr), readKey.get_value(), value_size);
+            readKey.set_wts(wts);
+            readKey.set_rts(rts);
         }
     }
 
     static void write_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::WRITE_REQUEST));
+        DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
@@ -410,7 +427,7 @@ class GradusMessageHandler {
             for (std::size_t i = 0; i < lmeta->ownership.size(); ++i) {
                 if (i == source_node_id || i == self)
                     continue;
-                if (lmeta->ownership.test(i)) {
+                if (lmeta->ownership[i]) {
                     lmeta->pending += 1;
                     Message& responseMessage = *(messages[i]);
                     DLOG(INFO) << "Executor sending invalidate request to replica " << i << " for write request from "
@@ -419,25 +436,36 @@ class GradusMessageHandler {
                                                                          source_node_id, for_delete, key_offset);
                 }
             }
+            if (lmeta->ownership[self]) {
+                lmeta->ownership.reset(self);
+                GradusHelper::clflush(lmeta->cc_meta, sizeof(CCMetadata));
+                GradusHelper::clflush(ldata, value_size);
+            }
             if (lmeta->pending == 0) {
+                lmeta->is_shared = false;
+                lmeta->ownership.set(source_node_id);
+                CHECK(lmeta->ownership.count() == 1 && lmeta->ownership[source_node_id]);
                 Message& responseMessage = *(messages[source_node_id]);
                 GradusMessageFactory::new_write_response_message(responseMessage, table, true, ccmeta_offset,
                                                                  cxl_value_offset, for_delete, key_offset);
             }
-            if (lmeta->ownership[self]) {
-                GradusHelper::clflush(lmeta->cc_meta, sizeof(CCMetadata));
-                GradusHelper::clflush(ldata, value_size);
-            }
         } else {
             std::size_t owner = lmeta->get_owner();
+            if (owner == source_node_id) {
+                CHECK(lmeta->ownership.count() == 1 && lmeta->ownership[source_node_id]);
+                Message& responseMessage = *(messages[source_node_id]);
+                GradusMessageFactory::new_write_response_message(responseMessage, table, true, ccmeta_offset,
+                                                                 cxl_value_offset, for_delete, key_offset);
+                return;
+            }
+            CHECK(lmeta->ownership.count() == 1);
             if (owner != self) {
-                lmeta->pending += 1;
-                CHECK(owner != source_node_id)
-                    << "The requester is the owner, but the line is not shared. This should never happen.";
-
-                Message& responseMessage = *(messages[owner]);
                 DLOG(INFO) << "Executor sending invalidate request to owner " << owner << " for write request from "
                            << source_node_id;
+
+                lmeta->pending += 1;
+                CHECK(lmeta->ownership[owner]);
+                Message& responseMessage = *(messages[owner]);
                 GradusMessageFactory::new_invalidate_request_message(responseMessage, table, key, false, lmeta,
                                                                      source_node_id, for_delete, key_offset);
             } else {
@@ -446,7 +474,10 @@ class GradusMessageHandler {
                     GradusMessageFactory::new_write_response_message(responseMessage, table, false, ccmeta_offset,
                                                                      cxl_value_offset, for_delete, key_offset);
                 } else {
-                    lmeta->is_shared = true;
+                    lmeta->is_shared = false;
+                    lmeta->ownership.reset(self);
+                    lmeta->ownership.set(source_node_id);
+                    CHECK(lmeta->ownership.count() == 1 && lmeta->ownership[source_node_id]);
                     GradusHelper::clflush(lmeta->cc_meta, sizeof(CCMetadata));
                     GradusHelper::clflush(ldata, value_size);
                     GradusMessageFactory::new_write_response_message(responseMessage, table, true, ccmeta_offset,
@@ -462,6 +493,7 @@ class GradusMessageHandler {
     static void write_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::WRITE_RESPONSE));
+        DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
@@ -516,24 +548,32 @@ class GradusMessageHandler {
         GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(rmeta_ptr);
         void* rdata = static_cast<void*>(rdata_ptr);
         table.update_alias(wkey, rdata);
+        uint64_t wts, rts;
         {
             std::lock_guard lg(rmeta->latch);
             rmeta->ownership = GradusMetadataRemote::Ownership::EXCLUSIVE;
             rmeta->state = GradusMetadataRemote::State::GROWING;
             rmeta->cc_meta = ccmeta_ptr;
             GradusHelper::remote_write_lock_latched(rmeta);
+            wts = ccmeta_ptr->wts;
+            rts = ccmeta_ptr->rts;
         }
 
         if (for_delete) {
             deleteKey.set_write_lock_bit();
+            deleteKey.set_wts(wts);
+            deleteKey.set_rts(rts);
         } else {
             writeKey.set_write_lock_bit();
+            writeKey.set_wts(wts);
+            writeKey.set_rts(rts);
         }
     }
 
     static void invalidate_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
                                            std::size_t source_node_id, ITable& table, Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::INVALIDATE_REQUEST));
+        DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
@@ -619,6 +659,7 @@ class GradusMessageHandler {
     static void invalidate_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
                                             std::size_t source_node_id, ITable& table, Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::INVALIDATE_RESPONSE));
+        DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
@@ -652,7 +693,7 @@ class GradusMessageHandler {
 
         if (shared) {
             std::lock_guard lg(lmeta->latch);
-            if (--(lmeta->pending) > 0) {
+            if (--lmeta->pending > 0) {
                 return;
             }
 
@@ -662,23 +703,29 @@ class GradusMessageHandler {
             }
         } else {
             std::lock_guard lg(lmeta->latch);
-            if (--(lmeta->pending) > 0) {
+            if (success) {
+                lmeta->ownership.reset(source_node_id);
+            }
+
+            if (--lmeta->pending > 0) {
                 return;
             }
 
             if (success) {
                 lmeta->is_shared = false;
-                lmeta->ownership.reset(source_node_id);
                 lmeta->ownership.set(origin_node_id);
+                CHECK(lmeta->ownership.count() == 1);
             }
         }
 
         if (origin_node_id != txn->coordinator_id) {
             Message& responseMessage = *(messages[origin_node_id]);
             if (shared) {
+                CHECK(lmeta->ownership[origin_node_id] || !success);
                 GradusMessageFactory::new_read_response_message(responseMessage, table, success, ccmeta_offset,
                                                                 value_offset, key_offset);
             } else {
+                CHECK((lmeta->ownership.count() == 1 && lmeta->ownership[origin_node_id]) || !success);
                 GradusMessageFactory::new_write_response_message(responseMessage, table, success, ccmeta_offset,
                                                                  value_offset, for_delete, key_offset);
             }
@@ -703,16 +750,8 @@ class GradusMessageHandler {
                 }
 
                 if (for_delete) {
-                    DLOG(INFO) << "Write lock acquired for delete key offset: " << key_offset
-                               << ", for key: " << table.get_plain_key(deleteKey.get_key())
-                               << ", for txn: " << txn->transaction_id;
                     deleteKey.set_write_lock_bit();
                 } else {
-                    DLOG(INFO) << "Write lock acquired for write key offset: " << key_offset
-                               << ", for key: " << table.get_plain_key(writeKey.get_key())
-                               << ", for txn: " << txn->transaction_id;
-                    DLOG(INFO) << "txn: " << txn->transaction_id << " writeSet[" << key_offset
-                               << "]= " << table.get_plain_key(txn->writeSet[key_offset].get_key());
                     writeKey.set_write_lock_bit();
                 }
             }

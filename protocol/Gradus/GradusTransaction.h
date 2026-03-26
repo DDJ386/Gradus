@@ -106,9 +106,6 @@ class GradusTransaction {
         scanSet.clear();
         insertSet.clear();
         deleteSet.clear();
-        std::this_thread::sleep_for(std::chrono::microseconds(std::min(100*(1<<n_retrys), 1000)));
-        n_retrys += 1;
-        DCHECK(n_retrys < 20) << "Transaction " << transaction_id << " retries more than 20 times, something might be wrong.";
     }
 
     virtual void reset_query() = 0;
@@ -264,6 +261,7 @@ class GradusTransaction {
             while (pendingResponses > 0) {
                 remote_request_handler(0);
             }
+            DLOG(INFO) << "Finished processing network requests for transaction " << transaction_id;
         }
     }
 
@@ -278,9 +276,16 @@ class GradusTransaction {
                 break;
             }
 
+            DLOG(INFO) << "Processing read request for table_id: " << readSet[i].get_table_id()
+                       << ", partition_id: " << readSet[i].get_partition_id() << ", key_offset: " << i;
+
             const GradusRWKey& readKey = readSet[i];
             bool success = readRequestHandler(readKey.get_table_id(), readKey.get_partition_id(), i, readKey.get_key(),
                                               readKey.get_value(), readKey.get_local_index_read_bit());
+
+            DLOG(INFO) << "Finished processing read request for table_id: " << readKey.get_table_id()
+                       << ", partition_id: " << readKey.get_partition_id() << ", key_offset: " << i
+                       << ", success: " << success;
             if (success == false) {
                 this->abort_lock = true;
                 process_net_request();
@@ -416,8 +421,6 @@ class GradusTransaction {
     std::function<ITable*(std::size_t table_id, std::size_t partition_id)> get_table;
 
     std::function<void()> message_flusher;
-
-    std::size_t n_retrys {0};
 
     // The following variables are used for logging purposes and are not required by the protocol
     // itself.

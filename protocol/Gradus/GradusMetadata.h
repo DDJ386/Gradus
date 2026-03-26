@@ -41,14 +41,13 @@ struct alignas(64) GradusMetadataLocal {
     }
 
     std::size_t get_owner() {
-        DCHECK(ownership.count() == 1)
+        CHECK(ownership.count() == 1)
             << "There should be exactly one owner when we call get_owner. Current ownership: " << ownership;
         for (int i = 0; i < ownership.size(); ++i) {
-            if (ownership.test(i)) {
+            if (ownership[i]) {
                 return i;
             }
         }
-        CHECK(false) << "There should be an owner when we call get_owner. Current ownership: " << ownership;
         return ownership.size();
     }
 

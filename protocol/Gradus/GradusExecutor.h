@@ -82,6 +82,11 @@ template <class Workload> class GradusExecutor : public Worker {
                 // Take a mutex to ensure the operation of ownership is atomic
                 std::lock_guard lg(lmeta->latch);
 
+                if (lmeta->pending != 0) {
+                    txn.abort_ownership = true;
+                    return false;
+                }
+
                 if (lmeta->is_shared || lmeta->ownership[this->coordinator_id]) {
                     // If this node has the read(or higher) ownership, read it locally
                     if (!lmeta->ownership[this->coordinator_id]) {
@@ -99,18 +104,14 @@ template <class Workload> class GradusExecutor : public Worker {
                 } else {
                     // Otherwise, we need to send a invalidate request to the owner node
                     std::size_t coordinatorID;
-                    {
-                        std::lock_guard lg(lmeta->latch);
-                        lmeta->pending += 1;
-                        coordinatorID = lmeta->get_owner();
-                    }
+                    coordinatorID = lmeta->get_owner();
+
+                    lmeta->pending += 1;
+                    Message& requesetMessage = *(messages[coordinatorID]);
                     txn.network_size += MessageFactoryType::new_invalidate_request_message(
-                        *(this->messages[coordinatorID]), *table, key, true, lmeta, this->coordinator_id, false,
-                        key_offset);
+                        requesetMessage, *table, key, true, lmeta, this->coordinator_id, false, key_offset);
 
                     txn.pendingResponses++;
-                    DLOG(INFO) << "pending responses increased for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
 
                     txn.distributed_transaction = true;
                     return true;
@@ -140,8 +141,6 @@ template <class Workload> class GradusExecutor : public Worker {
                             *(this->messages[coordinatorID]), *table, key, key_offset);
 
                         txn.pendingResponses++;
-                        DLOG(INFO) << "pending responses increased for transaction " << txn.transaction_id
-                                   << ", pendingResponses: " << txn.pendingResponses;
 
                         txn.distributed_transaction = true;
                         return true;
@@ -153,8 +152,6 @@ template <class Workload> class GradusExecutor : public Worker {
                                                                                      *table, key, key_offset);
 
                     txn.pendingResponses++;
-                    DLOG(INFO) << "pending responses increased for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
 
                     txn.distributed_transaction = true;
                     return true;
@@ -216,14 +213,6 @@ template <class Workload> class GradusExecutor : public Worker {
                     txn.abort_delete = true;
                     return false;
                 }
-
-                std::pair<uint64_t, uint64_t> rwts;
-                GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
-                bool success = GradusHelper::write_lock(lmeta);
-                if (!success) {
-                    txn.abort_delete = true;
-                    return false;
-                }
                 return true;
             } else {
                 CHECK(false) << "Remote delete is not implemented yet.";
@@ -269,7 +258,6 @@ template <class Workload> class GradusExecutor : public Worker {
         LOG(INFO) << "Executor " << id << " starts running transactions.";
         do {
             process_request();
-
             if (!partitioner->is_backup()) {
                 // backup node stands by for replication
                 last_seed = random.get_seed();
@@ -321,11 +309,21 @@ template <class Workload> class GradusExecutor : public Worker {
                                            std::chrono::steady_clock::now() - transaction->startTime)
                                            .count();
                     } else {
+
                         if (transaction->abort_lock) {
                             n_abort_lock.fetch_add(1);
                         } else if (transaction->abort_read_validation) {
                             n_abort_read_validation.fetch_add(1);
+                        } else if (transaction->abort_insert) {
+                            n_abort_insert.fetch_add(1);
+                        } else if (transaction->abort_delete) {
+                            n_abort_delete.fetch_add(1);
+                        } else if (transaction->abort_ownership) {
+                            n_abort_ownership.fetch_add(1);
+                        } else {
+                            CHECK(false) << "Unknown abort reason.";
                         }
+
                         if (context.sleep_on_retry) {
                             std::this_thread::sleep_for(
                                 std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
@@ -341,25 +339,24 @@ template <class Workload> class GradusExecutor : public Worker {
                     CHECK(result == TransactionResult::ABORT);
                     protocol.abort(*transaction, messages);
                     if (transaction->abort_lock) {
-                        DLOG(INFO) << "Transaction " << transaction->transaction_id << " aborts due to lock conflict.";
                         n_abort_lock.fetch_add(1);
                     } else if (transaction->abort_read_validation) {
-                        DLOG(INFO) << "Transaction " << transaction->transaction_id
-                                   << " aborts due to read validation failure.";
                         n_abort_read_validation.fetch_add(1);
                     } else if (transaction->abort_insert) {
-                        DLOG(INFO) << "Transaction " << transaction->transaction_id << " aborts due to insert failure.";
-                        // n_abort_insert.fetch_add(1);
+                        n_abort_insert.fetch_add(1);
                     } else if (transaction->abort_delete) {
-                        DLOG(INFO) << "Transaction " << transaction->transaction_id << " aborts due to delete failure.";
-                        // n_abort_delete.fetch_add(1);
+                        n_abort_delete.fetch_add(1);
+                    } else if (transaction->abort_ownership) {
+                        n_abort_ownership.fetch_add(1);
                     } else {
                         CHECK(false) << "Unknown abort reason.";
                     }
+
                     if (context.sleep_on_retry) {
                         std::this_thread::sleep_for(
                             std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
                     }
+                    
                     random.set_seed(last_seed);
                     retry_transaction = true;
                 }
@@ -417,9 +414,14 @@ template <class Workload> class GradusExecutor : public Worker {
     std::size_t process_request() {
         std::size_t size = 0;
 
+        if (transaction == nullptr) {
+            return 0;
+        }
+
         while (!in_queue.empty()) {
             // size++;
             std::unique_ptr<Message> message(in_queue.front());
+            CHECK(message != nullptr);
             bool ok = in_queue.pop();
             CHECK(ok);
 
@@ -428,9 +430,10 @@ template <class Workload> class GradusExecutor : public Worker {
                 auto type = messagePiece.get_message_type();
                 DCHECK(type < messageHandlers.size());
                 ITable* table = db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
+                CHECK(table != nullptr) << "Table not found for table_id: " << messagePiece.get_table_id()
+                                        << ", partition_id: " << messagePiece.get_partition_id();
 
                 messageHandlers[type](messagePiece, messages, message->get_source_node_id(), *table, transaction.get());
-
                 message_stats[type]++;
                 message_sizes[type] += messagePiece.get_message_length();
             }
