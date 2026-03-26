@@ -28,8 +28,8 @@ function kill_prev_exps {
         echo "killing previous experiments..."
         for (( i=0; i < $HOST_NUM; ++i ))
         do
-                ssh_command "pkill bench_tpcc" $i
-                ssh_command "pkill bench_ycsb" $i
+                ssh_command "pkill -9 bench_tpcc" $i
+                ssh_command "pkill -9 bench_ycsb" $i
                 # ssh_command "pkill bench_smallbank" $i
                 # ssh_command "pkill bench_tatp" $i
 

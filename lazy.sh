@@ -1,11 +1,12 @@
 #!/bin/bash
 ACTION=$1
 BENCH=TPCC
-PROTOCOL=TwoPLPasha
-HOST_NUM=2
+PROTOCOL=Gradus
+# PROTOCOL=TwoPLPasha
+HOST_NUM=3
 HOST_CPUS=5
 WORKER_NUM=3
-QUERY_TYPE="mixed"
+QUERY_TYPE="first_two"
 REMOTE_NEWORDER_PERC=10
 REMOTE_PAYMENT_PERC=15
 USE_CXL_TRANS=1
@@ -29,11 +30,11 @@ function clean {
 }
 
 function start_vm {
-    ./emulation/start_vms.sh --using-old-img --cxl 0 $HOST_CPUS $HOST_NUM 1 1 && ./scripts/setup.sh VMS $HOST_NUM && ./scripts/run.sh COMPILE_SYNC $HOST_NUM
+    ./emulation/start_vms.sh --using-old-img --cxl 0 $HOST_CPUS $HOST_NUM 1 1 && ./scripts/setup.sh VMS $HOST_NUM
 }
 
 function sync_file {
-    ./scripts/run.sh COMPILE_SYNC $HOST_NUM
+    ./scripts/run.sh KILL $HOST_NUM && ./scripts/run.sh COMPILE_SYNC $HOST_NUM
 }
 
 function run {
@@ -77,7 +78,7 @@ if [ $ACTION = "SYNC_FILE" ]; then
 fi
 
 if [ $ACTION = "RESTART_AND_RUN" ]; then
-    clean && start_vm && run
+    clean && start_vm && sync_file && run
     exit 0
 fi
 

@@ -47,7 +47,7 @@ function init_cxl_for_vms {
         typeset i=0
 
         echo initializing cxl memory...
-        ssh_command "$cxl_init --machine-count 16 --size $((2 ** 30 * 10)) -z" 0
+        ssh_command "$cxl_init --machine-count 16 --size $((2 ** 30 * 30)) -z" 0
         for (( i=1; i < $vm_num; ++i ))
         do
                 ssh_command "./cxl_recover_meta --tot_machines 16" $i > /dev/null

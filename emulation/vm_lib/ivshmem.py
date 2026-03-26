@@ -21,7 +21,14 @@ def cleanup_ivshmem_setup(cxl_host_dir: str):
     run_local_command_allow_fail(["pkill", "-9", "ivshmem"])
     time.sleep(1)
     if os.path.ismount(cxl_host_dir):
-        run_local_command(f"sudo umount {cxl_host_dir}".split())
+        for attempt in range(3):
+            try:
+                run_local_command(f"sudo umount {cxl_host_dir}".split())
+                break
+            except Exception as e:
+                print(f"Failed to unmount {cxl_host_dir} (attempt {attempt + 1}/3): \n{e}")
+                if attempt < 2:
+                    time.sleep(1)
 
 
 def start_ivshmem(vmdir: str,
