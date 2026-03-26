@@ -27,6 +27,10 @@ target_include_directories(tigon_build_options INTERFACE
         ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc
 )
 
+target_sources(tigon_build_options INTERFACE
+    ${CMAKE_SOURCE_DIR}/core/Context.cpp
+)
+
 target_compile_options(tigon_build_options INTERFACE
     -march=native
     -Wall -pedantic

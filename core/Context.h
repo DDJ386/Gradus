@@ -127,4 +127,6 @@ class Context {
     // pre-migrate
     std::string pre_migrate;
 };
+
+extern void setup_context(Context& context);
 } // namespace star

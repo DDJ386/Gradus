@@ -2,12 +2,9 @@
 #include "benchmark/ycsb/Database.h"
 #include "common/Zipf.h"
 #include "core/Coordinator.h"
-#include "core/Macros.h"
 
 #include <gflags/gflags.h>
 #include <glog/logging.h>
-
-#include "Flags.inc"
 
 DEFINE_string(query, "rmw", "ycsb query, mixed, rmw, scan");
 DEFINE_bool(lotus_sp_parallel_exec_commit, false, "parallel execution and commit for Lotus");
@@ -23,20 +20,8 @@ DEFINE_int64(n_nop, 0, "total number of nop");
 
 // ./main --logtostderr=1 --id=1 --servers="127.0.0.1:10010;127.0.0.1:10011"
 // cmake -DCMAKE_BUILD_TYPE=Release
-
-void check_context(star::ycsb::Context& context) {
-    // CXL transport supports single consumer only
-    if (context.use_cxl_transport == true)
-        DCHECK(context.io_thread_num == 1);
-}
-
-int main(int argc, char* argv[]) {
-    google::InitGoogleLogging(argv[0]);
-    google::InstallFailureSignalHandler();
-    google::ParseCommandLineFlags(&argc, &argv, true);
-
-    star::ycsb::Context context;
-    SETUP_CONTEXT(context);
+void setup_context(star::ycsb::Context& context) {
+    star::setup_context(static_cast<star::Context&>(context));
 
     if (FLAGS_query == "mixed") {
         context.workloadType = star::ycsb::YCSBWorkloadType::MIXED;
@@ -61,13 +46,11 @@ int main(int argc, char* argv[]) {
     context.nop_prob = FLAGS_nop_prob;
     context.n_nop = FLAGS_n_nop;
 
-    context.granules_per_partition = FLAGS_granule_count;
     context.keysPerGranule = context.keysPerPartition / context.granules_per_partition;
 
     LOG(INFO) << "RW_RATIO = " << context.readWriteRatio << ", ZIPF_THETA = " << FLAGS_zipf
               << ", CROSS_RATIO = " << context.crossPartitionProbability;
-    LOG(INFO) << "checkpoint " << context.lotus_checkpoint << " to "
-              << context.lotus_checkpoint_location;
+    LOG(INFO) << "checkpoint " << context.lotus_checkpoint << " to " << context.lotus_checkpoint_location;
     LOG(INFO) << "cross_part_num " << FLAGS_cross_part_num;
     LOG(INFO) << "lotus_sp_parallel_exec_commit " << FLAGS_lotus_sp_parallel_exec_commit;
     LOG(INFO) << "granules_per_partition " << context.granules_per_partition;
@@ -79,17 +62,31 @@ int main(int argc, char* argv[]) {
         star::Zipf::globalZipf().init(context.keysPerPartition, FLAGS_zipf);
     }
 
-    if (FLAGS_stragglers_zipf_factor > 0) {
-        star::Zipf::globalZipfForStraggler().init(context.straggler_num_txn_len,
-                                                  FLAGS_stragglers_zipf_factor);
+    if (context.straggler_zipf_factor > 0) {
+        star::Zipf::globalZipfForStraggler().init(context.straggler_num_txn_len, context.straggler_zipf_factor);
     }
+}
+
+void check_context(star::ycsb::Context& context) {
+    // CXL transport supports single consumer only
+    if (context.use_cxl_transport == true)
+        DCHECK(context.io_thread_num == 1);
+}
+
+int main(int argc, char* argv[]) {
+    google::InitGoogleLogging(argv[0]);
+    google::InstallFailureSignalHandler();
+    google::ParseCommandLineFlags(&argc, &argv, true);
+
+    star::ycsb::Context context;
+    setup_context(context);
 
     check_context(context);
 
     star::ycsb::Database db;
     db.initialize(context);
 
-    star::Coordinator c(FLAGS_id, db, context);
+    star::Coordinator c(context.coordinator_id, db, context);
     c.start();
     return 0;
 }
