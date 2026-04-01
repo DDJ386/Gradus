@@ -1,5 +1,6 @@
 #include "benchmark/tpcc/Context.h"
 #include "benchmark/tpcc/Database.h"
+#include "common/CXLMemory.h"
 #include "core/Coordinator.h"
 
 #include <gflags/gflags.h>
@@ -48,6 +49,9 @@ int main(int argc, char* argv[]) {
     setup_context(context);
 
     check_context(context);
+
+    // init cxlalloc
+    star::init_cxlalloc_for_given_thread(context.worker_num + 1, 0, context.coordinator_num, context.coordinator_id);
 
     star::tpcc::Database db(context);
 

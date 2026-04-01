@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/CXLMemory.h"
+
 #include <glog/logging.h>
 
 #include <bitset>
@@ -16,7 +17,7 @@ struct alignas(64) CCMetadata {
     uint64_t rts{0};
 };
 
-struct alignas(64) GradusMetadataLocal {
+struct GradusMetadataLocal {
     std::mutex latch;
 
     std::mutex lock;
@@ -56,7 +57,7 @@ struct alignas(64) GradusMetadataLocal {
     }
 };
 
-struct alignas(64) GradusMetadataRemote {
+struct GradusMetadataRemote {
     enum class Ownership : uint8_t { NONE = 0, SHARED, EXCLUSIVE };
     enum class RangeTag : uint8_t { NONE = 0, START, INNER, END };
     enum class State : uint8_t { GROWING = 0, SHRINK_FOR_SHARED, SHRINK_FOR_EXCLUSIVE };

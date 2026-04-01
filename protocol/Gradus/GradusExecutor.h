@@ -1,6 +1,7 @@
 #pragma once
 
 #include "benchmark/tpcc/Schema.h"
+#include "common/CXLMemory.h"
 #include "core/Table.h"
 #include "core/Worker.h"
 #include "protocol/Gradus/Gradus.h"
@@ -109,7 +110,7 @@ template <class Workload> class GradusExecutor : public Worker {
                     lmeta->pending += 1;
                     Message& requesetMessage = *(messages[coordinatorID]);
                     txn.network_size += MessageFactoryType::new_invalidate_request_message(
-                        requesetMessage, *table, key, true, lmeta, this->coordinator_id, false, key_offset);
+                        requesetMessage, *table, key, RequestType::READ, lmeta, this->coordinator_id, key_offset);
 
                     txn.pendingResponses++;
 
@@ -165,8 +166,49 @@ template <class Workload> class GradusExecutor : public Worker {
         txn.scanRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                               const void* min_key, const void* max_key, uint64_t limit,
                                               void* results) -> bool {
-            CHECK(false) << "Scan request is not implemented yet.";
-            return true;
+            ITable* table = this->db.find_table(table_id, partition_id);
+            auto& scan_results = *static_cast<std::vector<Row>*>(results);
+            auto key_size = table->key_size();
+            auto value_size = table->value_size();
+            bool local_scan = false;
+
+            if (this->partitioner->has_master_partition(partition_id)) {
+                auto local_scan_processor = [&](const void* key, void* meta, void* data,
+                                                bool is_last_tuple) -> bool {
+                    CHECK(key != nullptr);
+                    CHECK(meta != nullptr);
+                    CHECK(data != nullptr);
+
+                    if (limit != 0 && scan_results.size() == limit) {
+                        return true;
+                    }
+
+                    if (table->compare_key(key, max_key) > 0) {
+                        return true;
+                    }
+
+                    if (table->compare_key(key, min_key) < 0) {
+                        return false;
+                    }
+
+                    if (scan_results.size() > 0 && table->compare_key(key, scan_results[scan_results.size() - 1].key) <= 0) {
+                        return false;
+                    }
+
+                    Row cur_row(key, key_size, data, value_size);
+                    scan_results.push_back(cur_row);
+
+                    // continue scan
+                    return false;
+                };
+
+                table->scan(min_key, local_scan_processor);
+            } else {
+                CHECK(false) << "Remote insert is not implemented yet.";
+                return false;
+            }
+            DCHECK(false) << "Should never reach here.";
+            return false;
         };
 
         txn.insertRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
@@ -232,8 +274,7 @@ template <class Workload> class GradusExecutor : public Worker {
     void start() override {
         LOG(INFO) << "Executor " << id << " starts.";
 
-        cxl_memory.init_cxlalloc_for_given_thread(context.worker_num + 1, id + 1, context.coordinator_num,
-                                                  context.coordinator_id);
+        init_cxlalloc_for_given_thread(context.worker_num + 1, id + 1, context.coordinator_num, context.coordinator_id);
 
         // init per-thread EBR metadata
         if (context.global_ebr_meta != nullptr) {
@@ -356,7 +397,7 @@ template <class Workload> class GradusExecutor : public Worker {
                         std::this_thread::sleep_for(
                             std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
                     }
-                    
+
                     random.set_seed(last_seed);
                     retry_transaction = true;
                 }

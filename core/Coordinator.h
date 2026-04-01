@@ -18,6 +18,7 @@
 #include "core/Worker.h"
 #include "core/factory/WorkerFactory.h"
 
+#include <atomic>
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <glog/logging.h>
@@ -37,16 +38,6 @@ class Coordinator {
         // init flags
         workerStopFlag.store(false);
         ioStopFlag.store(false);
-
-        // init cxlalloc
-        cxl_memory.init_cxlalloc_for_given_thread(
-            context.worker_num + 1, 0, context.coordinator_num, context.coordinator_id);
-
-        // HACK: due to the issue of cxl_init, we need to delay the init of
-        // non-zero coordinators
-        if (id != 0) {
-            std::this_thread::sleep_for(std::chrono::seconds(1));
-        }
 
         // init CXL transport
         initCXLTransport(context);
@@ -348,7 +339,8 @@ class Coordinator {
         }
 
         // print CXL memory usage
-        cxl_memory.print_stats();
+        // cxl_memory.print_stats();
+        LOG(INFO) << "HWcc at offset: " << cxl_pointer_to_offset(HWcc) << ", SWcc at offset: " << cxl_pointer_to_offset(SWcc);
         LOG(INFO) << "CXL HWcc total usage(peak usage): " << HWcc->peak_usage
                   << " SWcc total usage(peak usage): " << SWcc->peak_usage;
 
@@ -357,13 +349,13 @@ class Coordinator {
         //     scc_manager->print_stats();
 
         // gather throughput
-        gather_and_print(1.0 * total_commit / count,
-                         cxl_memory.get_stats(CXLMemory::INDEX_USAGE),
-                         cxl_memory.get_stats(CXLMemory::METADATA_USAGE),
-                         cxl_memory.get_stats(CXLMemory::DATA_USAGE),
-                         cxl_memory.get_stats(CXLMemory::TRANSPORT_USAGE),
-                         cxl_memory.get_stats(CXLMemory::MISC_USAGE),
-                         cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE));
+        // gather_and_print(1.0 * total_commit / count,
+        //                  cxl_memory.get_stats(CXLMemory::INDEX_USAGE),
+        //                  cxl_memory.get_stats(CXLMemory::METADATA_USAGE),
+        //                  cxl_memory.get_stats(CXLMemory::DATA_USAGE),
+        //                  cxl_memory.get_stats(CXLMemory::TRANSPORT_USAGE),
+        //                  cxl_memory.get_stats(CXLMemory::MISC_USAGE),
+        //                  cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE));
 
         // make sure all messages are sent
         std::this_thread::sleep_for(std::chrono::seconds(1));
@@ -398,27 +390,27 @@ class Coordinator {
     template<class Context>
     void initCXLTransport(Context& context) {
         if (id == 0) {
-            cxl_ringbuffers = static_cast<MPSCRingBuffer*>(cxl_memory.cxlalloc_malloc_wrapper(
-                sizeof(MPSCRingBuffer) * coordinator_num, CXLMemory::TRANSPORT_ALLOCATION));
+            cxl_ringbuffers = CXLHWccAllocator<MPSCRingBuffer>{}.allocate(coordinator_num).get();
 
-            for (auto i = 0u; i < coordinator_num; ++i)
-                new (&cxl_ringbuffers[i]) MPSCRingBuffer(context.cxl_trans_entry_struct_size,
-                                                         context.cxl_trans_entry_num);
+            auto entry_struct_size = context.cxl_trans_entry_struct_size;
+            auto entry_num = context.cxl_trans_entry_num;
+            for (auto i = 0u; i < coordinator_num; ++i) {
+                new (&cxl_ringbuffers[i]) MPSCRingBuffer(entry_struct_size, entry_num);
+            }
+
             context.cxl_transport = new CXLTransport(cxl_ringbuffers);
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_transport_root_index,
-                                                         cxl_ringbuffers);
-            LOG(INFO) << "Coordinator " << id << " initializes CXL transport metadata ("
-                      << coordinator_num << " ringbuffers each with "
-                      << cxl_ringbuffers[0].get_entry_num() << " entries (each "
+            commit_shared_data_initialization(cxl_transport_root_index, cxl_ringbuffers);
+            
+            LOG(INFO) << "Coordinator " << id << " initializes CXL transport metadata (" << coordinator_num
+                      << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
                       << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
         } else {
-            void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_transport_root_index, tmp);
-            cxl_ringbuffers = reinterpret_cast<MPSCRingBuffer*>(tmp);
+            cxl_ringbuffers =
+                reinterpret_cast<MPSCRingBuffer*>(wait_and_retrieve_cxl_shared_data(cxl_transport_root_index));
             context.cxl_transport = new CXLTransport(cxl_ringbuffers);
-            LOG(INFO) << "Coordinator " << id << " retrieves CXL transport metadata ("
-                      << coordinator_num << " ringbuffers each with "
-                      << cxl_ringbuffers[0].get_entry_num() << " entries (each "
+            
+            LOG(INFO) << "Coordinator " << id << " retrieves CXL transport metadata (" << coordinator_num
+                      << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
                       << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
         }
     }
@@ -426,17 +418,15 @@ class Coordinator {
     template<class Context>
     void initCXLEBR(Context& context) {
         if (id == 0) {
-            context.global_ebr_meta = reinterpret_cast<CXL_EBR*>(
-                cxl_memory.cxlalloc_malloc_wrapper(sizeof(CXL_EBR), CXLMemory::MISC_ALLOCATION));
+            context.global_ebr_meta = CXLHWccAllocator<CXL_EBR>{}.allocate(1).get();
             new (context.global_ebr_meta) CXL_EBR(context.coordinator_num, context.worker_num);
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_global_ebr_meta_root_index,
-                                                         context.global_ebr_meta);
+            commit_shared_data_initialization(cxl_global_ebr_meta_root_index, context.global_ebr_meta);
+            
             LOG(INFO) << "created global CXL EBR metadata";
         } else {
-            void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_global_ebr_meta_root_index,
-                                                         tmp);
-            context.global_ebr_meta = reinterpret_cast<CXL_EBR*>(tmp);
+            context.global_ebr_meta =
+                reinterpret_cast<CXL_EBR*>(wait_and_retrieve_cxl_shared_data(cxl_global_ebr_meta_root_index));
+            
             LOG(INFO) << "retrieved global CXL EBR metadata";
         }
     }
@@ -459,36 +449,25 @@ class Coordinator {
                 // Initialize CXL global epoch (std::atomic<uint64_t>).
                 std::atomic<uint64_t>* cxl_global_epoch = nullptr;
                 if (context.coordinator_id == 0) {
-                    cxl_global_epoch =
-                        reinterpret_cast<std::atomic<uint64_t>*>(cxl_memory.cxlalloc_malloc_wrapper(
-                            sizeof(std::atomic<uint64_t>), CXLMemory::MISC_ALLOCATION));
-                    CXLMemory::commit_shared_data_initialization(
-                        CXLMemory::cxl_global_epoch_root_index, cxl_global_epoch);
+                    cxl_global_epoch = CXLHWccAllocator<std::atomic_uint64_t>{}.allocate(1).get();
+                    commit_shared_data_initialization(cxl_global_epoch_root_index, cxl_global_epoch);
                 } else {
-                    void* tmp = nullptr;
-                    CXLMemory::wait_and_retrieve_cxl_shared_data(
-                        CXLMemory::cxl_global_epoch_root_index, tmp);
-                    cxl_global_epoch = reinterpret_cast<std::atomic<uint64_t>*>(tmp);
+                    cxl_global_epoch = reinterpret_cast<std::atomic<uint64_t>*>(
+                        wait_and_retrieve_cxl_shared_data(cxl_global_epoch_root_index));
                 }
 
                 std::vector<star::LockfreeLogBufferQueue*>* log_buffer_queues =
                     new std::vector<star::LockfreeLogBufferQueue*>();
                 CHECK(log_buffer_queues != nullptr);
                 for (auto i = 0; i < context.worker_num; i++) {
-                    star::LockfreeLogBufferQueue* log_buffer_queue =
-                        new star::LockfreeLogBufferQueue();
+                    LockfreeLogBufferQueue* log_buffer_queue = new LockfreeLogBufferQueue();
                     log_buffer_queues->push_back(log_buffer_queue);
                     context.slave_loggers.push_back(
-                        new star::PashaGroupCommitLoggerSlave(log_buffer_queue, cxl_global_epoch));
+                        new PashaGroupCommitLoggerSlave(log_buffer_queue, cxl_global_epoch));
                 }
-                context.master_logger =
-                    new star::PashaGroupCommitLogger(redo_filename,
-                                                     log_buffer_queues,
-                                                     cxl_global_epoch,
-                                                     ioStopFlag,
-                                                     context.group_commit_batch_size,
-                                                     context.wal_group_commit_time,
-                                                     context.emulated_persist_latency);
+                context.master_logger = new PashaGroupCommitLogger(
+                    redo_filename, log_buffer_queues, cxl_global_epoch, ioStopFlag, context.group_commit_batch_size,
+                    context.wal_group_commit_time, context.emulated_persist_latency);
             }
             LOG(INFO) << "WAL Group Commiting to file [" << redo_filename << "]"
                       << " using " << logger_type;
@@ -499,11 +478,11 @@ class Coordinator {
                 == static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
                 logger_type = "Blackhole Logger";
                 context.master_logger =
-                    new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
+                    new BlackholeLogger(redo_filename, context.emulated_persist_latency);
             } else {
                 logger_type = "SimpleWAL Logger";
                 context.master_logger =
-                    new star::SimpleWALLogger(redo_filename, context.emulated_persist_latency);
+                    new SimpleWALLogger(redo_filename, context.emulated_persist_latency);
             }
             LOG(INFO) << "WAL Group Commiting off. Log to file " << redo_filename << " using "
                       << logger_type;
@@ -758,7 +737,7 @@ class Coordinator {
     }
 
     void pin_thread_to_core(std::thread& t) {
-        static std::atomic<uint64_t> core_id{0};
+        static std::atomic<uint64_t> core_id{0 + context.coordinator_id * (context.worker_num + context.io_thread_num)};
         LOG(INFO) << "pinned thread to core " << core_id;
         cpu_set_t cpuset;
         CPU_ZERO(&cpuset);

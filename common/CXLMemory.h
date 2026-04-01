@@ -21,7 +21,7 @@
 
 namespace star {
 
-class CXLMemory {
+class [[deprecated]] CXLMemory {
   public:
     // statistics
     enum {
@@ -54,11 +54,11 @@ class CXLMemory {
 
     void init_cxlalloc_for_given_thread(uint64_t threads_num_per_host, uint64_t thread_id, uint64_t hosts_num,
                                         uint64_t host_id) {
-        cxlalloc_init_backend("ivshmem");
-        cxlalloc_init("SS", default_cxl_mem_size, thread_id + threads_num_per_host * host_id,
-                      threads_num_per_host * hosts_num, host_id, hosts_num);
-        LOG(INFO) << "cxlalloc initialized for thread " << thread_id
-                  << " (global ID = " << thread_id + threads_num_per_host * host_id << ") on host " << host_id;
+        uint16_t thread_count = threads_num_per_host * hosts_num;
+        uint16_t thread_id_global = thread_id + threads_num_per_host * host_id;
+        cxlalloc_init_process("cxl_pod", 1, "shm", default_cxl_mem_size, thread_count, thread_id_global);
+        LOG(INFO) << "cxlalloc initialized for thread " << thread_id << " (global ID = " << thread_id_global
+                  << ") on host " << host_id;
     }
 
     // backward compatibility
@@ -222,11 +222,17 @@ class CXLMemory {
     std::atomic<uint64_t> size_total_hw_cc_usage{0};
 };
 
-inline CXLMemory cxl_memory;
+[[deprecated]] inline CXLMemory cxl_memory;
 
 // -----------------------------------------------------------------------------------------------
 // New CXL Memory Design
 // -----------------------------------------------------------------------------------------------
+
+constexpr uint64_t cxl_transport_root_index = 0;
+constexpr uint64_t cxl_data_migration_root_index = 1;
+constexpr uint64_t cxl_lru_trackers_root_index = 2;
+constexpr uint64_t cxl_global_epoch_root_index = 3;
+constexpr uint64_t cxl_global_ebr_meta_root_index = 4;
 
 inline uint64_t cxl_pointer_to_offset(const void* ptr) {
     uint64_t offset = 0;
@@ -258,7 +264,7 @@ struct MemoryUsage {
         std::lock_guard<SpinLock> lock(_l);
         current_usage += usage;
         if (current_usage > peak_usage) {
-            peak_usage = current_usage;
+            peak_usage = current_usage.load();
         }
     }
 
@@ -267,8 +273,8 @@ struct MemoryUsage {
         current_usage -= usage;
     }
 
-    uint64_t current_usage{0};
-    uint64_t peak_usage{0};
+    std::atomic<uint64_t> current_usage{0};
+    std::atomic<uint64_t> peak_usage{0};
 
   private:
     SpinLock _l;
@@ -297,27 +303,33 @@ inline void* wait_and_retrieve_cxl_shared_data(const uint64_t root_index) {
 inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, const uint64_t thread_id,
                                            const uint64_t hosts_num, const uint64_t host_id) {
     constexpr std::size_t default_cxl_mem_size = (((1024 * 1024 * 1024) + 64 * 1024) * 16ull);
-    cxlalloc_init_backend("ivshmem");
-    cxlalloc_init("SS", default_cxl_mem_size, thread_id + threads_num_per_host * host_id,
-                  threads_num_per_host * hosts_num, host_id, hosts_num);
+    uint16_t thread_count = threads_num_per_host * hosts_num;
+    uint16_t thread_id_global = thread_id + threads_num_per_host * host_id;
+    static std::atomic<bool> is_cxlalloc_initialized{false};
     if (thread_id == 0) {
-        if (host_id == 0) {
+        cxlalloc_init_process("cxl_pod", 1, "shm", default_cxl_mem_size, thread_count, thread_id_global);
+        if (host_id == 0  && HWcc == nullptr && SWcc == nullptr) {
             // HWcc tracker and Swcc tracker should be allocated in HWcc memory
-            HWcc = static_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
+            HWcc = reinterpret_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
             new (HWcc) MemoryUsage();
-            SWcc = static_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
+            SWcc = reinterpret_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
             new (SWcc) MemoryUsage();
             commit_shared_data_initialization(hwcc_usage_root, HWcc);
             commit_shared_data_initialization(swcc_usage_root, SWcc);
-
         } else {
-            HWcc = static_cast<MemoryUsage*>(wait_and_retrieve_cxl_shared_data(hwcc_usage_root));
-            SWcc = static_cast<MemoryUsage*>(wait_and_retrieve_cxl_shared_data(swcc_usage_root));
+            HWcc = reinterpret_cast<MemoryUsage*>(wait_and_retrieve_cxl_shared_data(hwcc_usage_root));
+            SWcc = reinterpret_cast<MemoryUsage*>(wait_and_retrieve_cxl_shared_data(swcc_usage_root));
         }
+        is_cxlalloc_initialized.store(true);
+    } else {
+        cxlalloc_init_thread(thread_id_global);
     }
-    LOG(INFO) << "cxlalloc initialized for thread " << thread_id
-              << " (global ID = " << thread_id + threads_num_per_host * host_id << ") on host " << host_id
-              << ", HWcc tracker at " << HWcc << ", SWcc tracker at " << SWcc;
+    while (!is_cxlalloc_initialized.load()) {
+        std::this_thread::yield();
+    }
+    LOG(INFO) << "cxlalloc initialized for thread " << thread_id << " (global ID = " << thread_id_global << ") on host "
+              << host_id << ", HWcc tracker at offset " << cxl_pointer_to_offset(HWcc) << ", SWcc tracker at offset "
+              << cxl_pointer_to_offset(SWcc);
 }
 
 /**
@@ -357,9 +369,11 @@ template <typename T, CXLCCType MT> class CXLAllocator {
 
         void* p = cxlalloc_malloc(payload_offset + n * sizeof(T));
 
-        if (!p) throw std::bad_alloc();
+        if (!p)
+            throw std::bad_alloc();
 
-        if (!usage_tracker) throw std::runtime_error("CXLAllocator: usage_tracker is null");
+        if (!usage_tracker)
+            throw std::runtime_error("CXLAllocator: usage_tracker is null");
         usage_tracker->add_usage(n * sizeof(T));
 
         std::construct_at(static_cast<Header*>(p), Header{n});
@@ -381,7 +395,8 @@ template <typename T, CXLCCType MT> class CXLAllocator {
 
         cxlalloc_free(reinterpret_cast<void*>(reinterpret_cast<std::byte*>(p.get()) - payload_offset));
 
-        if (!usage_tracker) throw std::runtime_error("CXLAllocator: usage_tracker is null");
+        if (!usage_tracker)
+            throw std::runtime_error("CXLAllocator: usage_tracker is null");
         usage_tracker->sub_usage(n * sizeof(T));
     }
 

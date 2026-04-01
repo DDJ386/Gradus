@@ -348,19 +348,13 @@ class Database {
         cxl_tbl_vecs.resize(table_num_per_partition);
 
         if (coordinator_id == 0) {
-            // host 0 is responsible for creating the CXL tables
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(sizeof(boost::interprocess::offset_ptr<void>)
-                                                           * total_table_num,
-                                                       CXLMemory::INDEX_ALLOCATION));
+            auto cxl_table_ptrs =
+                std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>{}.allocate(total_table_num));
 
             // subscriber
             auto subscriberTableID = subscriber::tableID;
             cxl_tbl_vecs[subscriberTableID].resize(partitionNum);
-            auto subscriber_cxl_hashtables =
-                reinterpret_cast<CCHashTable*>(cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CCHashTable) * partitionNum, CXLMemory::INDEX_ALLOCATION));
+            auto subscriber_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &subscriber_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
@@ -373,9 +367,7 @@ class Database {
             // secondary subscriber
             auto secSubscriberTableID = sec_subscriber::tableID;
             cxl_tbl_vecs[secSubscriberTableID].resize(partitionNum);
-            auto sec_subscriber_cxl_hashtables =
-                reinterpret_cast<CCHashTable*>(cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CCHashTable) * partitionNum, CXLMemory::INDEX_ALLOCATION));
+            auto sec_subscriber_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &sec_subscriber_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
@@ -388,9 +380,7 @@ class Database {
             // access_info
             auto accessInfoTableID = access_info::tableID;
             cxl_tbl_vecs[accessInfoTableID].resize(partitionNum);
-            auto access_info_cxl_hashtables =
-                reinterpret_cast<CCHashTable*>(cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CCHashTable) * partitionNum, CXLMemory::INDEX_ALLOCATION));
+            auto access_info_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &access_info_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
@@ -400,17 +390,12 @@ class Database {
                     new CXLTableHashMap<access_info::key>(cxl_table, accessInfoTableID, i, context);
             }
 
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index,
-                                                         cxl_table_ptrs);
+            commit_shared_data_initialization(cxl_data_migration_root_index, cxl_table_ptrs);
             LOG(INFO) << "TATP initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
-            void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index,
-                                                         tmp);
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
-
+            auto cxl_table_ptrs = reinterpret_cast<boost::interprocess::offset_ptr<void>*>(
+                wait_and_retrieve_cxl_shared_data(cxl_data_migration_root_index));
             // subscriber
             auto subscriberTableID = subscriber::tableID;
             cxl_tbl_vecs[subscriberTableID].resize(partitionNum);

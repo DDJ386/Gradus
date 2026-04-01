@@ -271,21 +271,11 @@ class Database {
         cxl_tbl_vecs.resize(table_num_per_partition);
 
         if (coordinator_id == 0) {
-            // host 0 is responsible for creating the CXL tables
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(sizeof(boost::interprocess::offset_ptr<void>)
-                                                           * total_table_num,
-                                                       CXLMemory::INDEX_ALLOCATION));
+            auto cxl_table_ptrs = std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>{}.allocate(total_table_num));
 
             auto ycsbTableID = ycsb::tableID;
             cxl_tbl_vecs[ycsbTableID].resize(partitionNum);
-            auto ycsb_cxl_btreetables =
-                reinterpret_cast<CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree)
-                            * partitionNum,
-                        CXLMemory::INDEX_ALLOCATION));
+            auto ycsb_cxl_btreetables = std::to_address(CXLHWccAllocator<CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree>{}.allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &ycsb_cxl_btreetables[i];
                 new (cxl_table) CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree();
@@ -294,16 +284,12 @@ class Database {
                     new CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>(cxl_table, ycsbTableID, i, context);
             }
 
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index,
+            commit_shared_data_initialization(cxl_data_migration_root_index,
                                                          cxl_table_ptrs);
             LOG(INFO) << "YCSB initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
-            void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index,
-                                                         tmp);
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
+            auto cxl_table_ptrs = reinterpret_cast<boost::interprocess::offset_ptr<void>*>(wait_and_retrieve_cxl_shared_data(cxl_data_migration_root_index));
 
             auto ycsbTableID = ycsb::tableID;
             cxl_tbl_vecs[ycsbTableID].resize(partitionNum);

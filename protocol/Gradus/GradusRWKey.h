@@ -7,8 +7,6 @@ namespace star {
 
 class GradusRWKey {
   public:
-    // local index read bit
-
     void set_local_index_read_bit() {
         clear_local_index_read_bit();
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;

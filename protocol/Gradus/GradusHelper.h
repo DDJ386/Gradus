@@ -8,6 +8,7 @@
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
 
+#include <cstddef>
 #include <glog/logging.h>
 
 #include <algorithm>
@@ -42,51 +43,63 @@ class GradusHelper {
         return {rts, wts};
     }
 
-    static bool write_lock_latched(GradusMetadataLocal* lmeta) {
+    [[nodiscard]] static bool write_lock_latched(GradusMetadataLocal* lmeta) {
+        CHECK(lmeta != nullptr);
         bool success = lmeta->lock.try_lock();
-        if(success)
+        if (success) {
             lmeta->ref_cnt += 1;
+            CHECK(lmeta->ref_cnt == 1);
+        }
         return success;
     }
 
-    static bool remote_write_lock_latched(GradusMetadataRemote* rmeta) {
+    [[nodiscard]] static bool remote_write_lock_latched(GradusMetadataRemote* rmeta) {
+        CHECK(rmeta != nullptr);
         if (rmeta->state == GradusMetadataRemote::State::SHRINK_FOR_SHARED
             || rmeta->state == GradusMetadataRemote::State::SHRINK_FOR_EXCLUSIVE) {
             // if the state is already shrinking, we can't acquire the lock
             return false;
         }
         bool success = rmeta->lock.try_lock();
-        if(success)
+        if (success) {
             rmeta->ref_cnt += 1;
+            CHECK(rmeta->ref_cnt == 1);
+        }
         return success;
     }
 
-    static bool write_lock(GradusMetadataLocal* lmeta) {
+    [[nodiscard]] static bool write_lock(GradusMetadataLocal* lmeta) {
         std::lock_guard lg(lmeta->latch);
         return write_lock_latched(lmeta);
     }
 
-    static bool remote_write_lock(GradusMetadataRemote* rmeta) {
+    [[nodiscard]] static bool remote_write_lock(GradusMetadataRemote* rmeta) {
         std::lock_guard lg(rmeta->latch);
         return remote_write_lock_latched(rmeta);
     }
 
-    static void write_unlock_latched(GradusMetadataLocal* lmeta){
+    static void write_unlock_latched(GradusMetadataLocal* lmeta) {
+        CHECK(lmeta != nullptr);
+        CHECK(lmeta->ref_cnt == 1) << "ref_cnt: " << (int)lmeta->ref_cnt;
         lmeta->ref_cnt -= 1;
         lmeta->lock.unlock();
     }
 
     static void remote_write_unlock_latched(GradusMetadataRemote* rmeta) {
+        CHECK(rmeta != nullptr);
+        CHECK(rmeta->ref_cnt == 1) << "ref_cnt: " << (int)rmeta->ref_cnt;
         rmeta->ref_cnt -= 1;
         rmeta->lock.unlock();
     }
 
     static void write_unlock(GradusMetadataLocal* lmeta) {
+        CHECK(lmeta != nullptr);
         std::lock_guard lg(lmeta->latch);
         write_unlock_latched(lmeta);
     }
 
     static void remote_write_unlock(GradusMetadataRemote* rmeta) {
+        CHECK(rmeta != nullptr);
         std::lock_guard lg(rmeta->latch);
         remote_write_unlock_latched(rmeta);
     }

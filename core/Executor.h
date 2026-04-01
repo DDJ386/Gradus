@@ -83,7 +83,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
     void start() override {
         LOG(INFO) << "Executor " << id << " starts.";
 
-        cxl_memory.init_cxlalloc_for_given_thread(
+        init_cxlalloc_for_given_thread(
             context.worker_num + 1, id + 1, context.coordinator_num, context.coordinator_id);
 
         // init per-thread EBR metadata

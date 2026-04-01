@@ -44,10 +44,10 @@
 #include "protocol/Sundial/Sundial.h"
 #include "protocol/Sundial/SundialExecutor.h"
 
-#include "protocol/SundialPasha/SundialPasha.h"
-#include "protocol/SundialPasha/SundialPashaExecutor.h"
-#include "protocol/TwoPLPasha/TwoPLPasha.h"
-#include "protocol/TwoPLPasha/TwoPLPashaExecutor.h"
+// #include "protocol/SundialPasha/SundialPasha.h"
+// #include "protocol/SundialPasha/SundialPashaExecutor.h"
+// #include "protocol/TwoPLPasha/TwoPLPasha.h"
+// #include "protocol/TwoPLPasha/TwoPLPashaExecutor.h"
 
 #include "protocol/Gradus/GradusExecutor.h"
 #include "protocol/Gradus/GradusTransaction.h"
@@ -143,25 +143,25 @@ class WorkerFactory {
 
             workers.push_back(manager);
         } else if (context.protocol == "SundialPasha") {
-            using TransactionType = star::SundialPashaTransaction;
-            using WorkloadType =
-                typename InferType<Context>::template WorkloadType<TransactionType>;
+            // using TransactionType = star::SundialPashaTransaction;
+            // using WorkloadType =
+            //     typename InferType<Context>::template WorkloadType<TransactionType>;
 
-            auto manager =
-                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
+            // auto manager =
+            //     std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
 
-            for (auto i = 0u; i < context.worker_num; i++) {
-                workers.push_back(std::make_shared<SundialPashaExecutor<WorkloadType>>(
-                    coordinator_id,
-                    i,
-                    db,
-                    context,
-                    manager->worker_status,
-                    manager->n_completed_workers,
-                    manager->n_started_workers));
-            }
+            // for (auto i = 0u; i < context.worker_num; i++) {
+            //     workers.push_back(std::make_shared<SundialPashaExecutor<WorkloadType>>(
+            //         coordinator_id,
+            //         i,
+            //         db,
+            //         context,
+            //         manager->worker_status,
+            //         manager->n_completed_workers,
+            //         manager->n_started_workers));
+            // }
 
-            workers.push_back(manager);
+            // workers.push_back(manager);
         } else if (context.protocol == "SiloGC") {
             using TransactionType = star::SiloTransaction;
             using WorkloadType =
@@ -247,25 +247,25 @@ class WorkerFactory {
 
             workers.push_back(manager);
         } else if (context.protocol == "TwoPLPasha") {
-            using TransactionType = star::TwoPLPashaTransaction;
-            using WorkloadType =
-                typename InferType<Context>::template WorkloadType<TransactionType>;
+            // using TransactionType = star::TwoPLPashaTransaction;
+            // using WorkloadType =
+            //     typename InferType<Context>::template WorkloadType<TransactionType>;
 
-            auto manager =
-                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
+            // auto manager =
+            //     std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
 
-            for (auto i = 0u; i < context.worker_num; i++) {
-                workers.push_back(
-                    std::make_shared<TwoPLPashaExecutor<WorkloadType>>(coordinator_id,
-                                                                       i,
-                                                                       db,
-                                                                       context,
-                                                                       manager->worker_status,
-                                                                       manager->n_completed_workers,
-                                                                       manager->n_started_workers));
-            }
+            // for (auto i = 0u; i < context.worker_num; i++) {
+            //     workers.push_back(
+            //         std::make_shared<TwoPLPashaExecutor<WorkloadType>>(coordinator_id,
+            //                                                            i,
+            //                                                            db,
+            //                                                            context,
+            //                                                            manager->worker_status,
+            //                                                            manager->n_completed_workers,
+            //                                                            manager->n_started_workers));
+            // }
 
-            workers.push_back(manager);
+            // workers.push_back(manager);
         } else if (context.protocol == "HStore") {
             using TransactionType = star::HStoreTransaction;
             using WorkloadType =

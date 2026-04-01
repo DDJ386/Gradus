@@ -26,6 +26,7 @@
 #include <chrono>
 #include <cstdint>
 #include <glog/logging.h>
+#include <memory>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -272,18 +273,12 @@ class Database {
         cxl_tbl_vecs.resize(table_num_per_partition);
 
         if (coordinator_id == 0) {
-            // host 0 is responsible for creating the CXL tables
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(sizeof(boost::interprocess::offset_ptr<void>)
-                                                           * total_table_num,
-                                                       CXLMemory::INDEX_ALLOCATION));
+            auto cxl_table_ptrs = std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>{}.allocate(total_table_num));
 
             auto savingsTableID = savings::tableID;
             cxl_tbl_vecs[savingsTableID].resize(partitionNum);
-            auto savings_cxl_hashtables =
-                reinterpret_cast<CCHashTable*>(cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CCHashTable) * partitionNum, CXLMemory::INDEX_ALLOCATION));
+            auto savings_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
+
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &savings_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
@@ -295,9 +290,7 @@ class Database {
 
             auto checkingTableID = checking::tableID;
             cxl_tbl_vecs[checkingTableID].resize(partitionNum);
-            auto checking_cxl_hashtables =
-                reinterpret_cast<CCHashTable*>(cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(CCHashTable) * partitionNum, CXLMemory::INDEX_ALLOCATION));
+            auto checking_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &checking_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
@@ -307,17 +300,12 @@ class Database {
                     new CXLTableHashMap<checking::key>(cxl_table, checkingTableID, i, context);
             }
 
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_data_migration_root_index,
-                                                         cxl_table_ptrs);
+            commit_shared_data_initialization(cxl_data_migration_root_index, cxl_table_ptrs);
             LOG(INFO) << "SmallBank initializes data migration metadata";
         } else {
             // other hosts wait and retrieve the CXL tables
-            void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_data_migration_root_index,
-                                                         tmp);
-            boost::interprocess::offset_ptr<void>* cxl_table_ptrs =
-                reinterpret_cast<boost::interprocess::offset_ptr<void>*>(tmp);
-
+            auto cxl_table_ptrs = reinterpret_cast<boost::interprocess::offset_ptr<void>*>(
+                wait_and_retrieve_cxl_shared_data(cxl_data_migration_root_index));
             auto savingsTableID = savings::tableID;
             cxl_tbl_vecs[savingsTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {

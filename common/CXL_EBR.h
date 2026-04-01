@@ -20,8 +20,8 @@ class CXL_EBR {
     // 0 - max_epoch
     static constexpr uint64_t max_epoch = 3;
 
-    static constexpr uint64_t max_coordinator_num = 8;
-    static constexpr uint64_t max_thread_num = 5;
+    static constexpr uint64_t max_coordinator_num = 16;
+    static constexpr uint64_t max_thread_num = 16;
 
     // try to advance global epoch when we have more than this number of garbage
     static constexpr uint64_t epoch_advance_threshold = 100;
@@ -78,11 +78,13 @@ class CXL_EBR {
                   << " thread_id = " << local_ebr_meta.thread_id;
     }
 
-    void add_retired_object(void* ptr, uint64_t size, uint64_t category) {
+    void add_retired_object(void* ptr, uint64_t size, uint64_t category = 0) {
         EBRMetaLocal& local_ebr_meta = get_local_ebr_meta();
         uint64_t coordinator_id = local_ebr_meta.coordinator_id;
         uint64_t thread_id = local_ebr_meta.thread_id;
 
+        CHECK(coordinator_id < max_coordinator_num && thread_id < max_thread_num);
+        
         EBRMetaCXL& cxl_ebr_meta = cxl_ebr_meta_vec[coordinator_id][thread_id];
         uint64_t cur_local_epoch = cxl_ebr_meta.local_epoch.load(std::memory_order_acquire);
 
@@ -98,6 +100,8 @@ class CXL_EBR {
         uint64_t coordinator_id = local_ebr_meta.coordinator_id;
         uint64_t thread_id = local_ebr_meta.thread_id;
 
+        CHECK(coordinator_id < max_coordinator_num && thread_id < max_thread_num);
+        
         EBRMetaCXL& cxl_ebr_meta = cxl_ebr_meta_vec[coordinator_id][thread_id];
         uint64_t cur_local_epoch = cxl_ebr_meta.local_epoch.load(std::memory_order_acquire);
 

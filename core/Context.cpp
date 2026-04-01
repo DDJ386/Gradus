@@ -6,19 +6,20 @@
 
 // Define the flags
 DEFINE_string(servers, "127.0.0.1:10010", "semicolon-separated list of servers");
+DEFINE_int32(host_num, 3, "number of hosts");
 DEFINE_int32(id, 0, "coordinator id");
 DEFINE_int32(threads, 1, "the number of threads");
 DEFINE_int32(io, 1, "the number of i/o threads");
 DEFINE_int32(partition_num, 1, "the number of partitions");
 DEFINE_string(partitioner, "hash", "database partitioner (hash, hash2, pb)");
 DEFINE_bool(sleep_on_retry, true, "sleep when retry aborted transactions");
-DEFINE_int32(batch_size, 100, "star or calvin batch size");
+DEFINE_int32(batch_size, 0, "star or calvin batch size");
 DEFINE_int32(group_time, 10, "group commit frequency");
-DEFINE_int32(batch_flush, 50, "batch flush");
+DEFINE_int32(batch_flush, 1, "batch flush");
 DEFINE_int32(sleep_time, 100, "retry sleep time");
 DEFINE_string(protocol, "Gradus", "transaction protocol");
-DEFINE_string(replica_group, "1,3", "calvin replica group");
-DEFINE_string(lock_manager, "1,1", "calvin lock manager");
+DEFINE_string(replica_group, "1", "calvin replica group");
+DEFINE_string(lock_manager, "0", "calvin lock manager");
 DEFINE_bool(read_on_replica, false, "read from replicas");
 DEFINE_bool(local_validation, false, "local validation");
 DEFINE_bool(rts_sync, false, "rts sync");
@@ -34,12 +35,12 @@ DEFINE_string(cdf_path, "", "path to cdf");
 DEFINE_string(log_path, "", "path to disk logging.");
 DEFINE_bool(tcp_no_delay, true, "TCP Nagle algorithm, true: disable nagle");
 DEFINE_bool(tcp_quick_ack, false, "TCP quick ack mode, true: enable quick ack");
-DEFINE_bool(enable_hstore_master, true, "enable hstore master for lock scheduling");
+DEFINE_bool(enable_hstore_master, false, "enable hstore master for lock scheduling");
 DEFINE_bool(cpu_affinity, false, "pinning each thread to a separate core");
-DEFINE_bool(hstore_command_logging, true, "configure command logging mode for hstore");
+DEFINE_bool(hstore_command_logging, false, "configure command logging mode for hstore");
 DEFINE_int32(cross_txn_workers, 0, "number of workers generating cross-partition transactions");
 DEFINE_int32(cpu_core_id, 0, "cpu core id");
-DEFINE_int32(persist_latency, 110, "emulated persist latency");
+DEFINE_int32(persist_latency, 0, "emulated persist latency");
 DEFINE_int32(wal_group_commit_time, 10, "wal group commit time in us");
 DEFINE_int32(wal_group_commit_size, 7, "wal group commit batch size");
 DEFINE_bool(aria_read_only, true, "aria read only optimization");
@@ -60,15 +61,15 @@ DEFINE_bool(hstore_active_active, false, "H-Store style active-active replicatio
 
 DEFINE_bool(use_cxl_transport, false, "use CXL transport instead of network transport");
 DEFINE_bool(use_output_thread, false, "do you want an output thread?");
-DEFINE_uint64(cxl_trans_entry_struct_size, 8192, "size of enrty in a MPSC ringbuffer");
-DEFINE_uint64(cxl_trans_entry_num, 4096, "number of entries per MPSC ringbuffer");
+DEFINE_uint64(cxl_trans_entry_struct_size, 2048, "size of enrty in a MPSC ringbuffer");
+DEFINE_uint64(cxl_trans_entry_num, 8192, "number of entries per MPSC ringbuffer");
 
 DEFINE_bool(enable_migration_optimization, true, "enable data migration optimization");
-DEFINE_string(migration_policy, "Eagerly", "Pasha data migration policy");
-DEFINE_string(when_to_move_out, "Reactive", "When to move data out");
+DEFINE_string(migration_policy, "Clock", "Pasha data migration policy");
+DEFINE_string(when_to_move_out, "OnDemand", "When to move data out");
 DEFINE_uint64(hw_cc_budget, 1024 * 1024 * 200, "budget for the hardware cache-coherent region");
 
-DEFINE_bool(enable_phantom_detection, true, "TwoPLPasha enables phantom detection (next-key locking)");
+DEFINE_bool(enable_phantom_detection, false, "TwoPLPasha enables phantom detection (next-key locking)");
 DEFINE_bool(model_cxl_search_overhead, false,
             "Model the overhead of local operations always searching through the CXL indexes");
 
@@ -83,7 +84,7 @@ DEFINE_string(pre_migrate, "None", "what tuples to pre-migrate?");
 namespace star {
 void setup_context(Context& context) {
     boost::algorithm::split(context.peers, FLAGS_servers, boost::is_any_of(";"));
-    context.coordinator_num = context.peers.size();
+    context.coordinator_num = FLAGS_host_num;
     context.coordinator_id = FLAGS_id;
     context.worker_num = FLAGS_threads;
     context.io_thread_num = FLAGS_io;

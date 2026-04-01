@@ -167,6 +167,21 @@ class ITable {
     }
 };
 
+
+class Row{
+public:
+    Row() = default;
+    Row(const void* key, uint64_t key_size, const void* value, uint64_t value_size) {
+        this->key = new char[key_size];
+        this->value = new char[value_size];
+        std::memcpy(this->key, key, key_size);
+        std::memcpy(this->value, value, value_size);
+    }
+
+    void* key;
+    void* value;
+};
+
 class MetaInitFuncNothing {
   public:
     uint64_t operator()(bool is_tuple_valid = true) { return 0; }

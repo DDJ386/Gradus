@@ -11,8 +11,10 @@ mkosi.extra
 root.img
 root.img.manifest
 
+results/logs
 qemu_log*.txt
 OVMF_VARS.fd
 iptables.rules.old
 pid
 gdb.cmds
+_non_group_commit.txt
