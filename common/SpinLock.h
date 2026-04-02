@@ -30,6 +30,8 @@ class SpinLock {
         }
     }
 
+    bool is_locked() const { return lock_.test(std::memory_order_relaxed); }
+
     void unlock() { lock_.clear(std::memory_order_release); }
 
     // friend declaration
