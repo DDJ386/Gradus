@@ -177,6 +177,10 @@ public:
         std::memcpy(this->key, key, key_size);
         std::memcpy(this->value, value, value_size);
     }
+    ~Row() {
+        delete[] static_cast<char*>(key);
+        delete[] static_cast<char*>(value);
+    }
 
     void* key;
     void* value;
