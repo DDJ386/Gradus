@@ -707,7 +707,7 @@ template <class Workload> class AriaExecutor : public Worker {
     DatabaseType& db;
     ContextType context;
     std::vector<std::unique_ptr<TransactionType>>& transactions;
-    std::vector<StorageType> storages;
+    std::vector<StorageType>& storages;
     std::atomic<uint32_t>&epoch, &worker_status, &total_abort;
     std::atomic<uint32_t>&n_complete_workers, &n_started_workers;
     std::unique_ptr<Partitioner> partitioner;
