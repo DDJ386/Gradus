@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/CXLMemory.h"
+#include "common/SpinLock.h"
 
 #include <glog/logging.h>
 
@@ -18,18 +19,19 @@ struct alignas(64) CCMetadata {
 };
 
 struct GradusMetadataLocal {
-    std::mutex latch;
+    SpinLock latch;
 
-    std::mutex lock;
+    SpinLock lock;
+
+    // ownership
+    uint8_t ref_cnt{0}; // TODO: remove in the future
+    bool is_shared{true};
+    std::bitset<16> ownership{0}; // TODO: actually bitset is implemented as an array of unsigned long, we can directly
+                                  // use uint16_t to save memory
+    uint8_t pending{0};
 
     // concurrency control
     CCMetadata* cc_meta{nullptr};
-
-    // ownership
-    uint8_t ref_cnt{0};
-    bool is_shared{true};
-    std::bitset<16> ownership{0};
-    uint8_t pending{0};
 
     // used for insert and delete
     bool is_valid{false};
@@ -41,11 +43,13 @@ struct GradusMetadataLocal {
         return true;
     }
 
+    bool has_ownership(std::size_t node_id) const { return ownership[node_id]; }
+
     std::size_t get_owner() {
-        CHECK(ownership.count() == 1)
-            << "There should be exactly one owner when we call get_owner. Current ownership: " << ownership;
+        CHECK(ownership.count() == 1) << "There should be exactly one owner when we call get_owner. Current ownership: "
+                                      << ownership;
         for (int i = 0; i < ownership.size(); ++i) {
-            if (ownership[i]) {
+            if (has_ownership(i)) {
                 return i;
             }
         }
@@ -62,9 +66,9 @@ struct GradusMetadataRemote {
     enum class RangeTag : uint8_t { NONE = 0, START, INNER, END };
     enum class State : uint8_t { GROWING = 0, SHRINK_FOR_SHARED, SHRINK_FOR_EXCLUSIVE };
 
-    std::mutex latch;
+    SpinLock latch;
 
-    std::mutex lock;
+    SpinLock lock;
 
     // concurrency control
     CCMetadata* cc_meta{nullptr};

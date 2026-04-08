@@ -24,11 +24,11 @@ class MPSCRingBuffer {
         uint32_t remaining_size;
         uint32_t dequeue_offset;
         std::atomic<bool> is_ready;
-        cxl_vector<uint8_t, CXLCCType::SWcc> data;
+        cxl_hwcc_vector<uint8_t> data;
         Entry() = default;
         Entry(uint64_t entry_struct_size)
             : remaining_size(0), dequeue_offset(0), is_ready(false),
-              data(cxl_vector<uint8_t, CXLCCType::SWcc>(entry_struct_size)) {}
+              data(entry_struct_size) {}
     };
 
     MPSCRingBuffer(uint64_t entry_buffer_size, uint64_t entry_num)
@@ -187,7 +187,7 @@ class MPSCRingBuffer {
     std::atomic<uint64_t> head;
     std::atomic<uint64_t> tail;
     std::atomic<uint64_t> count;
-    cxl_vector<Entry, CXLCCType::SWcc> entries_buffer;
+    cxl_hwcc_vector<Entry> entries_buffer;
 };
 
 } // namespace star

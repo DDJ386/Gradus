@@ -8,6 +8,7 @@
 #include "protocol/Gradus/GradusHelper.h"
 #include "protocol/Gradus/GradusMessage.h"
 #include "protocol/Gradus/GradusMetadata.h"
+#include "protocol/Gradus/GradusRWKey.h"
 
 #include <cstddef>
 #include <glog/logging.h>
@@ -20,6 +21,7 @@
 #include <mutex>
 #include <thread>
 #include <tuple>
+#include <vector>
 
 namespace star {
 
@@ -70,7 +72,7 @@ template <class Workload> class GradusExecutor : public Worker {
             auto [meta, data] = row;
 
             DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
-                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
+                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key) << ", key ptr: " << key;
 
             if (local_index_read || this->partitioner->has_master_partition(partition_id)) {
                 // local_index_read indicates whether this index is read only, this name is a bit misleading but we keep
@@ -88,9 +90,9 @@ template <class Workload> class GradusExecutor : public Worker {
                     return false;
                 }
 
-                if (lmeta->is_shared || lmeta->ownership[this->coordinator_id]) {
+                if (lmeta->is_shared || lmeta->has_ownership(this->coordinator_id)) {
                     // If this node has the read(or higher) ownership, read it locally
-                    if (!lmeta->ownership[this->coordinator_id]) {
+                    if (!lmeta->has_ownership(this->coordinator_id)) {
                         // if the ownership is shared but this node does not have the ownership, we need to set the
                         // ownership
                         lmeta->ownership.set(this->coordinator_id);
@@ -113,6 +115,8 @@ template <class Workload> class GradusExecutor : public Worker {
                         requesetMessage, *table, key, RequestType::READ, lmeta, this->coordinator_id, key_offset);
 
                     txn.pendingResponses++;
+                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                               << ", pendingResponses: " << txn.pendingResponses;
 
                     txn.distributed_transaction = true;
                     return true;
@@ -142,6 +146,8 @@ template <class Workload> class GradusExecutor : public Worker {
                             *(this->messages[coordinatorID]), *table, key, key_offset);
 
                         txn.pendingResponses++;
+                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                                   << ", pendingResponses: " << txn.pendingResponses;
 
                         txn.distributed_transaction = true;
                         return true;
@@ -153,6 +159,8 @@ template <class Workload> class GradusExecutor : public Worker {
                                                                                      *table, key, key_offset);
 
                     txn.pendingResponses++;
+                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                               << ", pendingResponses: " << txn.pendingResponses;
 
                     txn.distributed_transaction = true;
                     return true;
@@ -172,9 +180,13 @@ template <class Workload> class GradusExecutor : public Worker {
             auto value_size = table->value_size();
             bool local_scan = false;
 
+            DLOG(INFO) << "Handling scan request for table_id: " << table_id << ", partition_id: " << partition_id
+                       << " for transaction " << txn.transaction_id << ", min_key: " << table->get_plain_key(min_key);
+
+            CHECK(scan_results.empty());
+
             if (this->partitioner->has_master_partition(partition_id)) {
-                auto local_scan_processor = [&](const void* key, void* meta, void* data,
-                                                bool is_last_tuple) -> bool {
+                auto local_scan_processor = [&](const void* key, void* meta, void* data, bool is_last_tuple) -> bool {
                     CHECK(key != nullptr);
                     CHECK(meta != nullptr);
                     CHECK(data != nullptr);
@@ -191,21 +203,59 @@ template <class Workload> class GradusExecutor : public Worker {
                         return false;
                     }
 
-                    if (scan_results.size() > 0 && table->compare_key(key, scan_results[scan_results.size() - 1].key) <= 0) {
+                    if (scan_results.size() > 0 && table->compare_key(key, scan_results.back().key) <= 0) {
                         return false;
                     }
 
-                    Row cur_row(key, key_size, data, value_size);
-                    scan_results.push_back(cur_row);
+                    // Here we just prepare the space to contain the scan results,
+                    // and insert a new item in readSet for each scan result.
+                    scan_results.emplace_back(key, key_size, nullptr, value_size);
+                    GradusRWKey readKey;
+                    readKey.set_table_id(table_id);
+                    readKey.set_partition_id(partition_id);
+                    const auto& scan_result = scan_results.back();
+                    // Just like normal reads, the lifetime of the space in scan result is as long as Storage,
+                    // so we can read the data into the scan result directly without worrying about the dangling
+                    // pointer.
+                    CHECK(scan_result.key != nullptr && scan_result.value != nullptr);
+                    readKey.set_key(scan_result.key);
+                    readKey.set_value(scan_result.value);
 
+                    txn.add_to_read_set(readKey);
+
+                    // Hint: To avoid phantom reads, you can add specific information to the scan operation here.
+
+                    DLOG(INFO) << "Scan processor for table_id: " << table_id << ", partition_id: " << partition_id
+                               << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
+                               << ", is_last_tuple: " << is_last_tuple
+                               << ", current read set size: " << txn.readSet.size();
                     // continue scan
                     return false;
                 };
 
                 table->scan(min_key, local_scan_processor);
+
+                DLOG(INFO) << "Finish local scan for table_id: " << table_id << ", partition_id: " << partition_id
+                           << " for transaction " << txn.transaction_id
+                           << ", min_key: " << table->get_plain_key(min_key) << " find " << scan_results.size()
+                           << " results. read set size: " << txn.readSet.size();
+
+                if (txn.abort_lock || txn.abort_ownership) {
+                    return false;
+                }
+
+                return true;
             } else {
-                CHECK(false) << "Remote insert is not implemented yet.";
-                return false;
+                DLOG(INFO) << "Sending scan request to coordinator node for table_id: " << table_id
+                           << ", partition_id: " << partition_id << ", txn_id: " << txn.transaction_id
+                           << ", min_key: " << table->get_plain_key(min_key);
+                txn.pendingResponses++;
+                DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                               << ", pendingResponses: " << txn.pendingResponses;
+                auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+                MessageFactoryType::new_scan_request_message(*(this->messages[coordinatorID]), *table, min_key, max_key,
+                                                             limit, key_offset);
+                return true;
             }
             DCHECK(false) << "Should never reach here.";
             return false;
@@ -326,7 +376,7 @@ template <class Workload> class GradusExecutor : public Worker {
                                 this->transaction->record_commit_work_time(us);
                             } else {
                                 auto ltc = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                               std::chrono::steady_clock::now() - transaction->startTime)
+                                               std::chrono::steady_clock::now() - this->transaction->startTime)
                                                .count();
                                 this->transaction->set_stall_time(ltc);
                             }

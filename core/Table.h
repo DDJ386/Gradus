@@ -171,19 +171,44 @@ class ITable {
 class Row{
 public:
     Row() = default;
+
+    Row(const Row&) = delete;
+    Row& operator=(const Row&) = delete;
+
+    Row(Row&& other) noexcept : key(other.key), value(other.value) {
+        other.key = nullptr;
+        other.value = nullptr;
+    }
+
+    Row& operator=(Row&& other) noexcept {
+        if (this != &other) {
+            delete[] static_cast<char*>(key);
+            delete[] static_cast<char*>(value);
+            key = other.key;
+            value = other.value;
+            other.key = nullptr;
+            other.value = nullptr;
+        }
+        return *this;
+    }
+
     Row(const void* key, uint64_t key_size, const void* value, uint64_t value_size) {
         this->key = new char[key_size];
         this->value = new char[value_size];
         std::memcpy(this->key, key, key_size);
-        std::memcpy(this->value, value, value_size);
+        if (value != nullptr) {
+            std::memcpy(this->value, value, value_size);
+        }
     }
     ~Row() {
         delete[] static_cast<char*>(key);
         delete[] static_cast<char*>(value);
+        key = nullptr;
+        value = nullptr;
     }
 
-    void* key;
-    void* value;
+    void* key{nullptr};
+    void* value{nullptr};
 };
 
 class MetaInitFuncNothing {

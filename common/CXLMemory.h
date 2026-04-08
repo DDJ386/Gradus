@@ -308,7 +308,7 @@ inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, 
     static std::atomic<bool> is_cxlalloc_initialized{false};
     if (thread_id == 0) {
         cxlalloc_init_process("cxl_pod", 1, "shm", default_cxl_mem_size, thread_count, thread_id_global);
-        if (host_id == 0  && HWcc == nullptr && SWcc == nullptr) {
+        if (host_id == 0 && HWcc == nullptr && SWcc == nullptr) {
             // HWcc tracker and Swcc tracker should be allocated in HWcc memory
             HWcc = reinterpret_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
             new (HWcc) MemoryUsage();
@@ -348,13 +348,12 @@ template <typename T, CXLCCType MT> class CXLAllocator {
     using pointer = CXLOffsetPtr<T>;
     using is_always_equal = std::true_type;
 
-    constexpr CXLAllocator() noexcept : usage_tracker(MT == CXLCCType::HWcc ? HWcc : SWcc) {}
+    constexpr CXLAllocator() noexcept = default;
 
     constexpr CXLAllocator(const CXLAllocator&) noexcept = default;
 
     template <class U>
-    constexpr explicit CXLAllocator(const CXLAllocator<U, MT>& other) noexcept
-        : usage_tracker(MT == CXLCCType::HWcc ? HWcc : SWcc){};
+    constexpr explicit CXLAllocator(const CXLAllocator<U, MT>& other) noexcept {};
 
     template <class U> struct rebind { using other = CXLAllocator<U, MT>; };
 
@@ -372,9 +371,10 @@ template <typename T, CXLCCType MT> class CXLAllocator {
         if (!p)
             throw std::bad_alloc();
 
-        if (!usage_tracker)
-            throw std::runtime_error("CXLAllocator: usage_tracker is null");
-        usage_tracker->add_usage(n * sizeof(T));
+        auto tracker = MT == CXLCCType::HWcc ? HWcc : SWcc;
+        CHECK(tracker != nullptr) << "CXLAllocator: tracker is null";
+
+        tracker->add_usage(n * sizeof(T));
 
         std::construct_at(static_cast<Header*>(p), Header{n});
 
@@ -395,13 +395,10 @@ template <typename T, CXLCCType MT> class CXLAllocator {
 
         cxlalloc_free(reinterpret_cast<void*>(reinterpret_cast<std::byte*>(p.get()) - payload_offset));
 
-        if (!usage_tracker)
-            throw std::runtime_error("CXLAllocator: usage_tracker is null");
-        usage_tracker->sub_usage(n * sizeof(T));
+        auto tracker = MT == CXLCCType::HWcc ? HWcc : SWcc;
+        CHECK(tracker != nullptr) << "CXLAllocator: tracker is null";
+        tracker->sub_usage(n * sizeof(T));
     }
-
-  private:
-    MemoryUsage*& usage_tracker;
 };
 
 template <typename T> using CXLHWccAllocator = CXLAllocator<T, CXLCCType::HWcc>;

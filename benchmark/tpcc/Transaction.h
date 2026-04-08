@@ -776,7 +776,7 @@ template <class Transaction> class OrderStatus : public Transaction {
 
         // get the last order's ID
         CHECK(storage->order_customer_scan_results.size() > 0);
-        auto last_order =
+        auto& last_order =
             storage->order_customer_scan_results[storage->order_customer_scan_results.size() - 1];
         const auto& last_order_key = *static_cast<order_customer::key*>(last_order.key);
         auto last_order_id = last_order_key.O_ID;
@@ -918,7 +918,7 @@ template <class Transaction> class Delivery : public Transaction {
                 return TransactionResult::READY_TO_COMMIT;
             }
 
-            auto oldest_undelivered_order = storage->new_order_scan_results[D_ID - 1][0];
+            auto& oldest_undelivered_order = storage->new_order_scan_results[D_ID - 1][0];
             storage->oldest_undelivered_order_key = *static_cast<new_order::key*>(oldest_undelivered_order.key);
 
             // The selected row in the NEW-ORDER table is deleted.
@@ -1007,8 +1007,8 @@ template <class Transaction> class Delivery : public Transaction {
                 static_cast<order_line::value*>(order_line.value)->OL_DELIVERY_D = Time::now();
                 this->update(orderLineTableID,
                              W_ID - 1,
-                             order_line.key,
-                             order_line.value,
+                             *static_cast<order_line::key*>(order_line.key),
+                             *static_cast<order_line::value*>(order_line.value),
                              context.did_to_granule_id(D_ID));
                 sum_ol_amount += static_cast<order_line::value*>(order_line.value)->OL_AMOUNT;
             }
@@ -1140,7 +1140,7 @@ template <class Transaction> class StockLevel : public Transaction {
 
         std::unordered_set<int32_t> item_id_set;
         for (int i = 0; i < storage->order_line_scan_results[0].size(); i++) {
-            auto order_line = storage->order_line_scan_results[0][i];
+            auto& order_line = storage->order_line_scan_results[0][i];
             const auto& order_line_value = *static_cast<order_line::value*>(order_line.value);
             item_id_set.insert(order_line_value.OL_I_ID);
         }
@@ -1150,6 +1150,7 @@ template <class Transaction> class StockLevel : public Transaction {
 
         int i = 0;
         for (auto item_id : item_id_set) {
+            CHECK(i < item_id_set.size());
             auto S_I_ID = item_id;
             storage->stock_keys[i] = stock::key(S_W_ID, S_I_ID);
             this->search_for_read(stockTableID,
