@@ -653,8 +653,7 @@ class BPlusTree {
             if (this->next_.get())
                 sibling->next_->pre_ = this;
             assert(((uint64_t)sibling) != 0xffffffffffffffffull);
-            star::cxl_memory.cxlalloc_free_wrapper(
-                sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+            deallocateHWccBytes(sibling);
             // star::global_ebr_meta->add_retired_object(
             //     sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
         }
@@ -820,8 +819,7 @@ class BPlusTree {
          * split leaf node
          */
         BTreeLeaf* split(KeyType& sep) {
-            char* base = reinterpret_cast<char*>(star::cxl_memory.cxlalloc_malloc_wrapper(
-                sizeof(BTreeLeaf), star::CXLMemory::INDEX_ALLOCATION));
+            char* base = allocateHWccBytes(sizeof(BTreeLeaf));
             BTreeLeaf* newLeaf = new (base) BTreeLeaf(); // Placement new
 
             newLeaf->setCount(this->getCount() - (this->getCount() / 2));
@@ -964,7 +962,7 @@ class BPlusTree {
              * transfer the pointer to EBR, it will delete the pointer safely.
              */
             assert(((uint64_t)ptr) != 0xffffffffffffffffull);
-            star::cxl_memory.cxlalloc_free_wrapper(ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+            deallocateHWccBytes(ptr);
             // star::global_ebr_meta->add_retired_object(
             //     ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
 
@@ -984,8 +982,7 @@ class BPlusTree {
             this->setCount(this->getCount() + sibling->getCount());
 
             assert(((uint64_t)sibling) != 0xffffffffffffffffull);
-            star::cxl_memory.cxlalloc_free_wrapper(
-                sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+            deallocateHWccBytes(sibling);
             // star::global_ebr_meta->add_retired_object(
             //     sibling, kLeafPageSize, star::CXLMemory::INDEX_FREE);
         }
@@ -1067,8 +1064,7 @@ class BPlusTree {
         }
 
         BTreeInner* split(KeyType& sep) {
-            char* base = reinterpret_cast<char*>(star::cxl_memory.cxlalloc_malloc_wrapper(
-                InnerPageSize, star::CXLMemory::INDEX_ALLOCATION));
+            char* base = allocateHWccBytes(InnerPageSize);
             BTreeInner* newInner = new (base) BTreeInner(); // Placement new
 
             newInner->setCount(this->getCount() - (this->getCount() / 2));
@@ -1350,8 +1346,7 @@ class BPlusTree {
               const KeyComparator& keyComp = KeyComparator{},
               const ValueComparator& valueComp = ValueComparator{})
         : keyComp_(keyComp), valueComp_(valueComp), keyUnique_(isUnique) {
-        char* base = reinterpret_cast<char*>(star::cxl_memory.cxlalloc_malloc_wrapper(
-            LeafPageSize, star::CXLMemory::INDEX_ALLOCATION));
+        char* base = allocateHWccBytes(LeafPageSize);
         root_.store(new (base) BTreeLeaf()); // Placement new
         stats_.leaf_nodes++;
         // std::cout << "BTreeLeaf::maxEntries = " << BTreeLeaf::maxEntries <<
@@ -1361,8 +1356,7 @@ class BPlusTree {
     }
 
     void makeRoot(const KeyType& k, NodeBase* leftChild, NodeBase* rightChild) {
-        char* base = reinterpret_cast<char*>(star::cxl_memory.cxlalloc_malloc_wrapper(
-            InnerPageSize, star::CXLMemory::INDEX_ALLOCATION));
+        char* base = allocateHWccBytes(InnerPageSize);
         auto inner = new (base) BTreeInner(); // Placement new
 
         inner->setCount(1);
@@ -1572,7 +1566,7 @@ class BPlusTree {
         p->keyAt(pos) = key.deepCopy();
 
         assert(((uint64_t)ptr) != 0xffffffffffffffffull);
-        star::cxl_memory.cxlalloc_free_wrapper(ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+        deallocateHWccBytes(ptr);
         // star::global_ebr_meta->add_retired_object(ptr, kLeafPageSize, star::CXLMemory::INDEX_FREE);
     }
 
@@ -2491,8 +2485,7 @@ class BPlusTree {
                 // if (changeRoot && parentNode == root_.load()) {
                 if (changeRoot && parentNode == root_.load()) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    star::cxl_memory.cxlalloc_free_wrapper(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    deallocateHWccBytes(parentNode);
                     // star::global_ebr_meta->add_retired_object(
                     //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(child);
@@ -2507,8 +2500,7 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    star::cxl_memory.cxlalloc_free_wrapper(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    deallocateHWccBytes(parentNode);
                     // star::global_ebr_meta->add_retired_object(
                     //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(sibling);
@@ -2531,8 +2523,7 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    star::cxl_memory.cxlalloc_free_wrapper(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    deallocateHWccBytes(parentNode);
                     // star::global_ebr_meta->add_retired_object(
                     //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(child);
@@ -2546,8 +2537,7 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     assert(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    star::cxl_memory.cxlalloc_free_wrapper(
-                        parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
+                    deallocateHWccBytes(parentNode);
                     // star::global_ebr_meta->add_retired_object(
                     //     parentNode, kLeafPageSize, star::CXLMemory::INDEX_FREE);
                     root_.store(sibling);
@@ -2657,6 +2647,14 @@ class BPlusTree {
     }
 
   private:
+    static char* allocateHWccBytes(std::size_t size) {
+        return star::CXLHWccAllocator<char>{}.allocate(size).get();
+    }
+
+    static void deallocateHWccBytes(void* ptr) {
+        star::CXLHWccAllocator<char>{}.deallocate(reinterpret_cast<char*>(ptr));
+    }
+
     const KeyComparator keyComp_;
     const ValueComparator valueComp_;
 
