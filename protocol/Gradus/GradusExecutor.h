@@ -72,14 +72,21 @@ template <class Workload> class GradusExecutor : public Worker {
             auto [meta, data] = row;
 
             DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
-                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key) << ", key ptr: " << key;
+                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
+                       << ", key ptr: " << key;
 
             if (local_index_read || this->partitioner->has_master_partition(partition_id)) {
                 // local_index_read indicates whether this index is read only, this name is a bit misleading but we keep
                 // it for now to avoid changing too much code.
 
                 // If this node is the primary node
-                DCHECK(meta != nullptr && data != nullptr);
+                if (meta == nullptr || data == nullptr) {
+                    // The record has been deleted by other transaction, so we return false to indicate the read
+                    // failure.
+                    txn.abort_read_validation = true;
+                    return false;
+                }
+                CHECK(meta != nullptr && data != nullptr);
                 GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
 
                 // Take a mutex to ensure the operation of ownership is atomic
@@ -228,7 +235,7 @@ template <class Workload> class GradusExecutor : public Worker {
                     DLOG(INFO) << "Scan processor for table_id: " << table_id << ", partition_id: " << partition_id
                                << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
                                << ", is_last_tuple: " << is_last_tuple
-                               << ", current read set size: " << txn.readSet.size();
+                               << ", current read set size: " << txn.readSet.size() << ", key ptr: " << scan_result.key;
                     // continue scan
                     return false;
                 };
@@ -251,7 +258,7 @@ template <class Workload> class GradusExecutor : public Worker {
                            << ", min_key: " << table->get_plain_key(min_key);
                 txn.pendingResponses++;
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
+                           << ", pendingResponses: " << txn.pendingResponses;
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                 MessageFactoryType::new_scan_request_message(*(this->messages[coordinatorID]), *table, min_key, max_key,
                                                              limit, key_offset);
@@ -291,7 +298,8 @@ template <class Workload> class GradusExecutor : public Worker {
             auto value_size = table->value_size();
 
             DLOG(INFO) << "Handling delete request for table_id: " << table_id << ", partition_id: " << partition_id
-                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
+                       << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
+                       << ", key ptr: " << key;
 
             bool local_delete = [this, partition_id]() {
                 return this->partitioner->has_master_partition(partition_id);
@@ -519,7 +527,7 @@ template <class Workload> class GradusExecutor : public Worker {
             for (auto it = message->begin(); it != message->end(); it++) {
                 MessagePiece messagePiece = *it;
                 auto type = messagePiece.get_message_type();
-                DCHECK(type < messageHandlers.size());
+                CHECK(type < messageHandlers.size());
                 ITable* table = db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
                 CHECK(table != nullptr) << "Table not found for table_id: " << messagePiece.get_table_id()
                                         << ", partition_id: " << messagePiece.get_partition_id();

@@ -66,20 +66,24 @@ class Database {
             }
         }
 
-        std::vector<std::thread> v;
+        // std::vector<std::thread> v;
         auto now = std::chrono::steady_clock::now();
 
         for (auto threadID = 0u; threadID < threadsNum; threadID++) {
-            v.emplace_back([=]() {
-                for (auto i = threadID; i < all_parts.size(); i += threadsNum) {
-                    auto partitionID = all_parts[i];
-                    initFunc(partitionID);
-                }
-            });
+            // v.emplace_back([=]() {
+            //     for (auto i = threadID; i < all_parts.size(); i += threadsNum) {
+            //         auto partitionID = all_parts[i];
+            //         initFunc(partitionID);
+            //     }
+            // });
+            for (auto i = threadID; i < all_parts.size(); i += threadsNum) {
+                auto partitionID = all_parts[i];
+                initFunc(partitionID);
+            }
         }
-        for (auto& t : v) {
-            t.join();
-        }
+        // for (auto& t : v) {
+        //     t.join();
+        // }
         LOG(INFO) << name << " initialization finished in "
                   << std::chrono::duration_cast<std::chrono::milliseconds>(
                          std::chrono::steady_clock::now() - now)
@@ -125,13 +129,17 @@ class Database {
                                                                       MetaInitFuncSundialPasha>>(
                     ycsbTableID, partitionID));
             } else if (context.protocol == "Gradus") {
-                // tbl_ycsb_vec.push_back(
-                //     std::make_unique<TableBTreeOLC<ycsb::key,
-                //                                    ycsb::value,
-                //                                    ycsb::KeyComparator,
-                //                                    ycsb::ValueComparator,
-                //                                    std::atomic<uint64_t>,
-                //                                    MetaInitFuncGradusLocal>>(ycsbTableID, partitionID));
+                if (partitioner->has_master_partition(partitionID)) {
+                    tbl_ycsb_vec.push_back(
+                        std::make_unique<GradusBTreeOLCTable<ycsb::key, ycsb::value, ycsb::KeyComparator,
+                                                             ycsb::ValueComparator, GradusMetadataLocal>>(ycsbTableID,
+                                                                                                          partitionID));
+                } else {
+                    tbl_ycsb_vec.push_back(
+                        std::make_unique<GradusBTreeOLCTable<ycsb::key, ycsb::value, ycsb::KeyComparator,
+                                                             ycsb::ValueComparator, GradusMetadataRemote>>(ycsbTableID,
+                                                                                                          partitionID));
+                }
             } else if (context.protocol == "TwoPL") {
                 tbl_ycsb_vec.push_back(
                     std::make_unique<TableBTreeOLC<ycsb::key,

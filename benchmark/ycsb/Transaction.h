@@ -600,9 +600,9 @@ template <class Transaction> class Delete : public Transaction {
         t_local_work.reset();
 
         if (storage->ycsb_scan_results[0].size() > 0) {
-            CHECK(storage->ycsb_scan_results[0].size() == scan_len);
+            CHECK(storage->ycsb_scan_results[0].size() == scan_len) << storage->ycsb_scan_results[0].size() << " != " << scan_len;
             // delete the first tuple
-            auto first_tuple = storage->ycsb_scan_results[0][0];
+            auto& first_tuple = storage->ycsb_scan_results[0][0];
             storage->ycsb_keys[0] = *reinterpret_cast<ycsb::key*>(first_tuple.key);
             CHECK(context.getPartitionID(storage->ycsb_keys[0].Y_KEY)
                   == context.getPartitionID(key));

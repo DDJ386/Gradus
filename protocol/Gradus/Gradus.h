@@ -201,6 +201,7 @@ template <class Database> class Gradus {
     bool validate_read_set(TransactionType& txn) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
+        auto& deleteSet = txn.deleteSet;
 
         txn.commit_ts = calculate_commit_ts(txn);
 
@@ -230,8 +231,13 @@ template <class Database> class Gradus {
             }
 
             bool is_key_in_write_set =
-                std::ranges::find_if(writeSet, [&](const auto& wkey) { return wkey.get_key() == readKey.get_key(); })
+                std::ranges::find_if(writeSet,
+                                     [&](const auto& wkey) { return table->compare_key(wkey.get_key(), key) == 0; })
                 != writeSet.end();
+            bool is_key_in_delete_set =
+                std::ranges::find_if(deleteSet,
+                                     [&](const auto& dkey) { return table->compare_key(dkey.get_key(), key) == 0; })
+                != deleteSet.end();
 
             if (partitioner.has_master_partition(partitionId)) {
                 auto lmeta = static_cast<GradusMetadataLocal*>(meta);
@@ -246,8 +252,8 @@ template <class Database> class Gradus {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (lmeta->cc_meta->rts < txn.commit_ts && !std::unique_lock(lmeta->lock, std::try_to_lock).owns_lock()
-                    && !is_key_in_write_set) {
+                if (lmeta->cc_meta->rts < txn.commit_ts && lmeta->lock.is_locked() && (!is_key_in_write_set
+                    && !is_key_in_delete_set)) {
                     // the record is being locked by other transaction, so we abort
                     txn.abort_read_validation = true;
                     return true;
@@ -264,8 +270,8 @@ template <class Database> class Gradus {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (rmeta->cc_meta->rts < txn.commit_ts && !std::unique_lock(rmeta->lock, std::try_to_lock).owns_lock()
-                    && !is_key_in_write_set) {
+                if (rmeta->cc_meta->rts < txn.commit_ts && rmeta->lock.is_locked() && !is_key_in_write_set
+                    && !is_key_in_delete_set) {
                     txn.abort_read_validation = true;
                     return true;
                 }
@@ -327,10 +333,11 @@ template <class Database> class Gradus {
             bool has_master_partition = partitioner.has_master_partition(partition_id);
 
             if (meta == nullptr || data == nullptr) {
-                CHECK(!has_master_partition)
-                    << "The record should exist in the table if it belongs to a partition with master partition. "
-                       "table_id: "
-                    << table_id << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+                if(has_master_partition) {
+                    // the record has been deleted by other transaction, so we abort
+                    txn.abort_lock = true;
+                    return true;
+                }
                 txn.pendingResponses++;
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                            << ", pendingResponses: " << txn.pendingResponses;

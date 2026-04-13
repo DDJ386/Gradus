@@ -318,10 +318,9 @@ class GradusMessageHandler {
         DCHECK(partition_id == inputPiece.get_partition_id());
         DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
 
-        const void* key = stringPiece.data();
-        stringPiece.remove_prefix(key_size);
-
         Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
         dec >> key_offset;
 
         DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
@@ -444,8 +443,11 @@ class GradusMessageHandler {
             bool success = table.insert_alias(rkey, data_ptr);
             std::tie(rmeta_ptr, rdata_ptr) = table.search(rkey);
 
-            CHECK(success) << "Failed to insert ownership record for key: "
-                           << std::string_view((const char*)rkey, table.key_size());
+            if (success) {
+                CHECK(rdata_ptr == data_ptr);
+            } else {
+                CHECK(rmeta_ptr != nullptr && rdata_ptr != nullptr);
+            }
         }
 
         GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(rmeta_ptr);
@@ -479,10 +481,9 @@ class GradusMessageHandler {
         DCHECK(partition_id == inputPiece.get_partition_id());
         DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
 
-        const void* key = stringPiece.data();
-        stringPiece.remove_prefix(key_size);
-
         Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
         dec >> key_offset;
 
         DLOG(INFO) << "Handling write request for table_id: " << table.tableID()
@@ -665,26 +666,27 @@ class GradusMessageHandler {
         auto key_size = table.key_size();
         auto value_size = table.value_size();
         auto stringPiece = inputPiece.toStringPiece();
-
+        
+        Decoder dec(stringPiece);
+        const void* min_key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        const void* max_key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
         uint64_t limit;
         uint32_t key_offset;
-        const void* min_key = stringPiece.data();
-        stringPiece.remove_prefix(key_size);
-        const void* max_key = stringPiece.data();
-        stringPiece.remove_prefix(key_size);
+        dec >> limit >> key_offset;
 
         DCHECK(table_id == inputPiece.get_table_id());
         DCHECK(partition_id == inputPiece.get_partition_id());
         DCHECK(inputPiece.get_message_length()
                == MessagePiece::get_header_size() + 2 * key_size + sizeof(limit) + sizeof(key_offset));
 
-        Decoder dec(stringPiece);
-        dec >> limit >> key_offset;
 
         DLOG(INFO) << "Handling scan request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", from node: " << source_node_id << ", min_key: " << table.get_plain_key(min_key)
-                   << ", max_key: " << table.get_plain_key(max_key) << ", limit: " << limit;
+                   << ", max_key: " << table.get_plain_key(max_key) << ", limit: " << limit
+                   << ", key_offset: " << key_offset;
 
         std::vector<const void*> key_list;
         auto scan_processor = [&](const void* key, void* meta, void* data, bool is_last_tuple) -> bool {
@@ -713,6 +715,8 @@ class GradusMessageHandler {
         };
 
         table.scan(min_key, scan_processor);
+        Message& responseMessage = *(messages[source_node_id]);
+        GradusMessageFactory::new_scan_response_message(responseMessage, table, true, key_list, key_offset);
     }
 
     static void scan_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -744,16 +748,21 @@ class GradusMessageHandler {
 
         std::vector<const void*> key_list;
         for (auto i = 0u; i < number; ++i) {
-            const void* key = stringPiece.data();
-            stringPiece.remove_prefix(key_size);
+            const void* key = dec.get_raw_ptr();
+            dec.remove_prefix(key_size);
             DLOG(INFO) << "Received key in scan response: " << table.get_plain_key(key);
             key_list.push_back(key);
         }
         dec >> key_offset;
 
-        GradusRWKey& scan_key = txn->readSet[key_offset];
+        CHECK(key_offset < txn->scanSet.size()) << "Invalid key offset in scan response: " << key_offset;
+        GradusRWKey& scan_key = txn->scanSet[key_offset];
+        CHECK(scan_key.get_scan_res_vec() != nullptr);
         auto& scan_results = *static_cast<std::vector<Row>*>(scan_key.get_scan_res_vec());
 
+        DLOG(INFO) << "Start to process read for scan, partition_id: " << partition_id << ", table: " << table.tableID()
+                   << ", transaction_id: " << txn->transaction_id
+                   << ", number of keys in scan result: " << key_list.size();
         for (const auto& key : key_list) {
             scan_results.emplace_back(key, key_size, nullptr, value_size);
             GradusRWKey readKey;
@@ -763,9 +772,14 @@ class GradusMessageHandler {
             readKey.set_key(scan_result.key);
             readKey.set_value(scan_result.value);
 
+            DLOG(INFO) << "Trying to read for scan result, key: " << table.get_plain_key(scan_result.key);
             txn->add_to_read_set(readKey);
-            txn->readRequestHandler(table_id, partition_id, txn->readSet.size() - 1, scan_result.key, scan_result.value,
-                                    false);
+            bool success = txn->readRequestHandler(table_id, partition_id, txn->readSet.size() - 1, scan_result.key,
+                                                   scan_result.value, false);
+            if (!success) {
+                break;
+            }
+            DLOG(INFO) << "Read success for scan, key: " << table.get_plain_key(scan_result.key);
         }
         txn->pendingResponses--;
         DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
@@ -789,10 +803,9 @@ class GradusMessageHandler {
         DCHECK(partition_id == inputPiece.get_partition_id());
         DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
 
-        const void* key = stringPiece.data();
-        stringPiece.remove_prefix(key_size);
-
         Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
         dec >> key_offset;
 
         DLOG(INFO) << "Handling delete request for table_id: " << table.tableID()
@@ -988,10 +1001,9 @@ class GradusMessageHandler {
                       + sizeof(lmeta) // NOLINT::bugprone-sizeof-expression
                       + sizeof(origin_node_id) + sizeof(key_offset));
 
-        const void* key = stringPiece.data();
-        stringPiece.remove_prefix(key_size);
-
         Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
         dec >> req_type >> lmeta >> origin_node_id >> key_offset;
 
         DLOG(INFO) << "Handling invalidate request for table_id: " << table.tableID()
@@ -1190,6 +1202,8 @@ class GradusMessageHandler {
         v[static_cast<int>(GradusMessage::READ_RESPONSE)] = read_response_handler;
         v[static_cast<int>(GradusMessage::WRITE_REQUEST)] = write_request_handler;
         v[static_cast<int>(GradusMessage::WRITE_RESPONSE)] = write_response_handler;
+        v[static_cast<int>(GradusMessage::SCAN_REQUEST)] = scan_request_handler;
+        v[static_cast<int>(GradusMessage::SCAN_RESPONSE)] = scan_response_handler;
         v[static_cast<int>(GradusMessage::DELETE_REQUEST)] = delete_request_handler;
         v[static_cast<int>(GradusMessage::DELETE_RESPONSE)] = delete_response_handler;
         v[static_cast<int>(GradusMessage::INVALIDATE_REQUEST)] = invalidate_request_handler;

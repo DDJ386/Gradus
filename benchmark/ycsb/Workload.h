@@ -38,7 +38,7 @@ template <class Transaction> class Workload {
                | tid;
     }
 
-    std::unique_ptr<TransactionType> next_transaction(ContextType& context,
+    std::unique_ptr<TransactionType> next_transaction(const ContextType& context,
                                                       std::size_t partition_id,
                                                       std::size_t worker_id,
                                                       std::size_t granule_id = 0) {
