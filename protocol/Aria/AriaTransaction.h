@@ -33,6 +33,8 @@ class AriaTransaction {
 
     virtual ~AriaTransaction() = default;
 
+    virtual size_t get_txn_type() = 0;
+
     virtual int32_t get_partition_count() = 0;
 
     virtual int32_t get_partition(int i) = 0;

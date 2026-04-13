@@ -28,6 +28,8 @@ class GradusTransaction {
 
     void set_logger(WALLogger* logger) { this->logger = logger; }
 
+    virtual size_t get_txn_type() = 0;
+
     WALLogger* get_logger() { return this->logger; }
 
     virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
@@ -101,6 +103,7 @@ class GradusTransaction {
         si_in_serializable = false;
         distributed_transaction = false;
         execution_phase = true;
+        n_abort += 1;
         operation.clear();
         readSet.clear();
         writeSet.clear();
@@ -438,6 +441,7 @@ class GradusTransaction {
     size_t local_work_time_us = 0;
     size_t stall_time_us = 0;
     size_t handle_request_time_us = 0;
+    size_t n_abort = 0;
 
     // Some of the following variables are used by other protocols in the project, while others I'm
     // not yet sure about their purpose. They are retained here for compatibility.

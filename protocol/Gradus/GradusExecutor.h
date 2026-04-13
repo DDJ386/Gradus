@@ -17,6 +17,7 @@
 #include <bit>
 #include <chrono>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -354,89 +355,51 @@ template <class Workload> class GradusExecutor : public Worker {
         size_t network_process_time = 0;
         size_t handle_requset_time = 0;
 
+        std::map<size_t, Percentile<uint64_t>> txn_latency;
+        std::map<size_t, Percentile<uint64_t>> txn_abort_count;
+
         LOG(INFO) << "Executor " << id << " starts running transactions.";
         do {
             process_request();
-            if (!partitioner->is_backup()) {
+            if (partitioner->is_backup()) {
                 // backup node stands by for replication
-                last_seed = random.get_seed();
+                continue;
+            }
 
-                if (retry_transaction) {
-                    transaction->reset();
-                } else {
-                    auto partition_id = get_partition_id();
+            last_seed = random.get_seed();
 
-                    transaction = workload.next_transaction(context, partition_id, this->id);
-                    if (!transaction) {
-                        LOG(INFO) << "Executor " << id << " has no more transactions to run.";
-                        continue;
+            if (retry_transaction) {
+                transaction->reset();
+            } else {
+                auto partition_id = get_partition_id();
+
+                transaction = workload.next_transaction(context, partition_id, this->id);
+                CHECK(transaction != nullptr);
+                setupHandlers(*transaction);
+            }
+
+            context.global_ebr_meta->enter_critical_section();
+            auto result = transaction->execute(id);
+            if (result == TransactionResult::READY_TO_COMMIT) {
+                bool commit = protocol.commit(*transaction, messages);
+                n_network_size.fetch_add(transaction->network_size);
+                if (commit) {
+                    // for correctness test
+                    db.global_total_commit.fetch_add(1);
+
+                    n_commit.fetch_add(1);
+                    if (transaction->si_in_serializable) {
+                        n_si_in_serializable.fetch_add(1);
                     }
-                    setupHandlers(*transaction);
-                }
-
-                context.global_ebr_meta->enter_critical_section();
-                auto result = transaction->execute(id);
-                if (result == TransactionResult::READY_TO_COMMIT) {
-                    bool commit;
-                    {
-                        ScopedTimer t([&, this](uint64_t us) {
-                            if (commit) {
-                                this->transaction->record_commit_work_time(us);
-                            } else {
-                                auto ltc = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                               std::chrono::steady_clock::now() - this->transaction->startTime)
-                                               .count();
-                                this->transaction->set_stall_time(ltc);
-                            }
-                        });
-                        commit = protocol.commit(*transaction, messages);
+                    if (transaction->local_validated) {
+                        n_local.fetch_add(1);
                     }
-                    n_network_size.fetch_add(transaction->network_size);
-                    if (commit) {
-                        // for correctness test
-                        db.global_total_commit.fetch_add(1);
-
-                        n_commit.fetch_add(1);
-                        if (transaction->si_in_serializable) {
-                            n_si_in_serializable.fetch_add(1);
-                        }
-                        if (transaction->local_validated) {
-                            n_local.fetch_add(1);
-                        }
-                        retry_transaction = false;
-                        auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
-                                           std::chrono::steady_clock::now() - transaction->startTime)
-                                           .count();
-                    } else {
-
-                        if (transaction->abort_lock) {
-                            n_abort_lock.fetch_add(1);
-                        } else if (transaction->abort_read_validation) {
-                            n_abort_read_validation.fetch_add(1);
-                        } else if (transaction->abort_insert) {
-                            n_abort_insert.fetch_add(1);
-                        } else if (transaction->abort_delete) {
-                            n_abort_delete.fetch_add(1);
-                        } else if (transaction->abort_ownership) {
-                            n_abort_ownership.fetch_add(1);
-                        } else {
-                            CHECK(false) << "Unknown abort reason.";
-                        }
-
-                        if (context.sleep_on_retry) {
-                            std::this_thread::sleep_for(
-                                std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
-                        }
-                        random.set_seed(last_seed);
-                        retry_transaction = true;
-                    }
-                } else if (result == TransactionResult::ABORT_NORETRY) {
-                    protocol.abort(*transaction, messages);
-                    n_abort_no_retry.fetch_add(1);
                     retry_transaction = false;
+                    auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                                       std::chrono::steady_clock::now() - transaction->startTime)
+                                       .count();
+                    txn_latency[transaction->get_txn_type()].add(latency);
                 } else {
-                    CHECK(result == TransactionResult::ABORT);
-                    protocol.abort(*transaction, messages);
                     if (transaction->abort_lock) {
                         n_abort_lock.fetch_add(1);
                     } else if (transaction->abort_read_validation) {
@@ -455,10 +418,36 @@ template <class Workload> class GradusExecutor : public Worker {
                         std::this_thread::sleep_for(
                             std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
                     }
-
                     random.set_seed(last_seed);
                     retry_transaction = true;
                 }
+            } else if (result == TransactionResult::ABORT_NORETRY) {
+                protocol.abort(*transaction, messages);
+                n_abort_no_retry.fetch_add(1);
+                retry_transaction = false;
+            } else {
+                CHECK(result == TransactionResult::ABORT);
+                protocol.abort(*transaction, messages);
+                if (transaction->abort_lock) {
+                    n_abort_lock.fetch_add(1);
+                } else if (transaction->abort_read_validation) {
+                    n_abort_read_validation.fetch_add(1);
+                } else if (transaction->abort_insert) {
+                    n_abort_insert.fetch_add(1);
+                } else if (transaction->abort_delete) {
+                    n_abort_delete.fetch_add(1);
+                } else if (transaction->abort_ownership) {
+                    n_abort_ownership.fetch_add(1);
+                } else {
+                    CHECK(false) << "Unknown abort reason.";
+                }
+
+                if (context.sleep_on_retry) {
+                    std::this_thread::sleep_for(std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
+                }
+
+                random.set_seed(last_seed);
+                retry_transaction = true;
             }
         } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
 
@@ -474,6 +463,12 @@ template <class Workload> class GradusExecutor : public Worker {
         n_complete_workers.fetch_add(1);
 
         context.global_ebr_meta->print_statistics();
+
+        for (auto& [txn_type, latency_stats] : txn_latency) {
+            LOG(INFO) << "Executor " << id << " txn_type " << txn_type << " latency: " << latency_stats.nth(50)
+                      << " us (50%) " << latency_stats.nth(75) << " us (75%) " << latency_stats.nth(95) << " us (95%) "
+                      << latency_stats.nth(99) << " us (99%).";
+        }
 
         LOG(INFO) << "Executor " << id << " exits.";
     }

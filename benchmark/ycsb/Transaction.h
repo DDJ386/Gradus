@@ -34,6 +34,13 @@ inline void put_storage(Storage* s) {
     storage_cache.push_back(s);
 }
 
+enum class TransactionType {
+    READ_MODIFY_WRITE,
+    SCAN,
+    INSERT,
+    DELETE,
+};
+
 template <class Transaction> class ReadModifyWrite : public Transaction {
   public:
     using DatabaseType = Database;
@@ -61,6 +68,8 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
         put_storage(storage);
         storage = nullptr;
     }
+
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::READ_MODIFY_WRITE); }
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
@@ -247,6 +256,8 @@ template <class Transaction> class Scan : public Transaction {
         storage = nullptr;
     }
 
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::SCAN); }
+
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int ith_partition) override {
@@ -358,6 +369,8 @@ template <class Transaction> class Insert : public Transaction {
         put_storage(storage);
         storage = nullptr;
     }
+
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::INSERT); }
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
@@ -535,6 +548,8 @@ template <class Transaction> class Delete : public Transaction {
         put_storage(storage);
         storage = nullptr;
     }
+
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::DELETE); }
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 

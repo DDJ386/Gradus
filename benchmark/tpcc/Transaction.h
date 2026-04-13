@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
@@ -41,6 +42,15 @@ inline void put_storage(Storage* s) {
     storage_cache.push_back(s);
 }
 
+enum class TransactionType {
+    NEW_ORDER,
+    PAYMENT,
+    ORDER_STATUS,
+    DELIVERY,
+    STOCK_LEVEL,
+    TEST,
+};
+
 template <class Transaction> class NewOrder : public Transaction {
   public:
     using DatabaseType = Database;
@@ -65,6 +75,8 @@ template <class Transaction> class NewOrder : public Transaction {
         put_storage(storage);
         storage = nullptr;
     }
+
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::NEW_ORDER); }
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
@@ -426,6 +438,8 @@ template <class Transaction> class Payment : public Transaction {
         storage = nullptr;
     }
 
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::PAYMENT); }
+
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
@@ -684,6 +698,8 @@ template <class Transaction> class OrderStatus : public Transaction {
         storage = nullptr;
     }
 
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::ORDER_STATUS); }
+
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
@@ -844,6 +860,8 @@ template <class Transaction> class Delivery : public Transaction {
         put_storage(storage);
         storage = nullptr;
     }
+
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::DELIVERY); }
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
@@ -1058,6 +1076,8 @@ template <class Transaction> class StockLevel : public Transaction {
         storage = nullptr;
     }
 
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::STOCK_LEVEL); }
+
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
@@ -1205,6 +1225,8 @@ template <class Transaction> class Test : public Transaction {
         put_storage(storage);
         storage = nullptr;
     }
+
+    virtual size_t get_txn_type() override { return static_cast<size_t>(TransactionType::TEST); }
 
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 

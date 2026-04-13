@@ -82,8 +82,6 @@ def run_tpcc(
 
 
 if __name__ == "__main__":
-    kill_exps()
-    clear_cxl_memory()
     import sys
     import argparse
 
@@ -96,9 +94,12 @@ if __name__ == "__main__":
     parser.add_argument("--debug", action="store_true")
     args = parser.parse_args()
     debug: bool = args.debug
+
+    kill_exps()
+    clear_cxl_memory()
     run_tpcc(
-        host_num=7,
-        worker_num=4,
+        host_num=4,
+        worker_num=7,
         log_path="",
         wal_group_commit_time=0,
         wal_group_commit_size=0,

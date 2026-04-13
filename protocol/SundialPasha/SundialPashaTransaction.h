@@ -35,6 +35,8 @@ class SundialPashaTransaction {
 
     virtual ~SundialPashaTransaction() = default;
 
+    virtual size_t get_txn_type() = 0;
+
     void set_logger(WALLogger* logger) { this->logger = logger; }
 
     WALLogger* get_logger() { return this->logger; }
