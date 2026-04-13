@@ -84,8 +84,8 @@ template <class Database> class TwoPL {
 
                 // release the read lock for the next row
                 if (insertKey.get_next_row_locked() == true) {
-                    auto next_row_entity = insertKey.get_next_row_entity();
-                    MetaDataType* next_key_meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                    auto next_row_meta = insertKey.get_next_row_meta();
+                    MetaDataType* next_key_meta = static_cast<MetaDataType*>(next_row_meta);
                     CHECK(next_key_meta != nullptr);
                     TwoPLHelper::write_lock_release(*next_key_meta);
                 }
@@ -143,14 +143,14 @@ template <class Database> class TwoPL {
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity>& scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+            auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+            auto& scan_result_meta =
+                *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
             // release the next row
             if (scanKey.get_next_row_locked() == true) {
-                auto next_row_entity = scanKey.get_next_row_entity();
-                auto key = reinterpret_cast<const void*>(next_row_entity.key);
-                MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                auto next_row_meta = scanKey.get_next_row_meta();
+                MetaDataType* meta = static_cast<MetaDataType*>(next_row_meta);
                 CHECK(meta != nullptr);
                 if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_READ) {
                     TwoPLHelper::read_lock_release(*meta);
@@ -169,7 +169,7 @@ template <class Database> class TwoPL {
                 // release read locks
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                        MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                         CHECK(meta != nullptr);
                         TwoPLHelper::read_lock_release(*meta);
                     }
@@ -183,7 +183,7 @@ template <class Database> class TwoPL {
                 // release write locks
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                        MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                         CHECK(meta != nullptr);
                         TwoPLHelper::write_lock_release(*meta);
                     }
@@ -277,8 +277,9 @@ template <class Database> class TwoPL {
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity>& scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+            auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+            auto& scan_result_meta =
+                *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
             CHECK(scan_results.size() > 0);
 
             if (partitioner.has_master_partition(partitionId)) {
@@ -440,18 +441,19 @@ template <class Database> class TwoPL {
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity>& scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+            auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+            auto& scan_result_meta =
+                *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
             // write
             if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_UPDATE) {
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
                         auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                        auto value = scan_results[i].data;
+                        auto value = scan_results[i].value;
                         auto value_size = table->value_size();
                         std::tuple<MetaDataType*, void*> row =
-                            std::make_tuple(static_cast<MetaDataType*>(scan_results[i].meta), scan_results[i].data);
+                            std::make_tuple(static_cast<MetaDataType*>(scan_result_meta[i]), scan_results[i].value);
                         TwoPLHelper::update(row, value, value_size);
                     }
                 } else {
@@ -715,8 +717,8 @@ template <class Database> class TwoPL {
             // release the next row
             if (insertKey.get_next_row_locked() == true) {
                 if (partitioner.has_master_partition(partitionId)) {
-                    auto next_row_entity = insertKey.get_next_row_entity();
-                    MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                    auto next_row_meta = insertKey.get_next_row_meta();
+                    MetaDataType* meta = static_cast<MetaDataType*>(next_row_meta);
                     CHECK(meta != nullptr);
                     TwoPLHelper::write_lock_release(*meta, commit_tid);
                 } else {
@@ -735,14 +737,15 @@ template <class Database> class TwoPL {
             auto tableId = scanKey.get_table_id();
             auto partitionId = scanKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
-            std::vector<ITable::row_entity>& scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+            auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+            auto& scan_result_meta =
+                *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
             // release the next row
             CHECK(scanKey.get_next_row_locked() == true);
             if (scanKey.get_next_row_locked() == true) {
-                auto next_row_entity = scanKey.get_next_row_entity();
-                MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                auto next_row_meta = scanKey.get_next_row_meta();
+                MetaDataType* meta = static_cast<MetaDataType*>(next_row_meta);
                 CHECK(meta != nullptr);
                 if (scanKey.get_request_type() == TwoPLRWKey::SCAN_FOR_READ) {
                     TwoPLHelper::read_lock_release(*meta);
@@ -761,7 +764,7 @@ template <class Database> class TwoPL {
                 // release read locks
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                        MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                         CHECK(meta != nullptr);
                         TwoPLHelper::read_lock_release(*meta);
                     }
@@ -773,7 +776,7 @@ template <class Database> class TwoPL {
                 // release write locks for updates
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                        MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                         CHECK(meta != nullptr);
                         TwoPLHelper::write_lock_release(*meta);
                     }
@@ -785,7 +788,7 @@ template <class Database> class TwoPL {
                 // release write locks for updates
                 if (partitioner.has_master_partition(partitionId)) {
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                        MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                         CHECK(meta != nullptr);
                         TwoPLHelper::write_lock_release(*meta);
                     }

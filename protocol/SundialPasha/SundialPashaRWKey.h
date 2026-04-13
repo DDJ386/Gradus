@@ -136,6 +136,8 @@ class SundialPashaRWKey {
 
     void* get_scan_res_vec() const { return this->scan_results; }
 
+    void* get_scan_res_meta_vec() const { return const_cast<std::vector<void*>*>(&this->scan_result_meta_vec); }
+
     int get_request_type() const { return this->type; }
 
     void set_scan_args(
@@ -186,6 +188,7 @@ class SundialPashaRWKey {
     const void* max_key = nullptr;
     uint64_t limit = 0;
     void* scan_results = nullptr;
+    std::vector<void*> scan_result_meta_vec;
     int type = 0;
 
     // for move in & out

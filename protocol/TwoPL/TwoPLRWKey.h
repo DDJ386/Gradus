@@ -154,6 +154,8 @@ class TwoPLRWKey {
 
     void* get_scan_res_vec() const { return this->scan_results; }
 
+    void* get_scan_res_meta_vec() const { return const_cast<std::vector<void*>*>(&this->scan_result_meta_vec); }
+
     int get_request_type() const { return this->type; }
 
     void set_scan_args(
@@ -170,6 +172,9 @@ class TwoPLRWKey {
     void set_next_row_entity(ITable::row_entity& next_row_entity) {
         this->next_row_entity = next_row_entity;
     }
+
+    void* get_next_row_meta() const { return this->next_row_meta; }
+    void set_next_row_meta(void* next_row_meta) { this->next_row_meta = next_row_meta; }
     bool get_next_row_locked() const { return this->is_next_row_locked; }
     void set_next_row_locked() { this->is_next_row_locked = true; }
 
@@ -218,10 +223,12 @@ class TwoPLRWKey {
     const void* max_key = nullptr;
     uint64_t limit = 0;
     void* scan_results = nullptr;
+    std::vector<void*> scan_result_meta_vec;
     int type = 0;
 
     // next-tuple
     ITable::row_entity next_row_entity;
+    void* next_row_meta = nullptr;
     bool require_lock_next_row = false;
     bool is_next_row_locked = false;
 

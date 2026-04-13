@@ -388,7 +388,7 @@ class TwoPLPashaTransaction {
             }
 
             const TwoPLPashaRWKey& scanKey = scanSet[i];
-            ITable::row_entity next_row_entity;
+            void* next_row_meta = nullptr;
             bool migration_required = false;
             bool success = scanRequestHandler(scanKey.get_table_id(),
                                               scanKey.get_partition_id(),
@@ -398,7 +398,8 @@ class TwoPLPashaTransaction {
                                               scanKey.get_scan_limit(),
                                               scanKey.get_request_type(),
                                               scanKey.get_scan_res_vec(),
-                                              next_row_entity,
+                                              scanKey.get_scan_res_meta_vec(),
+                                              next_row_meta,
                                               migration_required);
             if (migration_required == false) {
                 if (success == false) {
@@ -408,7 +409,7 @@ class TwoPLPashaTransaction {
                     goto process_net_req_and_ret;
                 }
                 // scan succeeds
-                scanSet[i].set_next_row_entity(next_row_entity);
+                scanSet[i].set_next_row_meta(next_row_meta);
                 scanSet[i].set_next_row_locked();
             } else {
                 // do nothing
@@ -424,21 +425,21 @@ class TwoPLPashaTransaction {
             }
 
             const TwoPLPashaRWKey& insertKey = insertSet[i];
-            ITable::row_entity next_row_entity;
+            void* next_row_meta = nullptr;
             bool success = insertRequestHandler(insertKey.get_table_id(),
                                                 insertKey.get_partition_id(),
                                                 i,
                                                 insertKey.get_key(),
                                                 insertKey.get_value(),
                                                 insertKey.get_require_lock_next_row(),
-                                                next_row_entity);
+                                                next_row_meta);
             if (success == false) {
                 this->abort_insert = true;
                 ret = true;
                 goto process_net_req_and_ret;
             }
             if (insertKey.get_require_lock_next_row() == true) {
-                insertSet[i].set_next_row_entity(next_row_entity);
+                insertSet[i].set_next_row_meta(next_row_meta);
                 insertSet[i].set_next_row_locked();
             }
             insertSet[i].set_processed();
@@ -549,12 +550,13 @@ class TwoPLPashaTransaction {
                        uint64_t,
                        int,
                        void*,
-                       ITable::row_entity&,
+                       void*,
+                       void*&, 
                        bool&)>
         scanRequestHandler;
     // table id, partition id, key_offset, key, value
     std::function<bool(
-        std::size_t, std::size_t, uint32_t, const void*, void*, bool, ITable::row_entity&)>
+        std::size_t, std::size_t, uint32_t, const void*, void*, bool, void*&)> 
         insertRequestHandler;
     // table id, partition id, key_offset, key
     std::function<bool(std::size_t, std::size_t, uint32_t, const void*)> deleteRequestHandler;

@@ -336,6 +336,7 @@ class Database {
         // Entries in the WAREHOUSE and DISTRICT tables must satisfy the
         // relationship:
         //      W_YTD = sum(D_YTD)
+        LOG(INFO) << "Checking consistency condition 1: W_YTD = sum(D_YTD) ...";
         for (auto partitionID = 0u; partitionID < context.partition_num; partitionID++) {
             if (partitioner->is_partition_replicated_on_me(partitionID) == false) {
                 continue;
@@ -345,7 +346,7 @@ class Database {
             ITable* warehouse_table = tbl_warehouse_vec[partitionID].get();
             warehouse::key wh_min_key = warehouse::key(0);
             warehouse::key wh_max_key = warehouse::key(INT32_MAX);
-            std::vector<ITable::row_entity> warehouse_scan_results;
+            std::vector<RowView> warehouse_scan_results;
 
             auto warehouse_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
@@ -356,9 +357,8 @@ class Database {
                 // assertion
                 CHECK(warehouse_table->compare_key(key, &wh_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, warehouse_table->key_size(), meta_ptr, data_ptr,
-                                           warehouse_table->value_size());
-                warehouse_scan_results.push_back(cur_row);
+                warehouse_scan_results.emplace_back(
+                    key, warehouse_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -369,7 +369,7 @@ class Database {
             ITable* district_table = tbl_district_vec[partitionID].get();
             district::key district_min_key = district::key(0, 0);
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
-            std::vector<ITable::row_entity> district_scan_results;
+            std::vector<RowView> district_scan_results;
 
             auto district_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                bool is_last_tuple) -> bool {
@@ -380,9 +380,8 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, district_table->key_size(), meta_ptr, data_ptr,
-                                           district_table->value_size());
-                district_scan_results.push_back(cur_row);
+                district_scan_results.emplace_back(
+                    key, district_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -390,18 +389,17 @@ class Database {
             district_table->scan(&district_min_key, district_scan_processor);
 
             // check consistency
-            const auto warehouse_row = *reinterpret_cast<warehouse::value*>(warehouse_scan_results[0].data);
+            const auto warehouse_row = *reinterpret_cast<const warehouse::value*>(warehouse_scan_results[0].value);
             float W_YTD = warehouse_row.W_YTD;
 
             float D_YTD_SUM = 0;
             for (auto i = 0u; i < district_scan_results.size(); i++) {
-                const auto district_row = *reinterpret_cast<district::value*>(district_scan_results[i].data);
+                const auto district_row = *reinterpret_cast<const district::value*>(district_scan_results[i].value);
                 D_YTD_SUM += district_row.D_YTD;
             }
 
             CHECK(W_YTD == D_YTD_SUM) << ": W_YTD = " << W_YTD << ", sum(D_YTD) = " << D_YTD_SUM;
         }
-
         // Consistency Condition 2 & 3 & 4
         // Entries in the DISTRICT, ORDER, and NEW-ORDER tables must satisfy the
         // relationship:
@@ -413,6 +411,9 @@ class Database {
         // relationship:
         //      sum(O_OL_CNT) = [number of rows in the ORDER-LINE table for this
         //      district]
+        LOG(INFO) << "Checking consistency conditions 2, 3, and 4: D_NEXT_O_ID - 1 = max(O_ID) = max(NO_O_ID), "
+                  << "max(NO_O_ID) - min(NO_O_ID) + 1 = [number of rows in the NEW-ORDER table for this district], "
+                  << "sum(O_OL_CNT) = [number of rows in the ORDER-LINE table for this district] ...";
         for (auto partitionID = 0u; partitionID < context.partition_num; partitionID++) {
             if (partitioner->is_partition_replicated_on_me(partitionID) == false) {
                 continue;
@@ -422,7 +423,7 @@ class Database {
             ITable* district_table = tbl_district_vec[partitionID].get();
             district::key district_min_key = district::key(0, 0);
             district::key district_max_key = district::key(INT32_MAX, INT32_MAX);
-            std::vector<ITable::row_entity> district_scan_results;
+            std::vector<RowView> district_scan_results;
 
             auto district_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                bool is_last_tuple) -> bool {
@@ -433,20 +434,20 @@ class Database {
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, district_table->key_size(), meta_ptr, data_ptr,
-                                           district_table->value_size());
-                district_scan_results.push_back(cur_row);
+                district_scan_results.emplace_back(
+                    key, district_table->key_size(), data_ptr);
 
                 return false;
             };
 
             district_table->scan(&district_min_key, district_scan_processor);
+            LOG(INFO) << "Scanned district table, got " << district_scan_results.size() << " rows.";
 
             // scan the order table and get O_ID
             ITable* order_table = tbl_order_vec[partitionID].get();
             order::key order_min_key = order::key(0, 0, 0);
             order::key order_max_key = order::key(INT32_MAX, INT32_MAX, INT32_MAX);
-            std::vector<ITable::row_entity> order_scan_results;
+            std::vector<RowView> order_scan_results;
 
             auto order_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                             bool is_last_tuple) -> bool {
@@ -457,19 +458,20 @@ class Database {
                 // assertion
                 CHECK(order_table->compare_key(key, &order_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, order_table->key_size(), meta_ptr, data_ptr, order_table->value_size());
-                order_scan_results.push_back(cur_row);
+                order_scan_results.emplace_back(
+                    key, order_table->key_size(), data_ptr);
 
                 return false;
             };
 
             order_table->scan(&order_min_key, order_scan_processor);
+            LOG(INFO) << "Scanned order table, got " << order_scan_results.size() << " rows.";
 
             // scan the new_order table and get NO_O_ID
             ITable* new_order_table = tbl_new_order_vec[partitionID].get();
             new_order::key new_order_min_key = new_order::key(0, 0, 0);
             new_order::key new_order_max_key = new_order::key(INT32_MAX, INT32_MAX, INT32_MAX);
-            std::vector<ITable::row_entity> new_order_scan_results;
+            std::vector<RowView> new_order_scan_results;
 
             auto new_order_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
@@ -480,20 +482,20 @@ class Database {
                 // assertion
                 CHECK(new_order_table->compare_key(key, &new_order_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, new_order_table->key_size(), meta_ptr, data_ptr,
-                                           new_order_table->value_size());
-                new_order_scan_results.push_back(cur_row);
+                new_order_scan_results.emplace_back(
+                    key, new_order_table->key_size(), data_ptr);
 
                 return false;
             };
 
             new_order_table->scan(&new_order_min_key, new_order_scan_processor);
+            LOG(INFO) << "Scanned new_order table, got " << new_order_scan_results.size() << " rows.";
 
             // scan the order_line table and get NO_O_ID
             ITable* order_line_table = tbl_order_line_vec[partitionID].get();
             order_line::key order_line_min_key = order_line::key(0, 0, 0, 0);
             order_line::key order_line_max_key = order_line::key(INT32_MAX, INT32_MAX, INT32_MAX, INT8_MAX);
-            std::vector<ITable::row_entity> order_line_scan_results;
+            std::vector<RowView> order_line_scan_results;
 
             auto order_line_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                  bool is_last_tuple) -> bool {
@@ -504,14 +506,14 @@ class Database {
                 // assertion
                 CHECK(order_line_table->compare_key(key, &order_line_min_key) >= 0);
 
-                ITable::row_entity cur_row(key, order_line_table->key_size(), meta_ptr, data_ptr,
-                                           order_line_table->value_size());
-                order_line_scan_results.push_back(cur_row);
+                order_line_scan_results.emplace_back(
+                    key, order_line_table->key_size(), data_ptr);
 
                 return false;
             };
 
             order_line_table->scan(&order_line_min_key, order_line_scan_processor);
+            LOG(INFO) << "Scanned order_line table, got " << order_line_scan_results.size() << " rows.";
 
             // check consistency
             uint64_t D_NEXT_O_ID_vec[DISTRICT_PER_WAREHOUSE] = {0};
@@ -527,13 +529,13 @@ class Database {
             }
 
             for (int i = 0; i < district_scan_results.size(); i++) {
-                const auto district_row = *reinterpret_cast<district::value*>(district_scan_results[i].data);
+                const auto district_row = *reinterpret_cast<const district::value*>(district_scan_results[i].value);
                 D_NEXT_O_ID_vec[i] = district_row.D_NEXT_O_ID;
             }
 
             for (int i = 0; i < order_scan_results.size(); i++) {
                 const auto order_key = *reinterpret_cast<order::key*>(order_scan_results[i].key);
-                const auto order_value = *reinterpret_cast<order::value*>(order_scan_results[i].data);
+                const auto order_value = *reinterpret_cast<const order::value*>(order_scan_results[i].value);
                 if (order_key.O_D_ID == 0 || order_key.O_D_ID == INT32_MAX) {
                     continue;
                 }
@@ -1083,7 +1085,7 @@ class Database {
             for (int j = 2101; j <= 3000; j++) {
                 new_order::key min_key(NO_W_ID, i, 0);
                 new_order::key max_key(NO_W_ID, i, MAX_ORDER_ID);
-                std::vector<ITable::row_entity> new_order_scan_results;
+                std::vector<Row> new_order_scan_results;
 
                 auto local_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
@@ -1094,8 +1096,8 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_key) >= 0);
 
-                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
-                    new_order_scan_results.push_back(cur_row);
+                    new_order_scan_results.emplace_back(
+                        key, table->key_size(), data_ptr, table->value_size());
 
                     return false;
                 };
@@ -1189,7 +1191,7 @@ class Database {
             for (int j = 1; j <= CUSTOMER_PER_DISTRICT; j++) {
                 order_customer::key min_order_customer_key(O_W_ID, i, j, 0);
                 order_customer::key max_order_customer_key(O_W_ID, i, j, MAX_ORDER_ID);
-                std::vector<ITable::row_entity> order_customer_scan_results;
+                std::vector<Row> order_customer_scan_results;
 
                 auto local_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
@@ -1200,8 +1202,8 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_order_customer_key) >= 0);
 
-                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
-                    order_customer_scan_results.push_back(cur_row);
+                    order_customer_scan_results.emplace_back(
+                        key, table->key_size(), data_ptr, table->value_size());
 
                     return false;
                 };
@@ -1260,7 +1262,7 @@ class Database {
             for (int j = 1; j <= ORDER_PER_DISTRICT; j++) {
                 order_line::key min_order_line_key(OL_W_ID, i, j, 1);
                 order_line::key max_order_line_key = order_line::key(OL_W_ID, i, j, MAX_ORDER_LINE_PER_ORDER);
-                std::vector<ITable::row_entity> order_line_scan_results;
+                std::vector<Row> order_line_scan_results;
 
                 auto local_scan_processor = [&](const void* key, void* meta_ptr, void* data_ptr,
                                                 bool is_last_tuple) -> bool {
@@ -1271,8 +1273,8 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_order_line_key) >= 0);
 
-                    ITable::row_entity cur_row(key, table->key_size(), meta_ptr, data_ptr, table->value_size());
-                    order_line_scan_results.push_back(cur_row);
+                    order_line_scan_results.emplace_back(
+                        key, table->key_size(), data_ptr, table->value_size());
 
                     return false;
                 };

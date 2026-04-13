@@ -110,10 +110,11 @@ class TwoPLExecutor : public Executor<Workload, TwoPL<typename Workload::Databas
                                               uint64_t limit,
                                               int type,
                                               void* results,
-                                              ITable::row_entity& next_row_entity) -> bool {
+                                              void* results_meta,
+                                              void*& next_row_meta) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
-            std::vector<ITable::row_entity>& scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity>*>(results);
+            auto& scan_results = *reinterpret_cast<std::vector<Row>*>(results);
+            auto& scan_result_meta = *reinterpret_cast<std::vector<void*>*>(results_meta);
             auto value_size = table->value_size();
             bool local_scan = false;
 
@@ -180,15 +181,14 @@ class TwoPLExecutor : public Executor<Workload, TwoPL<typename Workload::Databas
 
                     if (lock_success == true) {
                         // acquiring lock succeeds
-                        ITable::row_entity cur_row(
-                            key, table->key_size(), meta_ptr, data_ptr, table->value_size());
+                        scan_results.emplace_back(key, table->key_size(), data_ptr, value_size);
+                        scan_result_meta.push_back(meta_ptr);
                         if (locking_next_tuple == false) {
-                            scan_results.push_back(cur_row);
                             // continue scan
                             return false;
                         } else {
                             // scan succeeds - store the next-tuple and quit
-                            next_row_entity = cur_row;
+                            next_row_meta = meta_ptr;
                             scan_success = true;
                             return true;
                         }
@@ -213,7 +213,7 @@ class TwoPLExecutor : public Executor<Workload, TwoPL<typename Workload::Databas
                                                 const void* key,
                                                 void* value,
                                                 bool require_lock_next_key,
-                                                ITable::row_entity& next_row_entity) -> bool {
+                                                void*& next_row_meta) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
             auto value_size = table->value_size();
             bool local_insert = false;
@@ -239,9 +239,7 @@ class TwoPLExecutor : public Executor<Workload, TwoPL<typename Workload::Databas
                     bool lock_success = false;
                     TwoPLHelper::write_lock(meta, lock_success);
                     if (lock_success == true) {
-                        ITable::row_entity next_row(
-                            next_key, table->key_size(), meta_ptr, data_ptr, table->value_size());
-                        next_row_entity = next_row;
+                        next_row_meta = meta_ptr;
                     }
 
                     return lock_success;

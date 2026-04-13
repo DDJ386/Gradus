@@ -366,7 +366,8 @@ class TwoPLPashaMessageHandler {
         DCHECK(dec.size() == 0);
 
         // do a scan to find all the tuples within the range plus the next tuple
-        std::vector<ITable::row_entity> scan_results;
+        std::vector<Row> scan_results;
+        std::vector<void*> scan_result_meta;
         auto scan_processor = [&](const void* key,
                                   void* meta_ptr,
                                   void* data_ptr,
@@ -395,9 +396,8 @@ class TwoPLPashaMessageHandler {
 
             // record the current row in scan_results
             // we do not care about the return value of move_row_in
-            ITable::row_entity cur_row(
-                key, table.key_size(), meta_ptr, data_ptr, table.value_size());
-            scan_results.push_back(cur_row);
+            scan_results.emplace_back(key, table.key_size(), data_ptr, table.value_size());
+            scan_result_meta.push_back(meta_ptr);
 
             if (migrating_next_key == true) {
                 return true;
@@ -413,7 +413,7 @@ class TwoPLPashaMessageHandler {
         // move in every tuple - the return value does not matter
         // note that we do NOT increase reference count here!
         for (int i = 0; i < scan_results.size(); i++) {
-            std::tuple<void*, void*> row_tuple(scan_results[i].meta, scan_results[i].data);
+            std::tuple<void*, void*> row_tuple(scan_result_meta[i], scan_results[i].value);
             migration_manager->move_row_in(&table, scan_results[i].key, row_tuple, false);
         }
 
@@ -473,8 +473,9 @@ class TwoPLPashaMessageHandler {
         const void* max_key = scanKey.get_scan_max_key();
         uint64_t limit = scanKey.get_scan_limit();
         int type = scanKey.get_request_type();
-        std::vector<ITable::row_entity>& scan_results =
-            *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+        auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+        auto& scan_result_meta =
+            *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
         // we do the next-key locking logic inside this function
         bool scan_success = false; // it is possible that the range is empty -
@@ -564,18 +565,14 @@ class TwoPLPashaMessageHandler {
 
             if (lock_success == true) {
                 // acquiring lock succeeds
-                ITable::row_entity cur_row(key,
-                                           table.key_size(),
-                                           reinterpret_cast<std::atomic<uint64_t>*>(cxl_row),
-                                           scc_data->data,
-                                           table.value_size());
                 if (locking_next_tuple == false) {
-                    scan_results.push_back(cur_row);
+                    scan_results.emplace_back(key, table.key_size(), scc_data->data, table.value_size());
+                    scan_result_meta.push_back(cxl_row);
                     // continue scan
                     return false;
                 } else {
                     // scan succeeds - store the next-tuple and quit
-                    scanKey.set_next_row_entity(cur_row);
+                    scanKey.set_next_row_meta(cxl_row);
                     scanKey.set_next_row_locked();
                     scan_success = true;
                     return true;
@@ -659,9 +656,9 @@ class TwoPLPashaMessageHandler {
         DCHECK(dec.size() == 0);
 
         // insert a placeholder
-        ITable::row_entity next_row_entity;
+        void* next_row_meta = nullptr;
         bool insert_success = twopl_pasha_global_helper->insert_and_update_next_key_info(
-            &table, key, value, false, next_row_entity);
+            &table, key, value, false, next_row_meta);
         DCHECK(insert_success == true);
 
         // move it into CXL memory

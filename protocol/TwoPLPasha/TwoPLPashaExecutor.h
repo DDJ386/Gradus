@@ -224,11 +224,12 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                                   uint64_t limit,
                                                   int type,
                                                   void* results,
-                                                  ITable::row_entity& next_row_entity,
+                                                  void* results_meta,
+                                                  void*& next_row_meta,
                                                   bool& migration_required) -> bool {
                 ITable* table = this->db.find_table(table_id, partition_id);
-                std::vector<ITable::row_entity>& scan_results =
-                    *reinterpret_cast<std::vector<ITable::row_entity>*>(results);
+                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(results);
+                auto& scan_result_meta = *reinterpret_cast<std::vector<void*>*>(results_meta);
                 auto value_size = table->value_size();
                 bool local_scan = false;
 
@@ -305,15 +306,15 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
 
                         if (lock_success == true) {
                             // acquiring lock succeeds
-                            ITable::row_entity cur_row(
-                                key, table->key_size(), meta_ptr, data_ptr, table->value_size());
                             if (locking_next_tuple == false) {
-                                scan_results.push_back(cur_row);
+                                scan_results.emplace_back(
+                                    key, table->key_size(), data_ptr, table->value_size());
+                                scan_result_meta.push_back(meta_ptr);
                                 // continue scan
                                 return false;
                             } else {
                                 // scan succeeds - store the next-tuple and quit
-                                next_row_entity = cur_row;
+                                next_row_meta = meta_ptr;
                                 scan_success = true;
                                 return true;
                             }
@@ -427,19 +428,15 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
 
                         if (lock_success == true) {
                             // acquiring lock succeeds
-                            ITable::row_entity cur_row(
-                                key,
-                                table->key_size(),
-                                reinterpret_cast<std::atomic<uint64_t>*>(cxl_row),
-                                scc_data->data,
-                                table->value_size());
                             if (locking_next_tuple == false) {
-                                scan_results.push_back(cur_row);
+                                scan_results.emplace_back(
+                                    key, table->key_size(), scc_data->data, table->value_size());
+                                scan_result_meta.push_back(cxl_row);
                                 // continue scan
                                 return false;
                             } else {
                                 // scan succeeds - store the next-tuple and quit
-                                next_row_entity = cur_row;
+                                next_row_meta = cxl_row;
                                 scan_success = true;
                                 return true;
                             }
@@ -479,7 +476,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
 
                         // release locks
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            auto cxl_row = scan_results[i].meta;
+                            auto cxl_row = scan_result_meta[i];
                             if (type == TwoPLPashaRWKey::SCAN_FOR_READ) {
                                 TwoPLPashaHelper::remote_read_lock_release(
                                     reinterpret_cast<char*>(cxl_row));
@@ -510,9 +507,8 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                                     const void* key,
                                                     void* value,
                                                     bool require_lock_next_key,
-                                                    ITable::row_entity& next_row_entity) -> bool {
+                                                    void*& next_row_meta) -> bool {
                 ITable* table = this->db.find_table(table_id, partition_id);
-                auto value_size = table->value_size();
                 bool local_insert = false;
 
                 if (this->partitioner->has_master_partition(partition_id)
@@ -525,7 +521,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                 if (local_insert) {
                     bool insert_success =
                         twopl_pasha_global_helper->insert_and_update_next_key_info(
-                            table, key, value, require_lock_next_key, next_row_entity);
+                            table, key, value, require_lock_next_key, next_row_meta);
                     if (insert_success == false) {
                         txn.abort_insert = true;
                         return false;
@@ -576,11 +572,12 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                                   uint64_t limit,
                                                   int type,
                                                   void* results,
-                                                  ITable::row_entity& next_row_entity,
+                                                  void* results_meta,
+                                                  void*& next_row_meta,
                                                   bool& migration_required) -> bool {
                 ITable* table = this->db.find_table(table_id, partition_id);
-                std::vector<ITable::row_entity>& scan_results =
-                    *reinterpret_cast<std::vector<ITable::row_entity>*>(results);
+                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(results);
+                auto& scan_result_meta = *reinterpret_cast<std::vector<void*>*>(results_meta);
                 auto value_size = table->value_size();
                 bool local_scan = false;
 
@@ -620,9 +617,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                             return false;
                         }
 
-                        ITable::row_entity cur_row(
-                            key, table->key_size(), meta_ptr, data_ptr, table->value_size());
-                        scan_results.push_back(cur_row);
+                        scan_results.emplace_back(
+                            key, table->key_size(), data_ptr, table->value_size());
+                        scan_result_meta.push_back(meta_ptr);
 
                         // continue scan
                         return false;
@@ -642,7 +639,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                                     const void* key,
                                                     void* value,
                                                     bool require_lock_next_key,
-                                                    ITable::row_entity& next_row_entity) -> bool {
+                                                    void*& next_row_meta) -> bool {
                 ITable* table = this->db.find_table(table_id, partition_id);
                 auto value_size = table->value_size();
                 bool local_insert = false;

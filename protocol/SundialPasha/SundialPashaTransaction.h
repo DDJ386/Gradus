@@ -370,7 +370,8 @@ class SundialPashaTransaction {
                                               scanKey.get_scan_min_key(),
                                               scanKey.get_scan_max_key(),
                                               scanKey.get_scan_limit(),
-                                              scanKey.get_scan_res_vec());
+                                              scanKey.get_scan_res_vec(),
+                                              scanKey.get_scan_res_meta_vec());
             if (success == false) {
                 this->abort_lock = true;
                 ret = true;
@@ -496,7 +497,7 @@ class SundialPashaTransaction {
         readRequestHandler;
     // table id, partition id, key_offset, min_key, max_key, results
     std::function<bool(
-        std::size_t, std::size_t, uint32_t, const void*, const void*, uint64_t, void*)>
+        std::size_t, std::size_t, uint32_t, const void*, const void*, uint64_t, void*, void*)>
         scanRequestHandler;
     // table id, partition id, key_offset, key, value
     std::function<bool(std::size_t, std::size_t, uint32_t, const void*, void*)>

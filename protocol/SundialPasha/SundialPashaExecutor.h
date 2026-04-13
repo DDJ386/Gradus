@@ -214,10 +214,11 @@ class SundialPashaExecutor
                                               const void* min_key,
                                               const void* max_key,
                                               uint64_t limit,
-                                              void* results) -> bool {
+                                              void* results,
+                                              void* results_meta) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
-            std::vector<ITable::row_entity>& scan_results =
-                *reinterpret_cast<std::vector<ITable::row_entity>*>(results);
+            auto& scan_results = *reinterpret_cast<std::vector<Row>*>(results);
+            auto& scan_result_meta = *reinterpret_cast<std::vector<void*>*>(results_meta);
             auto value_size = table->value_size();
             bool local_scan = false;
 
@@ -256,9 +257,8 @@ class SundialPashaExecutor
                         return false;
                     }
 
-                    ITable::row_entity cur_row(
-                        key, table->key_size(), meta_ptr, data_ptr, table->value_size());
-                    scan_results.push_back(cur_row);
+                    scan_results.emplace_back(key, table->key_size(), data_ptr, table->value_size());
+                    scan_result_meta.push_back(meta_ptr);
 
                     // continue scan
                     return false;

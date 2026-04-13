@@ -1663,7 +1663,7 @@ class TwoPLPashaHelper {
                                          const void* key,
                                          const void* value,
                                          bool require_lock_next_key,
-                                         ITable::row_entity& next_row_entity) {
+                                         void*& next_row_meta) {
         auto adjacent_tuples_processor = [&](const void* prev_key,
                                              void* prev_meta,
                                              void* prev_data,
@@ -1685,9 +1685,7 @@ class TwoPLPashaHelper {
                 bool lock_success = false;
                 write_lock(meta, next_data, table->value_size(), lock_success);
                 if (lock_success == true) {
-                    ITable::row_entity next_row(
-                        next_key, table->key_size(), &meta, next_data, table->value_size());
-                    next_row_entity = next_row;
+                    next_row_meta = &meta;
 
                     // update the next key information for the previous key
                     if (prev_lmeta != nullptr) {

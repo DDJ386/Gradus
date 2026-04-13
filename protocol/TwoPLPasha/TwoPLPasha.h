@@ -77,8 +77,8 @@ template <class Database> class TwoPLPasha {
 
                     // release the read lock for the next row
                     if (insertKey.get_next_row_locked() == true) {
-                        auto next_row_entity = insertKey.get_next_row_entity();
-                        std::atomic<uint64_t>* next_key_meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                        auto next_row_meta = insertKey.get_next_row_meta();
+                        std::atomic<uint64_t>* next_key_meta = static_cast<MetaDataType*>(next_row_meta);
                         DCHECK(next_key_meta != nullptr);
                         TwoPLPashaHelper::write_lock_release(*next_key_meta);
                     }
@@ -96,7 +96,6 @@ template <class Database> class TwoPLPasha {
 
             // release locks in the read/write set
             for (auto i = 0u; i < readSet.size(); i++) {
-                // release read locks in the readSet
                 auto& readKey = readSet[i];
                 auto tableId = readKey.get_table_id();
                 auto partitionId = readKey.get_partition_id();
@@ -107,13 +106,13 @@ template <class Database> class TwoPLPasha {
                         DCHECK(std::get<0>(cached_row) != nullptr
                                && std::get<1>(cached_row) != nullptr);
 
-                        // model CXL search overhead
                         if (this->context.model_cxl_search_overhead == true) {
                             twopl_pasha_global_helper->model_cxl_search_overhead(
                                 cached_row, tableId, partitionId, readKey.get_key());
                         }
 
-                        TwoPLPashaHelper::read_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
+                        TwoPLPashaHelper::read_lock_release(
+                            *static_cast<MetaDataType*>(std::get<0>(cached_row)));
                     } else {
                         char* migrated_row = readKey.get_cached_migrated_row();
                         DCHECK(migrated_row != nullptr);
@@ -121,20 +120,19 @@ template <class Database> class TwoPLPasha {
                     }
                 }
 
-                // release write locks in the writeSet
                 if (readKey.get_write_lock_bit()) {
                     if (partitioner.has_master_partition(partitionId)) {
                         auto cached_row = readKey.get_cached_local_row();
                         DCHECK(std::get<0>(cached_row) != nullptr
                                && std::get<1>(cached_row) != nullptr);
 
-                        // model CXL search overhead
                         if (this->context.model_cxl_search_overhead == true) {
                             twopl_pasha_global_helper->model_cxl_search_overhead(
                                 cached_row, tableId, partitionId, readKey.get_key());
                         }
 
-                        TwoPLPashaHelper::write_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
+                        TwoPLPashaHelper::write_lock_release(
+                            *static_cast<MetaDataType*>(std::get<0>(cached_row)));
                     } else {
                         char* migrated_row = readKey.get_cached_migrated_row();
                         DCHECK(migrated_row != nullptr);
@@ -151,14 +149,15 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                std::vector<ITable::row_entity>& scan_results =
-                    *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_result_meta =
+                    *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
                 // release the next row
                 if (scanKey.get_next_row_locked() == true) {
                     if (partitioner.has_master_partition(partitionId)) {
-                        auto next_row_entity = scanKey.get_next_row_entity();
-                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                        auto next_row_meta = scanKey.get_next_row_meta();
+                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_meta);
                         DCHECK(meta != nullptr);
                         if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_READ) {
                             TwoPLPashaHelper::read_lock_release(*meta);
@@ -172,8 +171,8 @@ template <class Database> class TwoPLPasha {
                             DCHECK(0);
                         }
                     } else {
-                        auto next_row_entity = scanKey.get_next_row_entity();
-                        char* cxl_row = reinterpret_cast<char*>(next_row_entity.meta);
+                        auto next_row_meta = scanKey.get_next_row_meta();
+                        char* cxl_row = reinterpret_cast<char*>(next_row_meta);
                         DCHECK(cxl_row != nullptr);
                         if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_READ) {
                             TwoPLPashaHelper::remote_read_lock_release(cxl_row);
@@ -193,13 +192,13 @@ template <class Database> class TwoPLPasha {
                     // release read locks
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                             DCHECK(meta != nullptr);
                             TwoPLPashaHelper::read_lock_release(*meta);
                         }
                     } else {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                            char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                             DCHECK(cxl_row != nullptr);
                             TwoPLPashaHelper::remote_read_lock_release(cxl_row);
                         }
@@ -210,13 +209,13 @@ template <class Database> class TwoPLPasha {
                     // release write locks
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                             DCHECK(meta != nullptr);
                             TwoPLPashaHelper::write_lock_release(*meta);
                         }
                     } else {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                            char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                             DCHECK(cxl_row != nullptr);
                             TwoPLPashaHelper::remote_write_lock_release(cxl_row);
                         }
@@ -485,8 +484,9 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                std::vector<ITable::row_entity>& scan_results =
-                    *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_result_meta =
+                    *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
                 DCHECK(scan_results.size() > 0);
 
                 if (partitioner.has_master_partition(partitionId)) {
@@ -499,7 +499,7 @@ template <class Database> class TwoPLPasha {
                 } else {
                     auto coordinatorID = partitioner.master_coordinator(partitionId);
                     for (auto i = 0u; i < scan_results.size(); i++) {
-                        char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                        char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                         DCHECK(cxl_row != nullptr);
                         TwoPLPashaHelper::remote_modify_tuple_valid_bit(cxl_row, false);
                         // TwoPLPashaHelper::decrease_reference_count_via_ptr(cxl_row);
@@ -689,24 +689,25 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                std::vector<ITable::row_entity>& scan_results =
-                    *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_result_meta =
+                    *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
                 // write
                 if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_UPDATE) {
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                            auto value = scan_results[i].data;
+                            auto value = scan_results[i].value;
                             auto value_size = table->value_size();
                             std::tuple<void*, void*> row =
-                                std::make_tuple(scan_results[i].meta, scan_results[i].data);
+                                std::make_tuple(scan_result_meta[i], scan_results[i].value);
                             DCHECK(std::get<0>(row) != nullptr && std::get<1>(row) != nullptr);
                             twopl_pasha_global_helper->update(row, value, value_size);
                         }
                     } else {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                            char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                             TwoPLPashaMetadataShared* smeta =
                                 reinterpret_cast<TwoPLPashaMetadataShared*>(cxl_row);
                             auto value_size = table->value_size();
@@ -880,14 +881,14 @@ template <class Database> class TwoPLPasha {
                 // release the next row
                 if (insertKey.get_next_row_locked() == true) {
                     if (partitioner.has_master_partition(partitionId)) {
-                        auto next_row_entity = insertKey.get_next_row_entity();
-                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                        auto next_row_meta = insertKey.get_next_row_meta();
+                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_meta);
                         DCHECK(meta != nullptr);
                         twopl_pasha_global_helper->write_lock_release(
                             *meta, table->value_size(), commit_tid);
                     } else {
-                        auto next_row_entity = insertKey.get_next_row_entity();
-                        char* cxl_row = reinterpret_cast<char*>(next_row_entity.meta);
+                        auto next_row_meta = insertKey.get_next_row_meta();
+                        char* cxl_row = reinterpret_cast<char*>(next_row_meta);
                         DCHECK(cxl_row != nullptr);
                         twopl_pasha_global_helper->remote_write_lock_release(
                             cxl_row, table->value_size(), commit_tid);
@@ -904,15 +905,16 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                std::vector<ITable::row_entity>& scan_results =
-                    *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_result_meta =
+                    *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
                 // release the next row
                 DCHECK(scanKey.get_next_row_locked() == true);
                 if (scanKey.get_next_row_locked() == true) {
                     if (partitioner.has_master_partition(partitionId)) {
-                        auto next_row_entity = scanKey.get_next_row_entity();
-                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_entity.meta);
+                        auto next_row_meta = scanKey.get_next_row_meta();
+                        MetaDataType* meta = static_cast<MetaDataType*>(next_row_meta);
                         DCHECK(meta != nullptr);
                         if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_READ) {
                             TwoPLPashaHelper::read_lock_release(*meta);
@@ -927,8 +929,8 @@ template <class Database> class TwoPLPasha {
                         }
                     } else {
                         DCHECK(scanKey.get_next_row_locked() == true);
-                        auto next_row_entity = scanKey.get_next_row_entity();
-                        char* cxl_row = reinterpret_cast<char*>(next_row_entity.meta);
+                        auto next_row_meta = scanKey.get_next_row_meta();
+                        char* cxl_row = reinterpret_cast<char*>(next_row_meta);
                         DCHECK(cxl_row != nullptr);
                         if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_READ) {
                             TwoPLPashaHelper::remote_read_lock_release(cxl_row);
@@ -949,13 +951,13 @@ template <class Database> class TwoPLPasha {
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                             DCHECK(meta != nullptr);
                             TwoPLPashaHelper::read_lock_release(*meta);
                         }
                     } else {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                            char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                             DCHECK(cxl_row != nullptr);
                             TwoPLPashaHelper::remote_read_lock_release(cxl_row);
                         }
@@ -965,14 +967,14 @@ template <class Database> class TwoPLPasha {
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                             DCHECK(meta != nullptr);
                             // TODO: update epoch-version
                             TwoPLPashaHelper::write_lock_release(*meta);
                         }
                     } else {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                            char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                             DCHECK(cxl_row != nullptr);
                             // TODO: update epoch-version
                             TwoPLPashaHelper::remote_write_lock_release(cxl_row);
@@ -983,14 +985,14 @@ template <class Database> class TwoPLPasha {
                     if (partitioner.has_master_partition(partitionId)) {
                         for (auto i = 0u; i < scan_results.size(); i++) {
                             auto key = reinterpret_cast<const void*>(scan_results[i].key);
-                            MetaDataType* meta = static_cast<MetaDataType*>(scan_results[i].meta);
+                            MetaDataType* meta = static_cast<MetaDataType*>(scan_result_meta[i]);
                             DCHECK(meta != nullptr);
                             // TODO: update epoch-version
                             TwoPLPashaHelper::write_lock_release(*meta);
                         }
                     } else {
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                            char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                             DCHECK(cxl_row != nullptr);
                             // TODO: update epoch-version
                             TwoPLPashaHelper::remote_write_lock_release(cxl_row);
@@ -1053,15 +1055,16 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                std::vector<ITable::row_entity>& scan_results =
-                    *reinterpret_cast<std::vector<ITable::row_entity>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_result_meta =
+                    *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
                 if (partitioner.has_master_partition(partitionId) == false) {
                     if (scanKey.get_request_type() == TwoPLPashaRWKey::SCAN_FOR_DELETE) {
                         // release the next row
                         if (scanKey.get_next_row_locked() == true) {
-                            auto next_row_entity = scanKey.get_next_row_entity();
-                            char* cxl_row = reinterpret_cast<char*>(next_row_entity.meta);
+                            auto next_row_meta = scanKey.get_next_row_meta();
+                            char* cxl_row = reinterpret_cast<char*>(next_row_meta);
                             DCHECK(cxl_row != nullptr);
                             TwoPLPashaHelper::decrease_reference_count_via_ptr(cxl_row);
                         }
@@ -1070,14 +1073,14 @@ template <class Database> class TwoPLPasha {
                     } else {
                         // release the next row
                         if (scanKey.get_next_row_locked() == true) {
-                            auto next_row_entity = scanKey.get_next_row_entity();
-                            char* cxl_row = reinterpret_cast<char*>(next_row_entity.meta);
+                            auto next_row_meta = scanKey.get_next_row_meta();
+                            char* cxl_row = reinterpret_cast<char*>(next_row_meta);
                             DCHECK(cxl_row != nullptr);
                             TwoPLPashaHelper::decrease_reference_count_via_ptr(cxl_row);
                         }
 
                         for (auto i = 0u; i < scan_results.size(); i++) {
-                            char* cxl_row = reinterpret_cast<char*>(scan_results[i].meta);
+                            char* cxl_row = reinterpret_cast<char*>(scan_result_meta[i]);
                             DCHECK(cxl_row != nullptr);
                             TwoPLPashaHelper::decrease_reference_count_via_ptr(cxl_row);
                         }
