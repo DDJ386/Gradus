@@ -32,6 +32,14 @@ class GradusTransaction {
 
     WALLogger* get_logger() { return this->logger; }
 
+    virtual void record_commit_acquire_lock_time(uint64_t us) { commit_acquire_lock_time_us += us; }
+
+    virtual size_t get_commit_acquire_lock_time() { return commit_acquire_lock_time_us; }
+
+    virtual void record_commit_read_validation_time(uint64_t us) { commit_read_validation_time_us += us; }
+
+    virtual size_t get_commit_read_validation_time() { return commit_read_validation_time_us; }
+
     virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
     virtual size_t get_commit_replication_time() { return commit_replication_time_us; }
@@ -175,6 +183,10 @@ class GradusTransaction {
         writeKey.set_key(&key);
         writeKey.set_value(&value);
 
+        auto read_set_pos = get_read_key_pos(writeKey);
+        CHECK(read_set_pos != -1);
+        writeKey.set_read_set_pos(read_set_pos);
+
         add_to_write_set(writeKey);
     }
 
@@ -253,6 +265,10 @@ class GradusTransaction {
 
         deleteKey.set_key(&key);
 
+        auto read_set_pos = get_read_key_pos(deleteKey);
+        CHECK(read_set_pos != -1);
+        deleteKey.set_read_set_pos(read_set_pos);
+
         add_to_delete_set(deleteKey);
     }
 
@@ -285,7 +301,6 @@ class GradusTransaction {
                 scanRequestHandler(scanKey.get_table_id(), scanKey.get_partition_id(), i, scanKey.get_scan_min_key(),
                                    scanKey.get_scan_max_key(), scanKey.get_scan_limit(), scanKey.get_scan_res_vec());
             if (success == false) {
-                this->abort_lock = true;
                 process_net_request();
                 return true;
             }
@@ -311,7 +326,6 @@ class GradusTransaction {
                        << ", partition_id: " << readKey.get_partition_id() << ", key_offset: " << i
                        << ", success: " << success;
             if (success == false) {
-                this->abort_lock = true;
                 process_net_request();
                 return true;
             }
@@ -361,13 +375,17 @@ class GradusTransaction {
         return ret;
     }
 
-    int get_read_key_pos(const void* key) {
+    int get_read_key_pos(const GradusRWKey& key) {
+        auto table_id = key.get_table_id();
+        auto partition_id = key.get_partition_id();
         for (auto i = 0u; i < readSet.size(); i++) {
-            if (readSet[i].get_key() == key) {
+            auto read_table_id = readSet[i].get_table_id();
+            auto read_partition_id = readSet[i].get_partition_id();
+            if ((table_id == read_table_id) && (partition_id == read_partition_id)
+                && get_table(table_id, partition_id)->compare_key(readSet[i].get_key(), key.get_key()) == 0) {
                 return i;
             }
         }
-
         return -1;
     }
 
@@ -431,6 +449,8 @@ class GradusTransaction {
     // itself.
     std::atomic<int32_t> network_size;
     std::chrono::steady_clock::time_point startTime;
+    size_t commit_acquire_lock_time_us = 0;
+    size_t commit_read_validation_time_us = 0;
     size_t commit_unlock_time_us = 0;
     size_t commit_work_time_us = 0;
     size_t commit_write_back_time_us = 0;

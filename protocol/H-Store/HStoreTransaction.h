@@ -650,5 +650,7 @@ class HStoreTransaction {
     int64_t position_in_log;
     lock_bitmap* replay_bm_for_sp = nullptr;
     Context* context = nullptr;
+    bool abort_delete = false;
+    bool abort_insert = false;
 };
 } // namespace star

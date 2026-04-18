@@ -339,6 +339,14 @@ class GradusMessageHandler {
         std::lock_guard lg(lmeta->latch);
         uint64_t ccmeta_offset = cxl_pointer_to_offset(lmeta->cc_meta);
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
+        if (!lmeta->is_valid) {
+            Message& responseMessage = *(messages[source_node_id]);
+            GradusMessageFactory::new_read_response_message(responseMessage, table, false, ccmeta_offset,
+                                                            cxl_value_offset, key_offset);
+            DLOG(INFO) << "Invalid read request for table_id: " << table.tableID() << " from node: " << source_node_id
+                       << ", key: " << table.get_plain_key(key);
+            return;
+        }
         if (lmeta->pending != 0) {
             Message& responseMessage = *(messages[source_node_id]);
             GradusMessageFactory::new_read_response_message(responseMessage, table, false, ccmeta_offset,
@@ -434,33 +442,34 @@ class GradusMessageHandler {
         CCMetadata* ccmeta_ptr = static_cast<CCMetadata*>(cxl_offset_to_pointer(ccmeta_offset));
         void* data_ptr = cxl_offset_to_pointer(value_offset);
 
-        GradusRWKey& readKey = txn->readSet[key_offset];
-        const void* rkey = readKey.get_key();
+        GradusRWKey& rw_key = txn->readSet[key_offset];
+        const void* rkey = rw_key.get_key();
 
-        auto [rmeta_ptr, rdata_ptr] = table.search(rkey);
+        auto [meta, data] = table.search(rkey);
 
-        if (rmeta_ptr == nullptr || rdata_ptr == nullptr) {
+        if (meta == nullptr || data == nullptr) {
             bool success = table.insert_alias(rkey, data_ptr);
-            std::tie(rmeta_ptr, rdata_ptr) = table.search(rkey);
+            std::tie(meta, data) = table.search(rkey);
 
             if (success) {
-                CHECK(rdata_ptr == data_ptr);
+                CHECK(data == data_ptr);
             } else {
-                CHECK(rmeta_ptr != nullptr && rdata_ptr != nullptr);
+                CHECK(meta != nullptr && data != nullptr);
             }
         }
 
-        GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(rmeta_ptr);
-        void* rdata = static_cast<void*&>(rdata_ptr);
+        GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
+        void* rdata = static_cast<void*&>(data);
         table.update_alias(rkey, rdata);
         {
             std::lock_guard lg(rmeta->latch);
             rmeta->ownership = GradusMetadataRemote::Ownership::SHARED;
             rmeta->cc_meta = ccmeta_ptr;
-            auto [wts, rts] =
-                GradusHelper::read(std::make_tuple(&ccmeta_ptr, &data_ptr), readKey.get_value(), value_size);
-            readKey.set_wts(wts);
-            readKey.set_rts(rts);
+            auto [rts, wts] =
+                GradusHelper::read(std::make_tuple(&ccmeta_ptr, &data_ptr), rw_key.get_value(), value_size);
+            rw_key.set_meta(meta);
+            rw_key.set_rts(rts);
+            rw_key.set_wts(wts);
         }
     }
 
@@ -503,6 +512,15 @@ class GradusMessageHandler {
 
         uint64_t ccmeta_offset = cxl_pointer_to_offset(lmeta->cc_meta);
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
+
+        if (!lmeta->is_valid) {
+            Message& responseMessage = *(messages[source_node_id]);
+            GradusMessageFactory::new_write_response_message(responseMessage, table, false, ccmeta_offset,
+                                                             cxl_value_offset, key_offset);
+            DLOG(INFO) << "Invalid write request for table_id: " << table.tableID() << " from node: " << source_node_id
+                       << ", key: " << table.get_plain_key(key);
+            return;
+        }
 
         if (lmeta->pending != 0) {
             Message& responseMessage = *(messages[source_node_id]);
@@ -623,19 +641,18 @@ class GradusMessageHandler {
         GradusRWKey& rw_key = txn->writeSet[key_offset];
         const void* wkey = rw_key.get_key();
 
-        auto [rmeta_ptr, rdata_ptr] = table.search(wkey);
+        auto [meta, data] = table.search(wkey);
 
-        if (rmeta_ptr == nullptr || rdata_ptr == nullptr) {
+        if (meta == nullptr || data == nullptr) {
             bool success = table.insert_alias(wkey, data_ptr);
-            std::tie(rmeta_ptr, rdata_ptr) = table.search(wkey);
+            std::tie(meta, data) = table.search(wkey);
 
             CHECK(success) << "Failed to insert ownership record for key: "
                            << std::string_view((const char*)wkey, table.key_size());
         }
 
-        GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(rmeta_ptr);
-        void* rdata = static_cast<void*>(rdata_ptr);
-        table.update_alias(wkey, rdata);
+        GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
+        table.update_alias(wkey, data);
         uint64_t wts, rts;
         {
             std::lock_guard lg(rmeta->latch);
@@ -652,6 +669,7 @@ class GradusMessageHandler {
         }
 
         rw_key.set_write_lock_bit();
+        rw_key.set_meta(meta);
         rw_key.set_wts(wts);
         rw_key.set_rts(rts);
     }
@@ -666,7 +684,7 @@ class GradusMessageHandler {
         auto key_size = table.key_size();
         auto value_size = table.value_size();
         auto stringPiece = inputPiece.toStringPiece();
-        
+
         Decoder dec(stringPiece);
         const void* min_key = dec.get_raw_ptr();
         dec.remove_prefix(key_size);
@@ -681,7 +699,6 @@ class GradusMessageHandler {
         DCHECK(inputPiece.get_message_length()
                == MessagePiece::get_header_size() + 2 * key_size + sizeof(limit) + sizeof(key_offset));
 
-
         DLOG(INFO) << "Handling scan request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", from node: " << source_node_id << ", min_key: " << table.get_plain_key(min_key)
@@ -693,6 +710,11 @@ class GradusMessageHandler {
             CHECK(key != nullptr);
             CHECK(meta != nullptr);
             CHECK(data != nullptr);
+
+            auto* lmeta = static_cast<GradusMetadataLocal*>(meta);
+            if (!lmeta->is_valid) {
+                return false;
+            }
 
             if (limit != 0 && key_list.size() == limit) {
                 return true;
@@ -812,8 +834,7 @@ class GradusMessageHandler {
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
 
-        auto row = table.search(key);
-        auto [meta_ptr, data_ptr] = row;
+        auto [meta_ptr, data_ptr] = table.search(key);
         CHECK(meta_ptr != nullptr && data_ptr != nullptr)
             << "Fatal error: the key does not exist in the table, but we receive a delete request for it. key: "
             << table.get_plain_key(key);
@@ -825,6 +846,15 @@ class GradusMessageHandler {
 
         uint64_t ccmeta_offset = cxl_pointer_to_offset(lmeta->cc_meta);
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
+
+        if (!lmeta->is_valid) {
+            Message& responseMessage = *(messages[source_node_id]);
+            GradusMessageFactory::new_delete_response_message(responseMessage, table, false, ccmeta_offset,
+                                                              cxl_value_offset, key_offset);
+            DLOG(INFO) << "Invalid delete request for table_id: " << table.tableID() << " from node: " << source_node_id
+                       << ", key: " << table.get_plain_key(key);
+            return;
+        }
 
         if (lmeta->pending != 0) {
             Message& responseMessage = *(messages[source_node_id]);
@@ -945,18 +975,18 @@ class GradusMessageHandler {
         GradusRWKey& rw_key = txn->deleteSet[key_offset];
         const void* wkey = rw_key.get_key();
 
-        auto [rmeta_ptr, rdata_ptr] = table.search(wkey);
+        auto [meta, data] = table.search(wkey);
 
-        if (rmeta_ptr == nullptr || rdata_ptr == nullptr) {
+        if (meta == nullptr || data == nullptr) {
             bool success = table.insert_alias(wkey, data_ptr);
-            std::tie(rmeta_ptr, rdata_ptr) = table.search(wkey);
+            std::tie(meta, data) = table.search(wkey);
 
             CHECK(success) << "Failed to insert ownership record for key: "
                            << std::string_view((const char*)wkey, table.key_size());
         }
 
-        GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(rmeta_ptr);
-        void* rdata = static_cast<void*>(rdata_ptr);
+        GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
+        void* rdata = static_cast<void*>(data);
         table.update_alias(wkey, rdata);
         uint64_t wts, rts;
         {
@@ -974,6 +1004,7 @@ class GradusMessageHandler {
         }
 
         rw_key.set_write_lock_bit();
+        rw_key.set_meta(meta);
         rw_key.set_wts(wts);
         rw_key.set_rts(rts);
     }
@@ -1172,8 +1203,13 @@ class GradusMessageHandler {
 
             void* value_ptr = cxl_offset_to_pointer(value_offset);
             if (shared) {
+                std::lock_guard lg(lmeta->latch);
                 GradusRWKey& readKey = txn->readSet[key_offset];
-                GradusHelper::read(std::make_tuple(lmeta->cc_meta, value_ptr), readKey.get_value(), value_size);
+                auto [rts, wts] =
+                    GradusHelper::read(std::make_tuple(lmeta->cc_meta, value_ptr), readKey.get_value(), value_size);
+                readKey.set_meta(lmeta);
+                readKey.set_rts(rts);
+                readKey.set_wts(wts);
             } else {
                 GradusRWKey& rw_key = (req_type == RequestType::DELETE)  ? txn->deleteSet[key_offset]
                                       : (req_type == RequestType::WRITE) ? txn->writeSet[key_offset]

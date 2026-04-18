@@ -175,8 +175,12 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     } else {
                         if (transaction->abort_lock) {
                             n_abort_lock.fetch_add(1);
+                        } else if (transaction->abort_insert) {
+                            n_abort_insert.fetch_add(1);
+                        } else if (transaction->abort_delete) {
+                            n_abort_delete.fetch_add(1);
                         } else {
-                            DCHECK(transaction->abort_read_validation);
+                            CHECK(transaction->abort_read_validation);
                             n_abort_read_validation.fetch_add(1);
                         }
                         if (context.sleep_on_retry) {
@@ -195,8 +199,12 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     protocol.abort(*transaction, messages);
                     if (transaction->abort_lock) {
                         n_abort_lock.fetch_add(1);
+                    } else if (transaction->abort_insert) {
+                        n_abort_insert.fetch_add(1);
+                    } else if (transaction->abort_delete) {
+                        n_abort_delete.fetch_add(1);
                     } else {
-                        DCHECK(transaction->abort_read_validation);
+                        CHECK(transaction->abort_read_validation);
                         n_abort_read_validation.fetch_add(1);
                     }
                     if (context.sleep_on_retry) {

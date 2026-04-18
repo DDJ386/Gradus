@@ -2,6 +2,7 @@
 
 #include "benchmark/tpcc/Schema.h"
 #include "common/CXLMemory.h"
+#include "common/Time.h"
 #include "core/Table.h"
 #include "core/Worker.h"
 #include "protocol/Gradus/Gradus.h"
@@ -93,6 +94,11 @@ template <class Workload> class GradusExecutor : public Worker {
                 // Take a mutex to ensure the operation of ownership is atomic
                 std::lock_guard lg(lmeta->latch);
 
+                if (!lmeta->is_valid) {
+                    txn.abort_read_validation = true;
+                    return false;
+                }
+
                 if (lmeta->pending != 0) {
                     txn.abort_ownership = true;
                     return false;
@@ -107,9 +113,10 @@ template <class Workload> class GradusExecutor : public Worker {
                     }
                     auto rrow = std::make_tuple(lmeta->cc_meta, data);
 
-                    auto read_rwts = GradusHelper::read(rrow, value, value_size);
-                    txn.readSet[key_offset].set_rts(read_rwts.first);
-                    txn.readSet[key_offset].set_wts(read_rwts.second);
+                    auto [rts, wts] = GradusHelper::read(rrow, value, value_size);
+                    txn.readSet[key_offset].set_meta(meta);
+                    txn.readSet[key_offset].set_rts(rts);
+                    txn.readSet[key_offset].set_wts(wts);
 
                     return true;
                 } else {
@@ -133,19 +140,20 @@ template <class Workload> class GradusExecutor : public Worker {
                 if (meta != nullptr && data != nullptr) {
                     // If this node is not the primary node, check
                     // whether this node has the ownership
-                    GradusMetadataRemote* metadata = static_cast<GradusMetadataRemote*>(meta);
+                    GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
 
-                    std::lock_guard lg(metadata->latch);
+                    std::lock_guard lg(rmeta->latch);
 
-                    if (metadata->ownership >= GradusMetadataRemote::Ownership::SHARED) {
+                    if (rmeta->ownership >= GradusMetadataRemote::Ownership::SHARED) {
                         // if we have the ownership, and the ownership is at
                         // least SHARED, then read it locally
 
-                        const std::tuple<void*, void*> lrow = std::make_tuple(metadata->cc_meta, data);
+                        const std::tuple<void*, void*> lrow = std::make_tuple(rmeta->cc_meta, data);
 
-                        auto read_rwts = GradusHelper::read(lrow, value, value_size);
-                        txn.readSet[key_offset].set_rts(read_rwts.first);
-                        txn.readSet[key_offset].set_wts(read_rwts.second);
+                        auto [rts, wts] = GradusHelper::read(lrow, value, value_size);
+                        txn.readSet[key_offset].set_meta(meta);
+                        txn.readSet[key_offset].set_rts(rts);
+                        txn.readSet[key_offset].set_wts(wts);
                         return true;
                     } else {
                         // If do not have the ownership, then send a read request to the primary node
@@ -212,6 +220,11 @@ template <class Workload> class GradusExecutor : public Worker {
                     }
 
                     if (scan_results.size() > 0 && table->compare_key(key, scan_results.back().key) <= 0) {
+                        return false;
+                    }
+
+                    GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
+                    if (!lmeta->is_valid) {
                         return false;
                     }
 
@@ -282,8 +295,8 @@ template <class Workload> class GradusExecutor : public Worker {
             }();
 
             if (local_insert) {
-                bool success = table->insert(key, value, true);
-                return success;
+                // Insert is defered until commit time
+                return true;
             } else {
                 CHECK(false) << "Remote insert is not implemented yet.";
                 return false;
@@ -307,13 +320,7 @@ template <class Workload> class GradusExecutor : public Worker {
             }();
 
             if (local_delete) {
-                auto row = table->search(key);
-                auto [meta, data] = row;
-                if (meta == nullptr && data == nullptr) {
-                    // someone else has deleted the row, so we abort
-                    txn.abort_delete = true;
-                    return false;
-                }
+                // Delete is defered until commit time
                 return true;
             } else {
                 CHECK(false) << "Remote delete is not implemented yet.";
@@ -352,11 +359,6 @@ template <class Workload> class GradusExecutor : public Worker {
 
         bool retry_transaction = false;
         auto start_time = std::chrono::steady_clock::now();
-        size_t network_process_time = 0;
-        size_t handle_requset_time = 0;
-
-        std::map<size_t, Percentile<uint64_t>> txn_latency;
-        std::map<size_t, Percentile<uint64_t>> txn_abort_count;
 
         LOG(INFO) << "Executor " << id << " starts running transactions.";
         do {
@@ -398,7 +400,6 @@ template <class Workload> class GradusExecutor : public Worker {
                     auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
                                        std::chrono::steady_clock::now() - transaction->startTime)
                                        .count();
-                    txn_latency[transaction->get_txn_type()].add(latency);
                 } else {
                     if (transaction->abort_lock) {
                         n_abort_lock.fetch_add(1);
@@ -449,6 +450,16 @@ template <class Workload> class GradusExecutor : public Worker {
                 random.set_seed(last_seed);
                 retry_transaction = true;
             }
+
+            handle_request_time.add(transaction->get_handle_request_time());
+            local_work_time.add(transaction->get_local_work_time());
+            remote_work_time.add(transaction->get_remote_work_time());
+            commit_acquire_lock_time.add(transaction->get_commit_acquire_lock_time());
+            commit_read_validation_time.add(transaction->get_commit_read_validation_time());
+            commit_prepare_time.add(transaction->get_commit_prepare_time());
+            commit_work_time.add(transaction->get_commit_work_time());
+            commit_write_back_time.add(transaction->get_commit_write_back_time());
+            commit_unlock_time.add(transaction->get_commit_unlock_time());
         } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
 
         LOG(INFO) << "Executor " << id << " receives stop signal.";
@@ -464,11 +475,12 @@ template <class Workload> class GradusExecutor : public Worker {
 
         context.global_ebr_meta->print_statistics();
 
-        for (auto& [txn_type, latency_stats] : txn_latency) {
-            LOG(INFO) << "Executor " << id << " txn_type " << txn_type << " latency: " << latency_stats.nth(50)
-                      << " us (50%) " << latency_stats.nth(75) << " us (75%) " << latency_stats.nth(95) << " us (95%) "
-                      << latency_stats.nth(99) << " us (99%).";
-        }
+        LOG(INFO) << "Executor " << id << " Gradus profiling summary: local_work=" << local_work_time.avg()
+                  << "us remote_work=" << remote_work_time.avg() << "us handle_request=" << handle_request_time.avg()
+                  << "us commit_prepare=" << commit_prepare_time.avg() << "us commit_work=" << commit_work_time.avg()
+                  << "us commit_write_back=" << commit_write_back_time.avg() << "us commit_unlock=" << commit_unlock_time.avg()
+                  << "us commit_acquire_lock=" << commit_acquire_lock_time.avg() << "us commit_read_validation=" << commit_read_validation_time.avg()
+                  << "us.";
 
         LOG(INFO) << "Executor " << id << " exits.";
     }
@@ -511,6 +523,8 @@ template <class Workload> class GradusExecutor : public Worker {
         if (transaction == nullptr) {
             return 0;
         }
+
+        ScopedTimer request_timer([this](uint64_t us) { transaction->record_handle_request_time(us); });
 
         while (!in_queue.empty()) {
             // size++;
@@ -590,6 +604,8 @@ template <class Workload> class GradusExecutor : public Worker {
     // statistics records
     std::vector<uint64_t> message_stats;
     std::vector<uint64_t> message_sizes;
+    Percentile<uint64_t> handle_request_time, local_work_time, remote_work_time, commit_prepare_time, commit_work_time,
+        commit_write_back_time, commit_unlock_time, commit_acquire_lock_time, commit_read_validation_time;
 };
 
 } // namespace star

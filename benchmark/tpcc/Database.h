@@ -336,7 +336,6 @@ class Database {
         // Entries in the WAREHOUSE and DISTRICT tables must satisfy the
         // relationship:
         //      W_YTD = sum(D_YTD)
-        LOG(INFO) << "Checking consistency condition 1: W_YTD = sum(D_YTD) ...";
         for (auto partitionID = 0u; partitionID < context.partition_num; partitionID++) {
             if (partitioner->is_partition_replicated_on_me(partitionID) == false) {
                 continue;
@@ -411,9 +410,6 @@ class Database {
         // relationship:
         //      sum(O_OL_CNT) = [number of rows in the ORDER-LINE table for this
         //      district]
-        LOG(INFO) << "Checking consistency conditions 2, 3, and 4: D_NEXT_O_ID - 1 = max(O_ID) = max(NO_O_ID), "
-                  << "max(NO_O_ID) - min(NO_O_ID) + 1 = [number of rows in the NEW-ORDER table for this district], "
-                  << "sum(O_OL_CNT) = [number of rows in the ORDER-LINE table for this district] ...";
         for (auto partitionID = 0u; partitionID < context.partition_num; partitionID++) {
             if (partitioner->is_partition_replicated_on_me(partitionID) == false) {
                 continue;
@@ -441,7 +437,6 @@ class Database {
             };
 
             district_table->scan(&district_min_key, district_scan_processor);
-            LOG(INFO) << "Scanned district table, got " << district_scan_results.size() << " rows.";
 
             // scan the order table and get O_ID
             ITable* order_table = tbl_order_vec[partitionID].get();
@@ -465,7 +460,6 @@ class Database {
             };
 
             order_table->scan(&order_min_key, order_scan_processor);
-            LOG(INFO) << "Scanned order table, got " << order_scan_results.size() << " rows.";
 
             // scan the new_order table and get NO_O_ID
             ITable* new_order_table = tbl_new_order_vec[partitionID].get();
@@ -489,7 +483,6 @@ class Database {
             };
 
             new_order_table->scan(&new_order_min_key, new_order_scan_processor);
-            LOG(INFO) << "Scanned new_order table, got " << new_order_scan_results.size() << " rows.";
 
             // scan the order_line table and get NO_O_ID
             ITable* order_line_table = tbl_order_line_vec[partitionID].get();
@@ -513,7 +506,6 @@ class Database {
             };
 
             order_line_table->scan(&order_line_min_key, order_line_scan_processor);
-            LOG(INFO) << "Scanned order_line table, got " << order_line_scan_results.size() << " rows.";
 
             // check consistency
             uint64_t D_NEXT_O_ID_vec[DISTRICT_PER_WAREHOUSE] = {0};

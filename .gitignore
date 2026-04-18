@@ -1,4 +1,5 @@
 .vscode
+.github
 settings.json
 build
 tmp*
@@ -12,6 +13,7 @@ root.img
 root.img.manifest
 
 results/logs
+results/figures
 qemu_log*.txt
 OVMF_VARS.fd
 iptables.rules.old

@@ -29,6 +29,7 @@ class GradusHelper {
     GradusHelper(std::size_t coordinator_id) : coordinator_id(coordinator_id) {}
 
     // Returns <rts, wts> of the tuple.
+    [[nodiscard]]
     static std::pair<uint64_t, uint64_t> read(const std::tuple<void*, void*>& row, void* dest, std::size_t size) {
         // TODO: read_local, read_remote
         auto [meta_ptr, data_ptr] = row;

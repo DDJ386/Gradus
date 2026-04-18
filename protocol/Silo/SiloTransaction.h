@@ -115,6 +115,8 @@ class SiloTransaction {
         pendingResponses = 0;
         network_size = 0;
         abort_lock = false;
+        abort_delete = false;
+        abort_insert = false;
         abort_read_validation = false;
         local_validated = false;
         si_in_serializable = false;
@@ -125,7 +127,7 @@ class SiloTransaction {
         writeSet.clear();
     }
 
-    bool should_abort() { return abort_lock || abort_read_validation; }
+    bool should_abort() { return abort_lock || abort_read_validation || abort_insert || abort_delete; }
 
     virtual TransactionResult execute(std::size_t worker_id) = 0;
 
@@ -334,7 +336,7 @@ class SiloTransaction {
     std::chrono::steady_clock::time_point startTime;
     std::size_t pendingResponses;
     std::size_t network_size;
-    bool abort_lock, abort_read_validation, local_validated, si_in_serializable;
+    bool abort_lock, abort_read_validation, local_validated, si_in_serializable, abort_insert, abort_delete;
     bool distributed_transaction;
     bool execution_phase;
     // table id, partition id, key, value, local index read?

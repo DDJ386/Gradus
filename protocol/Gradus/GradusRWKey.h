@@ -95,6 +95,10 @@ class GradusRWKey {
 
     void* get_value() const { return value; }
 
+    void set_meta(void* meta) { this->meta = meta; }
+
+    void* get_meta() const { return meta; }
+
     uint64_t get_rts() const { return rts; }
 
     void set_rts(uint64_t rts) { this->rts = rts; }
@@ -105,10 +109,7 @@ class GradusRWKey {
 
     int get_read_set_pos() { return read_set_pos; }
 
-    void set_read_set_pos(int32_t pos) {
-        DCHECK(this->read_set_pos = -1);
-        this->read_set_pos = pos;
-    }
+    void set_read_set_pos(int32_t pos) { this->read_set_pos = pos; }
 
     // scan
     const void* get_scan_min_key() const { return this->min_key; }
@@ -132,6 +133,10 @@ class GradusRWKey {
 
     void set_processed() { this->processed = true; }
 
+    bool get_materialized() const { return this->materialized; }
+
+    void set_materialized() { this->materialized = true; }
+
   private:
     /*
      * A bitvec is a 64-bit word.
@@ -148,6 +153,7 @@ class GradusRWKey {
 
     const void* key = nullptr;
     void* value = nullptr;
+    void* meta = nullptr;
     uint64_t rts = 0;
     uint64_t wts = 0;
 
@@ -160,6 +166,7 @@ class GradusRWKey {
     void* scan_results = nullptr;
 
     bool processed = false;
+    bool materialized = false;
 
     static constexpr uint64_t TABLE_ID_MASK = 0x1f;
     static constexpr uint64_t TABLE_ID_OFFSET = 51;
