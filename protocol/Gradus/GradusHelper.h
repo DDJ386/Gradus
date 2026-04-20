@@ -30,79 +30,18 @@ class GradusHelper {
 
     // Returns <rts, wts> of the tuple.
     [[nodiscard]]
-    static std::pair<uint64_t, uint64_t> read(const std::tuple<void*, void*>& row, void* dest, std::size_t size) {
+    static std::pair<uint64_t, uint64_t> read(const std::tuple<void*, void*>& row, void* dest, const std::size_t size) {
         // TODO: read_local, read_remote
         auto [meta_ptr, data_ptr] = row;
         CCMetadata* ccmeta = static_cast<CCMetadata*>(meta_ptr);
         void* data = static_cast<void*>(data_ptr);
 
-        auto rts = ccmeta->rts;
-        auto wts = ccmeta->wts;
+        auto rts = ccmeta->rts.load();
+        auto wts = ccmeta->wts.load();
 
         std::memcpy(dest, data, size);
 
         return {rts, wts};
-    }
-
-    [[nodiscard]] static bool write_lock_latched(GradusMetadataLocal* lmeta) {
-        CHECK(lmeta != nullptr);
-        bool success = lmeta->lock.try_lock();
-        if (success) {
-            lmeta->ref_cnt += 1;
-            CHECK(lmeta->ref_cnt == 1);
-        }
-        return success;
-    }
-
-    [[nodiscard]] static bool remote_write_lock_latched(GradusMetadataRemote* rmeta) {
-        CHECK(rmeta != nullptr);
-        if (rmeta->state == GradusMetadataRemote::State::SHRINK_FOR_SHARED
-            || rmeta->state == GradusMetadataRemote::State::SHRINK_FOR_EXCLUSIVE) {
-            // if the state is already shrinking, we can't acquire the lock
-            return false;
-        }
-        bool success = rmeta->lock.try_lock();
-        if (success) {
-            rmeta->ref_cnt += 1;
-            CHECK(rmeta->ref_cnt == 1);
-        }
-        return success;
-    }
-
-    [[nodiscard]] static bool write_lock(GradusMetadataLocal* lmeta) {
-        std::lock_guard lg(lmeta->latch);
-        return write_lock_latched(lmeta);
-    }
-
-    [[nodiscard]] static bool remote_write_lock(GradusMetadataRemote* rmeta) {
-        std::lock_guard lg(rmeta->latch);
-        return remote_write_lock_latched(rmeta);
-    }
-
-    static void write_unlock_latched(GradusMetadataLocal* lmeta) {
-        CHECK(lmeta != nullptr);
-        CHECK(lmeta->ref_cnt == 1) << "ref_cnt: " << (int)lmeta->ref_cnt;
-        lmeta->ref_cnt -= 1;
-        lmeta->lock.unlock();
-    }
-
-    static void remote_write_unlock_latched(GradusMetadataRemote* rmeta) {
-        CHECK(rmeta != nullptr);
-        CHECK(rmeta->ref_cnt == 1) << "ref_cnt: " << (int)rmeta->ref_cnt;
-        rmeta->ref_cnt -= 1;
-        rmeta->lock.unlock();
-    }
-
-    static void write_unlock(GradusMetadataLocal* lmeta) {
-        CHECK(lmeta != nullptr);
-        std::lock_guard lg(lmeta->latch);
-        write_unlock_latched(lmeta);
-    }
-
-    static void remote_write_unlock(GradusMetadataRemote* rmeta) {
-        CHECK(rmeta != nullptr);
-        std::lock_guard lg(rmeta->latch);
-        remote_write_unlock_latched(rmeta);
     }
 
     void update(const std::tuple<void*, void*>& row, const void* value, std::size_t value_size, uint64_t commit_ts,

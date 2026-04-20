@@ -98,52 +98,52 @@ if __name__ == "__main__":
     args = parser.parse_args()
     debug: bool = args.debug
 
-    for host_num in range(1, 15 + 1):
-        for worker_num in range(1, 15 + 1):
-            for protocol in ["TwoPLPasha", "Gradus"]:
-                if (host_num * worker_num) > 32:
-                    continue
-                for neworder_remote_ratio, payment_remote_ratio in [(0, 0), (10, 15)]:
-                    kill_exps()
-                    clear_cxl_memory()
-                    run_tpcc(
-                        host_num=host_num,
-                        worker_num=worker_num,
-                        partition_num=16,
-                        log_path="",
-                        wal_group_commit_time=0,
-                        wal_group_commit_size=0,
-                        time_to_run=15,
-                        time_to_warmup=10,
-                        use_cxl_transport=True,
-                        cxl_trans_entry_size=2048,
-                        cxl_trans_entry_num=8192,
-                        protocol=protocol,
-                        query_type="mixed",
-                        neworder_remote_ratio=neworder_remote_ratio,
-                        payment_remote_ratio=payment_remote_ratio,
-                        debug=debug,
-                        extra_args=passthrough_args,
-                    )
+    # for host_num in range(1, 1 + 1):
+    #     for worker_num in range(1, 15 + 1):
+    #         for protocol in ["Gradus"]:
+    #             if (host_num * worker_num) > 32:
+    #                 continue
+    #             for neworder_remote_ratio, payment_remote_ratio in [(0, 0), (10, 15)]:
+    #                 kill_exps()
+    #                 clear_cxl_memory()
+    #                 run_tpcc(
+    #                     host_num=host_num,
+    #                     worker_num=worker_num,
+    #                     partition_num=16,
+    #                     log_path="",
+    #                     wal_group_commit_time=0,
+    #                     wal_group_commit_size=0,
+    #                     time_to_run=15,
+    #                     time_to_warmup=10,
+    #                     use_cxl_transport=True,
+    #                     cxl_trans_entry_size=2048,
+    #                     cxl_trans_entry_num=8192,
+    #                     protocol=protocol,
+    #                     query_type="mixed",
+    #                     neworder_remote_ratio=neworder_remote_ratio,
+    #                     payment_remote_ratio=payment_remote_ratio,
+    #                     debug=debug,
+    #                     extra_args=passthrough_args,
+    #                 )
 
-    # kill_exps()
-    # clear_cxl_memory()
-    # run_tpcc(
-    #     host_num=1,
-    #     worker_num=11,
-    #     partition_num=4,
-    #     log_path="",
-    #     wal_group_commit_time=0,
-    #     wal_group_commit_size=0,
-    #     time_to_run=15,
-    #     time_to_warmup=10,
-    #     use_cxl_transport=True,
-    #     cxl_trans_entry_size=2048,
-    #     cxl_trans_entry_num=8192,
-    #     protocol="Gradus",
-    #     query_type="mixed",
-    #     neworder_remote_ratio=10,
-    #     payment_remote_ratio=15,
-    #     debug=debug,
-    #     extra_args=passthrough_args,
-    # )
+    kill_exps()
+    clear_cxl_memory()
+    run_tpcc(
+        host_num=3,
+        worker_num=2,
+        partition_num=4,
+        log_path="",
+        wal_group_commit_time=0,
+        wal_group_commit_size=0,
+        time_to_run=15,
+        time_to_warmup=10,
+        use_cxl_transport=True,
+        cxl_trans_entry_size=2048,
+        cxl_trans_entry_num=8192,
+        protocol="Gradus",
+        query_type="mixed",
+        neworder_remote_ratio=10,
+        payment_remote_ratio=15,
+        debug=debug,
+        extra_args=passthrough_args,
+    )

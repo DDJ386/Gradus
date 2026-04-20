@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <thread>
 #include <tuple>
 #include <vector>
@@ -91,8 +92,18 @@ template <class Workload> class GradusExecutor : public Worker {
                 CHECK(meta != nullptr && data != nullptr);
                 GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
 
+                // TODO: In the future, we may consolidate these variables into a single atomic variable, enabling
+                // lock-free access. For now, we are using locks to ensure correctness.
+                if (std::unique_lock lg(lmeta->latch, std::try_to_lock);
+                    lg.owns_lock() && !lmeta->has_ownership(this->coordinator_id) && lmeta->is_shared && lmeta->is_valid
+                    && lmeta->pending == 0) {
+                    // If the record is currently shared but this node does not have the ownership, we need to set the
+                    // ownership.
+                    lmeta->set_ownership(this->coordinator_id);
+                }
+
                 // Take a mutex to ensure the operation of ownership is atomic
-                std::lock_guard lg(lmeta->latch);
+                std::shared_lock lg(lmeta->latch);
 
                 if (!lmeta->is_valid) {
                     txn.abort_read_validation = true;
@@ -104,13 +115,8 @@ template <class Workload> class GradusExecutor : public Worker {
                     return false;
                 }
 
-                if (lmeta->is_shared || lmeta->has_ownership(this->coordinator_id)) {
+                if (lmeta->has_ownership(this->coordinator_id)) {
                     // If this node has the read(or higher) ownership, read it locally
-                    if (!lmeta->has_ownership(this->coordinator_id)) {
-                        // if the ownership is shared but this node does not have the ownership, we need to set the
-                        // ownership
-                        lmeta->ownership.set(this->coordinator_id);
-                    }
                     auto rrow = std::make_tuple(lmeta->cc_meta, data);
 
                     auto [rts, wts] = GradusHelper::read(rrow, value, value_size);
@@ -142,7 +148,7 @@ template <class Workload> class GradusExecutor : public Worker {
                     // whether this node has the ownership
                     GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
 
-                    std::lock_guard lg(rmeta->latch);
+                    std::shared_lock lg(rmeta->latch);
 
                     if (rmeta->ownership >= GradusMetadataRemote::Ownership::SHARED) {
                         // if we have the ownership, and the ownership is at
@@ -478,9 +484,10 @@ template <class Workload> class GradusExecutor : public Worker {
         LOG(INFO) << "Executor " << id << " Gradus profiling summary: local_work=" << local_work_time.avg()
                   << "us remote_work=" << remote_work_time.avg() << "us handle_request=" << handle_request_time.avg()
                   << "us commit_prepare=" << commit_prepare_time.avg() << "us commit_work=" << commit_work_time.avg()
-                  << "us commit_write_back=" << commit_write_back_time.avg() << "us commit_unlock=" << commit_unlock_time.avg()
-                  << "us commit_acquire_lock=" << commit_acquire_lock_time.avg() << "us commit_read_validation=" << commit_read_validation_time.avg()
-                  << "us.";
+                  << "us commit_write_back=" << commit_write_back_time.avg()
+                  << "us commit_unlock=" << commit_unlock_time.avg()
+                  << "us commit_acquire_lock=" << commit_acquire_lock_time.avg()
+                  << "us commit_read_validation=" << commit_read_validation_time.avg() << "us.";
 
         LOG(INFO) << "Executor " << id << " exits.";
     }

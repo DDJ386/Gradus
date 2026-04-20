@@ -379,10 +379,11 @@ class GradusTransaction {
         auto table_id = key.get_table_id();
         auto partition_id = key.get_partition_id();
         for (auto i = 0u; i < readSet.size(); i++) {
-            auto read_table_id = readSet[i].get_table_id();
-            auto read_partition_id = readSet[i].get_partition_id();
+            auto& read_key = readSet[i];
+            auto read_table_id = read_key.get_table_id();
+            auto read_partition_id = read_key.get_partition_id();
             if ((table_id == read_table_id) && (partition_id == read_partition_id)
-                && get_table(table_id, partition_id)->compare_key(readSet[i].get_key(), key.get_key()) == 0) {
+                && get_table(table_id, partition_id)->compare_key(read_key.get_key(), key.get_key()) == 0) {
                 return i;
             }
         }
