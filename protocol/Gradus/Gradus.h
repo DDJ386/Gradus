@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <glog/logging.h>
 
 #include <chrono>
@@ -83,15 +84,14 @@ template <class Database> class Gradus {
             CHECK(data != nullptr);
 
             if (partitioner.has_master_partition(partitionId)) {
-                auto lmeta = static_cast<GradusMetadataLocal*>(meta);
-                auto ccmeta = lmeta->cc_meta;
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                auto ts_word = lmeta.get_ts_word();
                 table->remove(key);
                 if (insertKey.get_write_lock_bit()) {
-                    lmeta->lock.unlock();
+                    lmeta.unlock_row();
                 }
-
-                context.global_ebr_meta->add_retired_object(lmeta, sizeof(GradusMetadataLocal));
-                context.global_ebr_meta->add_retired_object(ccmeta, sizeof(CCMetadata));
+                context.global_ebr_meta->add_retired_object(ts_word, sizeof(TSWord));
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal));
                 context.global_ebr_meta->add_retired_object(data, table->value_size());
             } else {
                 // does not support remote insert & delete
@@ -116,12 +116,14 @@ template <class Database> class Gradus {
             CHECK(meta != nullptr);
 
             if (partitioner.has_master_partition(partitionId)) {
-                GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
-                lmeta->lock.unlock();
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                lmeta.unlock_row();
             } else {
-                GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
-                rmeta->lock.unlock();
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                rmeta.unlock_row();
             }
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted write for table_id: " << tableId
+                       << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(writeKey.get_key());
         }
         for (auto i = 0u; i < deleteSet.size(); i++) {
             auto& deleteKey = deleteSet[i];
@@ -138,12 +140,14 @@ template <class Database> class Gradus {
             CHECK(meta != nullptr);
 
             if (partitioner.has_master_partition(partitionId)) {
-                GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
-                lmeta->lock.unlock();
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                lmeta.unlock_row();
             } else {
-                GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
-                rmeta->lock.unlock();
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                rmeta.unlock_row();
             }
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted delete for table_id: " << tableId
+                       << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(deleteKey.get_key());
         }
     }
 
@@ -188,6 +192,7 @@ template <class Database> class Gradus {
                 CHECK(read_set_pos < readSet.size());
                 auto& readKey = readSet[read_set_pos];
                 writeKey.set_meta(readKey.get_meta());
+                CHECK(readKey.get_write_lock_bit() == false);
                 readKey.set_write_lock_bit();
                 continue;
             }
@@ -210,6 +215,7 @@ template <class Database> class Gradus {
                 auto& readKey = readSet[read_set_pos];
                 deleteKey.set_meta(readKey.get_meta());
                 deleteKey.set_value(readKey.get_value());
+                CHECK(readKey.get_write_lock_bit() == false);
                 readKey.set_write_lock_bit();
                 continue;
             }
@@ -233,7 +239,7 @@ template <class Database> class Gradus {
         auto& writeSet = txn.writeSet;
         auto& deleteSet = txn.deleteSet;
 
-        if (lock_set(txn, writeSet, false, messages) || lock_set(txn, deleteSet, true, messages)) {
+        if (lock_set(txn, writeSet, messages) || lock_set(txn, deleteSet, messages)) {
             txn.abort_lock = true;
             return true;
         }
@@ -274,53 +280,55 @@ template <class Database> class Gradus {
             CHECK(meta != nullptr);
 
             if (partitioner.has_master_partition(partitionId)) {
-                auto lmeta = static_cast<GradusMetadataLocal*>(meta);
-                std::shared_lock lg(lmeta->latch);
-                if (!lmeta->has_ownership(this->context.coordinator_id)) {
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                TSWord* ts_word = lmeta.get_ts_word();
+                if (!lmeta.has_ownership(this->context.coordinator_id)) {
                     // the record is writeten by other transaction after we read it, so we abort
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (lmeta->cc_meta->wts != readKey.get_wts()) {
+
+                if (ts_word->get_wts() != readKey.get_wts()) {
                     // the record is writeten by other transaction after we read it, so we abort
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (lmeta->cc_meta->rts < txn.commit_ts && lmeta->lock.is_locked() && !readKey.get_write_lock_bit()) {
+                if (ts_word->get_rts() < txn.commit_ts && lmeta.is_row_locked() && !readKey.get_write_lock_bit()) {
                     // the record is being locked by other transaction, so we abort
                     txn.abort_read_validation = true;
                     return true;
                 }
-                while (true) {
-                    auto old_rts = lmeta->cc_meta->rts.load();
-                    auto new_rts = std::max(old_rts, txn.commit_ts);
-                    if (old_rts < txn.commit_ts
-                        || lmeta->cc_meta->rts.compare_exchange_strong(old_rts, new_rts, std::memory_order_acq_rel)) {
-                        break;
-                    }
+                auto old_rts = ts_word->get_rts();
+                auto new_rts = std::max(old_rts, txn.commit_ts);
+                if (!ts_word->renew(new_rts)) {
+                    txn.abort_read_validation = true;
+                    return true;
                 }
             } else {
-                auto rmeta = static_cast<GradusMetadataRemote*>(meta);
-                std::shared_lock lg(rmeta->latch);
-                if (rmeta->ownership < GradusMetadataRemote::Ownership::SHARED) {
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                TSWord* ts_word = rmeta.get_ts_word();
+                if (rmeta.get_ownership() < GradusMetadataRemote::Ownership::SHARED) {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (rmeta->cc_meta->wts != readKey.get_wts()) {
+
+                if (ts_word->get_wts() != readKey.get_wts()) {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (rmeta->cc_meta->rts < txn.commit_ts && rmeta->lock.is_locked() && !readKey.get_write_lock_bit()) {
+                if (ts_word->get_rts() < txn.commit_ts && rmeta.is_row_locked() && !readKey.get_write_lock_bit()) {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                while (true) {
-                    auto old_rts = rmeta->cc_meta->rts.load();
-                    auto new_rts = std::max(old_rts, txn.commit_ts);
-                    if (old_rts < txn.commit_ts
-                        || rmeta->cc_meta->rts.compare_exchange_strong(old_rts, new_rts, std::memory_order_acq_rel)) {
-                        break;
-                    }
+                auto old_rts = ts_word->get_rts();
+                auto new_rts = std::max(old_rts, txn.commit_ts);
+                if (!ts_word->renew(new_rts)) {
+                    txn.abort_read_validation = true;
+                    return true;
+                }
+                if (rmeta.get_ownership() < GradusMetadataRemote::Ownership::SHARED) {
+                    txn.abort_read_validation = true;
+                    return true;
                 }
             }
         }
@@ -353,39 +361,12 @@ template <class Database> class Gradus {
         return false;
     }
 
-    bool has_exclusive_ownership(uint64_t partition_id, void* meta) {
-        if (partitioner.has_master_partition(partition_id)) {
-            auto lmeta = static_cast<GradusMetadataLocal*>(meta);
-            auto coordinator_id = this->context.coordinator_id;
-            if (lmeta->has_ownership(coordinator_id) && !lmeta->is_shared) {
-                return true;
-            }
-            if (lmeta->has_ownership(coordinator_id) && lmeta->ownership_count() == 1 && lmeta->pending == 0) {
-                // if there is no other sharer, we can directly upgrade to exclusive ownership without sending
-                // invalidation messages
-                lmeta->is_shared = false;
-                return true;
-            }
-            if (lmeta->ownership_count() == 0 && lmeta->pending == 0) {
-                // if there is no current owner, we can directly acquire the ownership without sending
-                // invalidation messages
-                lmeta->is_shared = false;
-                lmeta->set_ownership(coordinator_id);
-                return true;
-            }
-            return false;
-        } else {
-            auto rmeta = static_cast<GradusMetadataRemote*>(meta);
-            return rmeta->ownership == GradusMetadataRemote::Ownership::EXCLUSIVE
-                   && rmeta->state == GradusMetadataRemote::State::GROWING;
-        }
-    }
-
-    bool lock_set(TransactionType& txn, std::vector<GradusRWKey>& set, bool for_delete,
+    bool lock_set(TransactionType& txn, std::vector<GradusRWKey>& set,
                   std::vector<std::unique_ptr<Message>>& messages) {
         if (txn.abort_lock || txn.abort_ownership) {
             return true;
         }
+        DLOG(INFO) << "Locking set for transaction: " << txn.transaction_id << ", set size: " << set.size();
         for (auto i = 0; i < set.size(); ++i) {
             auto& rw_key = set[i];
             auto table_id = rw_key.get_table_id();
@@ -402,96 +383,113 @@ template <class Database> class Gradus {
             CHECK(meta != nullptr);
 
             bool has_master_partition = partitioner.has_master_partition(partition_id);
+            bool lock_success = false;
+            if (!has_master_partition) {
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                std::unique_lock lg(rmeta);
 
-            auto& latch = has_master_partition ? static_cast<GradusMetadataLocal*>(meta)->latch
-                                               : static_cast<GradusMetadataRemote*>(meta)->latch;
-
-            std::lock_guard lg(latch);
-
-            if (!has_exclusive_ownership(partition_id, meta)) {
-                if (!has_master_partition) {
-                    auto rmeta = static_cast<GradusMetadataRemote*>(meta);
-                    if (rmeta->state == GradusMetadataRemote::State::SHRINK_FOR_EXCLUSIVE
-                        || rmeta->state == GradusMetadataRemote::State::SHRINK_FOR_SHARED) {
-                        txn.abort_ownership = true;
+                bool has_exclusive_ownership = [&]() -> bool {
+                    if (rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE) {
                         return true;
                     }
+                    return false;
+                }();
+
+                if (!has_exclusive_ownership) {
                     txn.pendingResponses++;
                     DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                                << ", pendingResponses: " << txn.pendingResponses;
                     std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
                     Message& requestMessage = *messages[primary_node_id];
-                    if (for_delete) {
+                    if (rw_key.get_delete_request_bit()) {
                         GradusMessageFactory::new_delete_request_message(requestMessage, *table, key, i);
                     } else {
                         GradusMessageFactory::new_write_request_message(requestMessage, *table, key, i);
                     }
                     continue;
                 }
+                lock_success = rmeta.try_lock_row();
+            } else {
+                sync_messages(txn);
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                std::unique_lock lg(lmeta);
 
-                auto lmeta = static_cast<GradusMetadataLocal*>(meta);
-                if (lmeta->pending != 0) {
-                    // TODO: we can optimize this by preemptible ownership
-                    DLOG(INFO) << "Abort transaction " << txn.transaction_id
-                               << " because there is already a pending conflicting request for table_id: " << table_id
-                               << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
-                    txn.abort_ownership = true;
-                    return true;
-                }
+                auto coordinator_id = this->context.coordinator_id;
 
-                if (!lmeta->is_shared) {
-                    txn.pendingResponses++;
-                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
-                    std::size_t owner = lmeta->get_owner();
-
-                    CHECK(owner != context.coordinator_id)
-                        << "The requester is the owner, but the line is not shared. This should never happen."
-                        << lmeta->ownership_count();
-
-                    DLOG(INFO) << "Executor sending invalidate request to owner " << owner << " for write request from "
-                               << context.coordinator_id << ", transaction " << txn.transaction_id
-                               << ", key: " << table->get_plain_key(key) << ", key_offset: " << i;
-
-                    lmeta->pending += 1;
-                    Message& responseMessage = *(messages[owner]);
-                    RequestType req_type = for_delete ? RequestType::DELETE : RequestType::WRITE;
-                    GradusMessageFactory::new_invalidate_request_message(responseMessage, *table, key, req_type, lmeta,
-                                                                         context.coordinator_id, i);
-                    continue;
-                }
-
-                if (!lmeta->has_ownership(this->context.coordinator_id) || lmeta->ownership_count() > 1) {
-                    txn.pendingResponses++;
-                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
-
-                    for (std::size_t node_id = 0; node_id < lmeta->ownership_size(); ++node_id) {
-                        if (node_id == context.coordinator_id || !lmeta->has_ownership(node_id))
-                            continue;
-                        lmeta->pending += 1;
-                        Message& responseMessage = *(messages[node_id]);
-                        RequestType req_type = for_delete ? RequestType::DELETE : RequestType::WRITE;
-                        GradusMessageFactory::new_invalidate_request_message(responseMessage, *table, key, req_type,
-                                                                             lmeta, context.coordinator_id, i);
+                bool has_exclusive_ownership = [&]() -> bool {
+                    if (lmeta.has_ownership(coordinator_id) && lmeta.is_exclusive()) {
+                        return true;
                     }
-                    CHECK(lmeta->pending != 0);
+                    if (lmeta.has_ownership(coordinator_id) && lmeta.ownership_count() == 1) {
+                        // if there is no other sharer, we can directly upgrade to exclusive ownership without sending
+                        // invalidation messages
+                        return lmeta.try_set_exclusive();
+                    }
+                    if (lmeta.ownership_count() == 0) {
+                        // if there is no current owner, we can directly acquire the ownership without sending
+                        // invalidation messages
+                        return lmeta.try_set_ownership(coordinator_id) && lmeta.try_set_exclusive();
+                    }
+                    return false;
+                }();
+                if (!has_exclusive_ownership) {
+                    if (lmeta.get_pending() != 0) {
+                        // TODO: we can optimize this by preemptible ownership
+                        DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                                   << " because there is already a pending conflicting request for table_id: "
+                                   << table_id << ", partition_id: " << partition_id
+                                   << ", key: " << table->get_plain_key(key);
+                        txn.abort_ownership = true;
+                        return true;
+                    }
+                    if (lmeta.is_exclusive()) {
+                        txn.pendingResponses++;
+                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                                   << ", pendingResponses: " << txn.pendingResponses;
+                        std::size_t owner = lmeta.get_owner();
 
-                    continue;
+                        CHECK(owner != context.coordinator_id);
+
+                        DLOG(INFO) << "Executor sending invalidate request to owner " << owner
+                                   << " for write request from " << context.coordinator_id << ", transaction "
+                                   << txn.transaction_id << ", key: " << table->get_plain_key(key)
+                                   << ", key_offset: " << i;
+
+                        lmeta.inc_pending();
+                        Message& responseMessage = *(messages[owner]);
+                        RequestType req_type =
+                            rw_key.get_delete_request_bit() ? RequestType::DELETE : RequestType::WRITE;
+                        GradusMessageFactory::new_invalidate_request_message(responseMessage, *table, key, req_type,
+                                                                             &lmeta, context.coordinator_id, i);
+                        continue;
+                    }
+                    if (!lmeta.has_ownership(this->context.coordinator_id) || lmeta.ownership_count() > 1) {
+                        txn.pendingResponses++;
+                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                                   << ", pendingResponses: " << txn.pendingResponses;
+
+                        std::size_t pending = 0;
+                        for (std::size_t node_id = 0; node_id < lmeta.ownership_size(); ++node_id) {
+                            if (node_id == context.coordinator_id || !lmeta.has_ownership(node_id))
+                                continue;
+                            pending += 1;
+                            Message& responseMessage = *(messages[node_id]);
+                            RequestType req_type =
+                                rw_key.get_delete_request_bit() ? RequestType::DELETE : RequestType::WRITE;
+                            GradusMessageFactory::new_invalidate_request_message(responseMessage, *table, key, req_type,
+                                                                                 &lmeta, context.coordinator_id, i);
+                        }
+                        CHECK(pending > 0);
+                        lmeta.set_pending(pending);
+                        CHECK(lmeta.get_pending() != 0);
+                        continue;
+                    }
                 }
-
-                CHECK(false) << "Never reach here";
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(this->context.coordinator_id)
+                      && lmeta.is_exclusive());
+                lock_success = lmeta.try_lock_row();
             }
 
-            bool lock_success = [&]() {
-                if (has_master_partition) {
-                    GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
-                    return lmeta->lock.try_lock();
-                } else {
-                    GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
-                    return rmeta->lock.try_lock();
-                }
-            }();
             if (!lock_success) {
                 DLOG(INFO) << "Abort transaction " << txn.transaction_id
                            << " because failed to acquire write lock for table_id: " << table_id
@@ -499,6 +497,8 @@ template <class Database> class Gradus {
                 txn.abort_lock = true;
                 return true;
             }
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired lock for table_id: " << table_id
+                       << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
             rw_key.set_write_lock_bit();
         }
         return false;
@@ -525,13 +525,11 @@ template <class Database> class Gradus {
 
             uint64_t rts = 0;
             if (partitioner.has_master_partition(partitionId)) {
-                auto lmeta = static_cast<GradusMetadataLocal*>(meta);
-                std::shared_lock lg(lmeta->latch);
-                rts = lmeta->cc_meta->rts;
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                rts = lmeta.get_ts_word()->get_rts();
             } else {
-                auto rmeta = static_cast<GradusMetadataRemote*>(meta);
-                std::shared_lock lg(rmeta->latch);
-                rts = rmeta->cc_meta->rts;
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                rts = rmeta.get_ts_word()->get_rts();
             }
             commit_ts = std::max(commit_ts, rts + 1);
         }
@@ -544,13 +542,11 @@ template <class Database> class Gradus {
 
             uint64_t rts = 0;
             if (partitioner.has_master_partition(partitionId)) {
-                auto lmeta = static_cast<GradusMetadataLocal*>(meta);
-                std::shared_lock lg(lmeta->latch);
-                rts = lmeta->cc_meta->rts;
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                rts = lmeta.get_ts_word()->get_rts();
             } else {
-                auto rmeta = static_cast<GradusMetadataRemote*>(meta);
-                std::shared_lock lg(rmeta->latch);
-                rts = rmeta->cc_meta->rts;
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                rts = rmeta.get_ts_word()->get_rts();
             }
             commit_ts = std::max(commit_ts, rts + 1);
         }
@@ -579,11 +575,11 @@ template <class Database> class Gradus {
             if (partitioner.has_master_partition(partitionId)) {
                 auto key = writeKey.get_key();
                 auto value = writeKey.get_value();
-                GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
 
-                DCHECK(lmeta->has_ownership(this->context.coordinator_id) && lmeta->is_shared == false)
+                DCHECK(lmeta.has_ownership(this->context.coordinator_id) && lmeta.is_shared() == false)
                     << "The transaction should have ownership before committing.";
-                DCHECK(lmeta->lock.is_locked()) << "The record should be locked by the transaction before committing.";
+                DCHECK(lmeta.is_row_locked()) << "The record should be locked by the transaction before committing.";
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 table->update(key, value);
@@ -591,20 +587,19 @@ template <class Database> class Gradus {
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
 
-                CHECK(txn.commit_ts >= lmeta->cc_meta->rts);
-                lmeta->cc_meta->rts = txn.commit_ts;
-                lmeta->cc_meta->wts = txn.commit_ts;
-                lmeta->lock.unlock();
+                CHECK(txn.commit_ts >= lmeta.get_ts_word()->get_rts());
+                lmeta.get_ts_word()->set_wts(txn.commit_ts);
+                lmeta.unlock_row();
 
                 unlock_timer.end();
             } else {
                 auto key = writeKey.get_key();
                 auto value = writeKey.get_value();
-                GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
 
-                DCHECK(rmeta->ownership == GradusMetadataRemote::Ownership::EXCLUSIVE)
+                DCHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE)
                     << "The transaction should have ownership before committing.";
-                DCHECK(rmeta->lock.is_locked()) << "The record should be locked by the transaction before committing.";
+                DCHECK(rmeta.is_row_locked()) << "The record should be locked by the transaction before committing.";
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 table->update(key, value);
@@ -612,13 +607,14 @@ template <class Database> class Gradus {
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
 
-                CHECK(txn.commit_ts >= rmeta->cc_meta->rts);
-                rmeta->cc_meta->rts = txn.commit_ts;
-                rmeta->cc_meta->wts = txn.commit_ts;
-                rmeta->lock.unlock();
+                CHECK(txn.commit_ts >= rmeta.get_ts_word()->get_rts());
+                rmeta.get_ts_word()->set_wts(txn.commit_ts);
+                rmeta.unlock_row();
 
                 unlock_timer.end();
             }
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed write for table_id: " << tableId
+                       << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(writeKey.get_key());
         }
 
         auto& deleteSet = txn.deleteSet;
@@ -639,24 +635,22 @@ template <class Database> class Gradus {
                 auto data = deleteKey.get_value();
                 CHECK(meta != nullptr);
                 CHECK(data != nullptr);
-                auto lmeta = static_cast<GradusMetadataLocal*>(meta);
-                auto ccmeta = lmeta->cc_meta;
-                CHECK(ccmeta != nullptr);
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                auto ts_word = lmeta.get_ts_word();
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
 
                 table->remove(key);
-                context.global_ebr_meta->add_retired_object(lmeta, sizeof(GradusMetadataLocal));
-                context.global_ebr_meta->add_retired_object(ccmeta, sizeof(CCMetadata));
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal));
+                context.global_ebr_meta->add_retired_object(ts_word, sizeof(TSWord));
                 context.global_ebr_meta->add_retired_object(data, table->value_size());
 
                 write_back_timer.end();
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-                lmeta->is_valid = false;
-                lmeta->cc_meta->rts = txn.commit_ts;
-                lmeta->cc_meta->wts = txn.commit_ts;
-                lmeta->lock.unlock();
+                lmeta.set_valid(false);
+                lmeta.get_ts_word()->set_wts(txn.commit_ts);
+                lmeta.unlock_row();
                 unlock_timer.end();
 
             } else {
@@ -682,14 +676,10 @@ template <class Database> class Gradus {
             CHECK(meta != nullptr) << "Metadata should have been created for the inserted record.";
 
             if (partitioner.has_master_partition(partitionId)) {
-                auto lmeta = static_cast<GradusMetadataLocal*>(meta);
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-                {
-                    std::lock_guard lg(lmeta->latch);
-                    lmeta->cc_meta->rts = txn.commit_ts;
-                    lmeta->cc_meta->wts = txn.commit_ts;
-                    lmeta->is_valid = true;
-                }
+                lmeta.get_ts_word()->set_wts(txn.commit_ts);
+                lmeta.set_valid(true);
                 write_back_timer.end();
             } else {
                 CHECK(false) << "Remote insert is not implemented yet.";

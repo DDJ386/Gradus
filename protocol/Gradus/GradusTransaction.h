@@ -264,6 +264,7 @@ class GradusTransaction {
         deleteKey.set_partition_id(partition_id);
 
         deleteKey.set_key(&key);
+        deleteKey.set_delete_request_bit();
 
         auto read_set_pos = get_read_key_pos(deleteKey);
         CHECK(read_set_pos != -1);

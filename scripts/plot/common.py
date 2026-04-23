@@ -16,7 +16,7 @@ PROTOCOL_STYLE = {
 }
 
 THROUGHPUT_FORMATTER = ticker.FuncFormatter(lambda value, _pos: f"{value / 1000:,.0f}K" if value != 0 else "0")
-ABORT_FORMATTER = ticker.FuncFormatter(lambda value, _pos: f"{value:.0f}%" if value != 0 else "0")
+ABORT_FORMATTER = ticker.FuncFormatter(lambda value, _pos: f"{value * 100:.0f}%" if value != 0.0  else "0")
 
 
 def plot_line_chart(

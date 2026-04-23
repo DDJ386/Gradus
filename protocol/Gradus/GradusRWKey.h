@@ -12,9 +12,7 @@ class GradusRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() {
-        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
-    }
+    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
 
     uint64_t get_local_index_read_bit() const {
         return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
@@ -29,9 +27,7 @@ class GradusRWKey {
 
     void clear_read_request_bit() { bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET); }
 
-    uint64_t get_read_request_bit() const {
-        return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK;
-    }
+    uint64_t get_read_request_bit() const { return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK; }
 
     // write request bit
 
@@ -40,13 +36,9 @@ class GradusRWKey {
         bitvec |= WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET;
     }
 
-    void clear_write_request_bit() {
-        bitvec &= ~(WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET);
-    }
+    void clear_write_request_bit() { bitvec &= ~(WRITE_REQUEST_BIT_MASK << WRITE_REQUEST_BIT_OFFSET); }
 
-    uint64_t get_write_request_bit() const {
-        return (bitvec >> WRITE_REQUEST_BIT_OFFSET) & WRITE_REQUEST_BIT_MASK;
-    }
+    uint64_t get_write_request_bit() const { return (bitvec >> WRITE_REQUEST_BIT_OFFSET) & WRITE_REQUEST_BIT_MASK; }
 
     // write lock bit
     void set_write_lock_bit() {
@@ -56,9 +48,17 @@ class GradusRWKey {
 
     void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    bool get_write_lock_bit() const {
-        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
+    bool get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
+
+    // delete request bit
+    void set_delete_request_bit() {
+        clear_delete_request_bit();
+        bitvec |= DELETE_REQUEST_BIT_MASK << DELETE_REQUEST_BIT_OFFSET;
     }
+
+    void clear_delete_request_bit() { bitvec &= ~(DELETE_REQUEST_BIT_MASK << DELETE_REQUEST_BIT_OFFSET); }
+
+    bool get_delete_request_bit() const { return (bitvec >> DELETE_REQUEST_BIT_OFFSET) & DELETE_REQUEST_BIT_MASK; }
 
     // table id
 
@@ -81,9 +81,7 @@ class GradusRWKey {
 
     void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const {
-        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
-    }
+    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
 
     // key
     void set_key(const void* key) { this->key = key; }
@@ -141,8 +139,8 @@ class GradusRWKey {
     /*
      * A bitvec is a 64-bit word.
      *
-     * [ table id (5) ] | partition id (32) | unused bit (16) |
-     * write lock bit(1) | read request bit (1) | local index read (1)  ]
+     * [ table id (5) ] | partition id (32) | unused bit (15) | delete request bit (1) |
+     * write lock bit(1) | write request bit (1) | read request bit (1) | local index read (1)  ]
      *
      * write lock bit is set when a write lock is acquired.
      * read request bit is set when the read response is received.
@@ -173,6 +171,9 @@ class GradusRWKey {
 
     static constexpr uint64_t PARTITION_ID_MASK = 0xffffffff;
     static constexpr uint64_t PARTITION_ID_OFFSET = 19;
+
+    static constexpr uint64_t DELETE_REQUEST_BIT_MASK = 0x1;
+    static constexpr uint64_t DELETE_REQUEST_BIT_OFFSET = 4;
 
     static constexpr uint64_t WRITE_LOCK_BIT_MASK = 0x1;
     static constexpr uint64_t WRITE_LOCK_BIT_OFFSET = 3;

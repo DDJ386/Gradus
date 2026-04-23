@@ -98,12 +98,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     debug: bool = args.debug
 
-    # for host_num in range(1, 1 + 1):
+    # for host_num in range(1, 15 + 1):
     #     for worker_num in range(1, 15 + 1):
     #         for protocol in ["Gradus"]:
     #             if (host_num * worker_num) > 32:
     #                 continue
-    #             for neworder_remote_ratio, payment_remote_ratio in [(0, 0), (10, 15)]:
+    #             for neworder_remote_ratio, payment_remote_ratio in [(10, 15)]:
     #                 kill_exps()
     #                 clear_cxl_memory()
     #                 run_tpcc(
@@ -131,7 +131,7 @@ if __name__ == "__main__":
     run_tpcc(
         host_num=3,
         worker_num=2,
-        partition_num=4,
+        partition_num=6,
         log_path="",
         wal_group_commit_time=0,
         wal_group_commit_size=0,

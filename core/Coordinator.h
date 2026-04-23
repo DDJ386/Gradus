@@ -314,7 +314,7 @@ class Coordinator {
         count = timeToRun - warmup - cooldown;
         double total_abort = total_abort_no_retry + total_abort_lock + total_abort_read_validation + total_abort_insert
                            + total_abort_delete + total_abort_ownership;
-        double abort_rate = (total_abort) / (total_commit + total_abort_lock + 0.0);
+        double abort_rate = (total_abort) / (total_commit + total_abort + 0.0);
         LOG(INFO) << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
                   << 1.0 * total_abort_no_retry / count << "/" << 1.0 * total_abort_lock / count << "/"
                   << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_delete / count << "/"

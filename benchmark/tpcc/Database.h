@@ -352,12 +352,17 @@ class Database {
                 if (warehouse_table->compare_key(key, &wh_max_key) > 0)
                     return true;
 
+                if (context.protocol == "Gradus") {
+                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
+                    if (!lmeta.is_valid())
+                        return true;
+                }
+
                 // testing is single-threaded, so it is fine to make this
                 // assertion
                 CHECK(warehouse_table->compare_key(key, &wh_min_key) >= 0);
 
-                warehouse_scan_results.emplace_back(
-                    key, warehouse_table->key_size(), data_ptr);
+                warehouse_scan_results.emplace_back(key, warehouse_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -375,12 +380,17 @@ class Database {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
+                if (context.protocol == "Gradus") {
+                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
+                    if (!lmeta.is_valid())
+                        return true;
+                }
+
                 // testing is single-threaded, so it is fine to make this
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                district_scan_results.emplace_back(
-                    key, district_table->key_size(), data_ptr);
+                district_scan_results.emplace_back(key, district_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -426,12 +436,17 @@ class Database {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
 
+                if (context.protocol == "Gradus") {
+                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
+                    if (!lmeta.is_valid())
+                        return true;
+                }
+
                 // testing is single-threaded, so it is fine to make this
                 // assertion
                 CHECK(district_table->compare_key(key, &district_min_key) >= 0);
 
-                district_scan_results.emplace_back(
-                    key, district_table->key_size(), data_ptr);
+                district_scan_results.emplace_back(key, district_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -449,12 +464,17 @@ class Database {
                 if (order_table->compare_key(key, &order_max_key) > 0)
                     return true;
 
+                if (context.protocol == "Gradus") {
+                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
+                    if (!lmeta.is_valid())
+                        return true;
+                }
+
                 // testing is single-threaded, so it is fine to make this
                 // assertion
                 CHECK(order_table->compare_key(key, &order_min_key) >= 0);
 
-                order_scan_results.emplace_back(
-                    key, order_table->key_size(), data_ptr);
+                order_scan_results.emplace_back(key, order_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -472,12 +492,17 @@ class Database {
                 if (new_order_table->compare_key(key, &new_order_max_key) > 0)
                     return true;
 
+                if (context.protocol == "Gradus") {
+                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
+                    if (!lmeta.is_valid())
+                        return true;
+                }
+
                 // testing is single-threaded, so it is fine to make this
                 // assertion
                 CHECK(new_order_table->compare_key(key, &new_order_min_key) >= 0);
 
-                new_order_scan_results.emplace_back(
-                    key, new_order_table->key_size(), data_ptr);
+                new_order_scan_results.emplace_back(key, new_order_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -495,12 +520,17 @@ class Database {
                 if (order_line_table->compare_key(key, &order_line_max_key) > 0)
                     return true;
 
+                if (context.protocol == "Gradus") {
+                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
+                    if (!lmeta.is_valid())
+                        return true;
+                }
+
                 // testing is single-threaded, so it is fine to make this
                 // assertion
                 CHECK(order_line_table->compare_key(key, &order_line_min_key) >= 0);
 
-                order_line_scan_results.emplace_back(
-                    key, order_line_table->key_size(), data_ptr);
+                order_line_scan_results.emplace_back(key, order_line_table->key_size(), data_ptr);
 
                 return false;
             };
@@ -785,7 +815,9 @@ class Database {
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
 
-            auto customer_cxl_btreetables = std::to_address(CXLHWccAllocator<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree>{}.allocate(partitionNum));
+            auto customer_cxl_btreetables = std::to_address(
+                CXLHWccAllocator<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree>{}.allocate(
+                    partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &customer_cxl_btreetables[i];
                 new (cxl_table) CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree();
@@ -797,7 +829,9 @@ class Database {
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
 
-            auto stock_cxl_btreetables = std::to_address(CXLHWccAllocator<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree>{}.allocate(partitionNum));
+            auto stock_cxl_btreetables = std::to_address(
+                CXLHWccAllocator<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree>{}.allocate(
+                    partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &stock_cxl_btreetables[i];
                 new (cxl_table) CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree();
@@ -1088,8 +1122,7 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_key) >= 0);
 
-                    new_order_scan_results.emplace_back(
-                        key, table->key_size(), data_ptr, table->value_size());
+                    new_order_scan_results.emplace_back(key, table->key_size(), data_ptr, table->value_size());
 
                     return false;
                 };
@@ -1194,14 +1227,15 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_order_customer_key) >= 0);
 
-                    order_customer_scan_results.emplace_back(
-                        key, table->key_size(), data_ptr, table->value_size());
+                    order_customer_scan_results.emplace_back(key, table->key_size(), data_ptr, table->value_size());
 
                     return false;
                 };
 
                 table->scan(&min_order_customer_key, local_scan_processor);
-                CHECK(order_customer_scan_results.size() == 1) << "Actual size: " << order_customer_scan_results.size() << ", D_W_ID: " << O_W_ID << ", D_ID: " << i << ", C_ID: " << j;
+                CHECK(order_customer_scan_results.size() == 1)
+                    << "Actual size: " << order_customer_scan_results.size() << ", D_W_ID: " << O_W_ID
+                    << ", D_ID: " << i << ", C_ID: " << j;
             }
         }
         DLOG(INFO) << "order_customer table initialization correctness check passed!";
@@ -1265,8 +1299,7 @@ class Database {
                     // assertion
                     CHECK(table->compare_key(key, &min_order_line_key) >= 0);
 
-                    order_line_scan_results.emplace_back(
-                        key, table->key_size(), data_ptr, table->value_size());
+                    order_line_scan_results.emplace_back(key, table->key_size(), data_ptr, table->value_size());
 
                     return false;
                 };

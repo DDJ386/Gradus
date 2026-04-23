@@ -12,6 +12,7 @@
 #include "protocol/Gradus/GradusRWKey.h"
 
 #include <cstddef>
+#include <cstring>
 #include <glog/logging.h>
 
 #include <atomic>
@@ -90,36 +91,39 @@ template <class Workload> class GradusExecutor : public Worker {
                     return false;
                 }
                 CHECK(meta != nullptr && data != nullptr);
-                GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
 
-                // TODO: In the future, we may consolidate these variables into a single atomic variable, enabling
-                // lock-free access. For now, we are using locks to ensure correctness.
-                if (std::unique_lock lg(lmeta->latch, std::try_to_lock);
-                    lg.owns_lock() && !lmeta->has_ownership(this->coordinator_id) && lmeta->is_shared && lmeta->is_valid
-                    && lmeta->pending == 0) {
-                    // If the record is currently shared but this node does not have the ownership, we need to set the
-                    // ownership.
-                    lmeta->set_ownership(this->coordinator_id);
-                }
-
-                // Take a mutex to ensure the operation of ownership is atomic
-                std::shared_lock lg(lmeta->latch);
-
-                if (!lmeta->is_valid) {
+                if (!lmeta.is_valid()) {
                     txn.abort_read_validation = true;
                     return false;
                 }
 
-                if (lmeta->pending != 0) {
+                if (lmeta.get_pending() != 0) {
                     txn.abort_ownership = true;
                     return false;
                 }
 
-                if (lmeta->has_ownership(this->coordinator_id)) {
-                    // If this node has the read(or higher) ownership, read it locally
-                    auto rrow = std::make_tuple(lmeta->cc_meta, data);
+                // Take a mutex to ensure the operation of ownership is atomic
+                std::shared_lock lg(lmeta, std::try_to_lock);
+                if (!lg.owns_lock()) {
+                    // If we fail to acquire the lock, it means that there is a concurrent transaction that is trying to
+                    // acquire the ownership, so we can abort the transaction to avoid deadlock.
+                    txn.abort_ownership = true;
+                    return false;
+                }
 
-                    auto [rts, wts] = GradusHelper::read(rrow, value, value_size);
+                if (lmeta.is_shared()) {
+                    if (!lmeta.try_set_ownership(this->coordinator_id)) {
+                        // If we fail to set the ownership, it means that there is another concurrent transaction
+                        // has set the ownership.
+                        txn.abort_ownership = true;
+                        return false;
+                    }
+                }
+
+                if (lmeta.has_ownership(this->coordinator_id)) {
+                    // If this node has the read(or higher) ownership, read it locally
+                    auto [rts, wts] = GradusHelper::read(lmeta, value, data, value_size);
                     txn.readSet[key_offset].set_meta(meta);
                     txn.readSet[key_offset].set_rts(rts);
                     txn.readSet[key_offset].set_wts(wts);
@@ -127,17 +131,17 @@ template <class Workload> class GradusExecutor : public Worker {
                     return true;
                 } else {
                     // Otherwise, we need to send a invalidate request to the owner node
-                    std::size_t coordinatorID;
-                    coordinatorID = lmeta->get_owner();
-
-                    lmeta->pending += 1;
-                    Message& requesetMessage = *(messages[coordinatorID]);
-                    txn.network_size += MessageFactoryType::new_invalidate_request_message(
-                        requesetMessage, *table, key, RequestType::READ, lmeta, this->coordinator_id, key_offset);
-
+                    CHECK(lmeta.is_exclusive());
                     txn.pendingResponses++;
                     DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                                << ", pendingResponses: " << txn.pendingResponses;
+                    std::size_t coordinatorID;
+                    coordinatorID = lmeta.get_owner();
+
+                    lmeta.set_pending(1);
+                    Message& requesetMessage = *(messages[coordinatorID]);
+                    txn.network_size += MessageFactoryType::new_invalidate_request_message(
+                        requesetMessage, *table, key, RequestType::READ, &lmeta, this->coordinator_id, key_offset);
 
                     txn.distributed_transaction = true;
                     return true;
@@ -146,17 +150,19 @@ template <class Workload> class GradusExecutor : public Worker {
                 if (meta != nullptr && data != nullptr) {
                     // If this node is not the primary node, check
                     // whether this node has the ownership
-                    GradusMetadataRemote* rmeta = static_cast<GradusMetadataRemote*>(meta);
+                    auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
 
-                    std::shared_lock lg(rmeta->latch);
+                    std::shared_lock lg(rmeta, std::try_to_lock);
+                    if (!lg.owns_lock()) {
+                        txn.abort_ownership = true;
+                        return false;
+                    }
 
-                    if (rmeta->ownership >= GradusMetadataRemote::Ownership::SHARED) {
+                    if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::SHARED) {
                         // if we have the ownership, and the ownership is at
                         // least SHARED, then read it locally
+                        auto [rts, wts] = GradusHelper::read(rmeta, value, data, value_size);
 
-                        const std::tuple<void*, void*> lrow = std::make_tuple(rmeta->cc_meta, data);
-
-                        auto [rts, wts] = GradusHelper::read(lrow, value, value_size);
                         txn.readSet[key_offset].set_meta(meta);
                         txn.readSet[key_offset].set_rts(rts);
                         txn.readSet[key_offset].set_wts(wts);
@@ -229,8 +235,8 @@ template <class Workload> class GradusExecutor : public Worker {
                         return false;
                     }
 
-                    GradusMetadataLocal* lmeta = static_cast<GradusMetadataLocal*>(meta);
-                    if (!lmeta->is_valid) {
+                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                    if (!lmeta.is_valid()) {
                         return false;
                     }
 
@@ -266,10 +272,6 @@ template <class Workload> class GradusExecutor : public Worker {
                            << " for transaction " << txn.transaction_id
                            << ", min_key: " << table->get_plain_key(min_key) << " find " << scan_results.size()
                            << " results. read set size: " << txn.readSet.size();
-
-                if (txn.abort_lock || txn.abort_ownership) {
-                    return false;
-                }
 
                 return true;
             } else {
