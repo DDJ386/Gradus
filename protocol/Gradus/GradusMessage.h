@@ -335,12 +335,12 @@ class GradusMessageHandler {
             << "Fatal error: the key does not exist in the table, but we receive a read request for it. key: "
             << table.get_plain_key(key);
 
-        std::shared_lock lock(lmeta);
-        if (!lmeta.is_valid() || lmeta.get_pending() != 0) {
+        std::unique_lock lg(lmeta);
+        if (!lmeta.is_valid()|| lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
             Message& responseMessage = *(messages[source_node_id]);
             GradusMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
-            DLOG(INFO) << "Invalid read request for table_id: " << table.tableID() << " from node: " << source_node_id
-                       << ", key: " << table.get_plain_key(key);
+            DLOG(INFO) << "Failed to acquire lock for read request for table_id: " << table.tableID()
+                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
         }
 
@@ -466,7 +466,7 @@ class GradusMessageHandler {
         }
 
         auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-        std::shared_lock lg(rmeta);
+        std::unique_lock lg(rmeta);
         if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::SHARED)) {
             DLOG(INFO) << "Failed to set ownership for read response for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
@@ -519,18 +519,11 @@ class GradusMessageHandler {
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
         std::size_t self = txn->coordinator_id;
 
-        std::unique_lock lg(lmeta, std::try_to_lock);
-        if (!lg.owns_lock()) {
-            Message& responseMessage = *(messages[source_node_id]);
-            GradusMessageFactory::new_write_response_message(responseMessage, table, false, 0, 0, key_offset);
-            DLOG(INFO) << "Failed to acquire lock for write request for table_id: " << table.tableID()
-                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
-            return;
-        }
+        std::unique_lock lg(lmeta);
         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
             Message& responseMessage = *(messages[source_node_id]);
             GradusMessageFactory::new_write_response_message(responseMessage, table, false, 0, 0, key_offset);
-            DLOG(INFO) << "Conflicting write request for table_id: " << table.tableID()
+            DLOG(INFO) << "Failed to acquire lock for write request for table_id: " << table.tableID()
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
         }
@@ -849,14 +842,7 @@ class GradusMessageHandler {
         uint64_t ts_word_offset = cxl_pointer_to_offset(lmeta.get_ts_word());
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
 
-        std::unique_lock lg(lmeta, std::try_to_lock);
-        if (!lg.owns_lock()) {
-            Message& responseMessage = *(messages[source_node_id]);
-            GradusMessageFactory::new_delete_response_message(responseMessage, table, false, 0, 0, key_offset);
-            DLOG(INFO) << "Failed to acquire lock for delete request for table_id: " << table.tableID()
-                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
-            return;
-        }
+        std::unique_lock lg(lmeta);
         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
             Message& responseMessage = *(messages[source_node_id]);
             GradusMessageFactory::new_delete_response_message(responseMessage, table, false, 0, 0, key_offset);
@@ -1075,8 +1061,8 @@ class GradusMessageHandler {
         uint64_t value_offset = cxl_pointer_to_offset(rdata);
 
         bool shared = (req_type == RequestType::READ || req_type == RequestType::SCAN);
-        std::unique_lock lg(rmeta, std::try_to_lock);
-        if (!lg.owns_lock()) {
+        std::unique_lock lg(rmeta);
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
             Message& responseMessage = *(messages[source_node_id]);
             GradusMessageFactory::new_invalidate_response_message(responseMessage, table, false, 0, req_type, lmeta_ptr,
                                                                   origin_node_id, key_offset);
@@ -1156,11 +1142,10 @@ class GradusMessageHandler {
         bool shared = (req_type == RequestType::READ || req_type == RequestType::SCAN);
         bool for_delete = (req_type == RequestType::DELETE);
         uint64_t ts_word_offset = cxl_pointer_to_offset(lmeta.get_ts_word());
-
         DLOG(INFO) << "Handling invalidate response for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
-                   << ", success: " << success << ", req_type: " << static_cast<uint8_t>(req_type) << ", key_offset"
-                   << key_offset;
+                   << ", success: " << success << ", req_type: " << static_cast<uint64_t>(req_type)
+                   << ", key_offset:" << key_offset;
 
         CHECK(!lmeta.is_row_locked());
         if (shared) {

@@ -92,26 +92,6 @@ template <class Workload> class GradusExecutor : public Worker {
                 }
                 CHECK(meta != nullptr && data != nullptr);
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-
-                if (!lmeta.is_valid()) {
-                    txn.abort_read_validation = true;
-                    return false;
-                }
-
-                if (lmeta.get_pending() != 0) {
-                    txn.abort_ownership = true;
-                    return false;
-                }
-
-                // Take a mutex to ensure the operation of ownership is atomic
-                std::shared_lock lg(lmeta, std::try_to_lock);
-                if (!lg.owns_lock()) {
-                    // If we fail to acquire the lock, it means that there is a concurrent transaction that is trying to
-                    // acquire the ownership, so we can abort the transaction to avoid deadlock.
-                    txn.abort_ownership = true;
-                    return false;
-                }
-
                 if (lmeta.is_shared()) {
                     if (!lmeta.try_set_ownership(this->coordinator_id)) {
                         // If we fail to set the ownership, it means that there is another concurrent transaction
@@ -122,6 +102,22 @@ template <class Workload> class GradusExecutor : public Worker {
                 }
 
                 if (lmeta.has_ownership(this->coordinator_id)) {
+                    std::shared_lock lg(lmeta);
+                    if (!lmeta.is_valid()) {
+                        txn.abort_read_validation = true;
+                        return false;
+                    }
+
+                    if (lmeta.get_pending() != 0) {
+                        txn.abort_ownership = true;
+                        return false;
+                    }
+
+                    while (lmeta.is_row_locked()) {
+                        lg.unlock();
+                        process_request();
+                        lg.lock();
+                    }
                     // If this node has the read(or higher) ownership, read it locally
                     auto [rts, wts] = GradusHelper::read(lmeta, value, data, value_size);
                     txn.readSet[key_offset].set_meta(meta);
@@ -130,6 +126,16 @@ template <class Workload> class GradusExecutor : public Worker {
 
                     return true;
                 } else {
+                    std::unique_lock lg(lmeta);
+                    if (!lmeta.is_valid()) {
+                        txn.abort_read_validation = true;
+                        return false;
+                    }
+
+                    if (lmeta.get_pending() != 0) {
+                        txn.abort_ownership = true;
+                        return false;
+                    }
                     // Otherwise, we need to send a invalidate request to the owner node
                     CHECK(lmeta.is_exclusive());
                     txn.pendingResponses++;
@@ -152,10 +158,16 @@ template <class Workload> class GradusExecutor : public Worker {
                     // whether this node has the ownership
                     auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
 
-                    std::shared_lock lg(rmeta, std::try_to_lock);
-                    if (!lg.owns_lock()) {
-                        txn.abort_ownership = true;
+                    std::shared_lock lg(rmeta);
+                    if (!rmeta.is_valid()) {
+                        txn.abort_read_validation = true;
                         return false;
+                    }
+
+                    while (rmeta.is_row_locked()) {
+                        lg.unlock();
+                        process_request();
+                        lg.lock();
                     }
 
                     if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::SHARED) {
@@ -458,12 +470,12 @@ template <class Workload> class GradusExecutor : public Worker {
                 random.set_seed(last_seed);
                 retry_transaction = true;
             }
-
             handle_request_time.add(transaction->get_handle_request_time());
             local_work_time.add(transaction->get_local_work_time());
             remote_work_time.add(transaction->get_remote_work_time());
             commit_acquire_lock_time.add(transaction->get_commit_acquire_lock_time());
-            commit_read_validation_time.add(transaction->get_commit_read_validation_time());
+            read_validation_time.add(transaction->get_read_validation_time());
+            insert_prepare_time.add(transaction->get_insert_prepare_time());
             commit_prepare_time.add(transaction->get_commit_prepare_time());
             commit_work_time.add(transaction->get_commit_work_time());
             commit_write_back_time.add(transaction->get_commit_write_back_time());
@@ -489,7 +501,8 @@ template <class Workload> class GradusExecutor : public Worker {
                   << "us commit_write_back=" << commit_write_back_time.avg()
                   << "us commit_unlock=" << commit_unlock_time.avg()
                   << "us commit_acquire_lock=" << commit_acquire_lock_time.avg()
-                  << "us commit_read_validation=" << commit_read_validation_time.avg() << "us.";
+                  << "us read_validation=" << read_validation_time.avg()
+                  << "us insert_prepare=" << insert_prepare_time.avg() << "us.";
 
         LOG(INFO) << "Executor " << id << " exits.";
     }
@@ -549,7 +562,7 @@ template <class Workload> class GradusExecutor : public Worker {
                 ITable* table = db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
                 CHECK(table != nullptr) << "Table not found for table_id: " << messagePiece.get_table_id()
                                         << ", partition_id: " << messagePiece.get_partition_id();
-
+                DLOG(INFO) << "Processing message of type " << type;
                 messageHandlers[type](messagePiece, messages, message->get_source_node_id(), *table, transaction.get());
                 message_stats[type]++;
                 message_sizes[type] += messagePiece.get_message_length();
@@ -614,7 +627,8 @@ template <class Workload> class GradusExecutor : public Worker {
     std::vector<uint64_t> message_stats;
     std::vector<uint64_t> message_sizes;
     Percentile<uint64_t> handle_request_time, local_work_time, remote_work_time, commit_prepare_time, commit_work_time,
-        commit_write_back_time, commit_unlock_time, commit_acquire_lock_time, commit_read_validation_time;
+        commit_write_back_time, commit_unlock_time, commit_acquire_lock_time, read_validation_time,
+        insert_prepare_time;
 };
 
 } // namespace star

@@ -36,9 +36,13 @@ class GradusTransaction {
 
     virtual size_t get_commit_acquire_lock_time() { return commit_acquire_lock_time_us; }
 
-    virtual void record_commit_read_validation_time(uint64_t us) { commit_read_validation_time_us += us; }
+    virtual void record_read_validation_time(uint64_t us) { read_validation_time_us += us; }
 
-    virtual size_t get_commit_read_validation_time() { return commit_read_validation_time_us; }
+    virtual size_t get_read_validation_time() { return read_validation_time_us; }
+
+    virtual void record_insert_prepare_time(uint64_t us) { insert_prepare_time_us += us; }
+
+    virtual size_t get_insert_prepare_time() { return insert_prepare_time_us; }
 
     virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
@@ -118,6 +122,19 @@ class GradusTransaction {
         scanSet.clear();
         insertSet.clear();
         deleteSet.clear();
+        commit_acquire_lock_time_us = 0;
+        read_validation_time_us = 0;
+        insert_prepare_time_us = 0;
+        commit_unlock_time_us = 0;
+        commit_work_time_us = 0;
+        commit_write_back_time_us = 0;
+        remote_work_time_us = 0;
+        commit_prepare_time_us = 0;
+        commit_persistence_time_us = 0;
+        commit_replication_time_us = 0;
+        local_work_time_us = 0;
+        stall_time_us = 0;
+        handle_request_time_us = 0;
     }
 
     virtual void reset_query() = 0;
@@ -452,7 +469,8 @@ class GradusTransaction {
     std::atomic<int32_t> network_size;
     std::chrono::steady_clock::time_point startTime;
     size_t commit_acquire_lock_time_us = 0;
-    size_t commit_read_validation_time_us = 0;
+    size_t read_validation_time_us = 0;
+    size_t insert_prepare_time_us = 0;
     size_t commit_unlock_time_us = 0;
     size_t commit_work_time_us = 0;
     size_t commit_write_back_time_us = 0;

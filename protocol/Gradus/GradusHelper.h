@@ -31,14 +31,13 @@ class GradusHelper {
 
     template <typename MetaDataType>
     static std::pair<uint64_t, uint64_t> read(MetaDataType& meta, void* dest, void* src, std::size_t size) {
-        uint64_t v1, v2;
+
         TSWord* ts_word = meta.get_ts_word();
-        do {
-            v1 = ts_word->get_pack();
-            std::memcpy(dest, src, size);
-            v2 = ts_word->get_pack();
-        } while (v1 != v2);
-        return TSWord::unpack(v1);
+        uint64_t ts = ts_word->get_pack();
+
+        std::memcpy(dest, src, size);
+
+        return TSWord::unpack(ts);
     }
 
     void update(const std::tuple<void*, void*>& row, const void* value, std::size_t value_size, uint64_t commit_ts,

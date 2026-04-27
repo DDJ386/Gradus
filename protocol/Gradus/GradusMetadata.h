@@ -154,20 +154,8 @@ struct GradusMetadataLocal {
     [[nodiscard]] bool try_lock() {
         auto expected = atomic_word.load(relaxed);
         while (true) {
-            if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
-                // locked, cannot acquire latch
-                return false;
-            }
             if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
                 // already latched
-                return false;
-            }
-            if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-                // invalid, cannot acquire latch
-                return false;
-            }
-            if ((expected & (PENDING_MASK << PENDING_OFFSET)) != 0) {
-                // there is already pending requests, latch cannot be acquired
                 return false;
             }
 
@@ -200,18 +188,18 @@ struct GradusMetadataLocal {
                 // already exclusive locked, cannot acquire shared latch
                 return false;
             }
-            if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-                // invalid, cannot acquire latch
-                return false;
-            }
-            if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
-                // the record is locked, cannot acquire shared latch
-                return false;
-            }
-            if ((expected & (PENDING_MASK << PENDING_OFFSET)) != 0) {
-                // there is already pending requests, latch cannot be acquired
-                return false;
-            }
+            // if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
+            //     // invalid, cannot acquire latch
+            //     return false;
+            // }
+            // if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
+            //     // the record is locked, cannot acquire shared latch
+            //     return false;
+            // }
+            // if ((expected & (PENDING_MASK << PENDING_OFFSET)) != 0) {
+            //     // there is already pending requests, latch cannot be acquired
+            //     return false;
+            // }
             if ((expected & (READER_MASK << LATCH_OFFSET)) == (READER_MASK << LATCH_OFFSET)) {
                 // already has max shared latch, cannot acquire shared latch
                 return false;
@@ -512,16 +500,8 @@ struct GradusMetadataRemote {
     [[nodiscard]] bool try_lock() {
         auto expected = atomic_word.load(relaxed);
         while (true) {
-            if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
-                // locked, cannot acquire latch
-                return false;
-            }
             if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
                 // already latched
-                return false;
-            }
-            if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-                // invalid, cannot acquire latch
                 return false;
             }
 
@@ -554,14 +534,14 @@ struct GradusMetadataRemote {
                 // exclusively locked, cannot acquire shared latch
                 return false;
             }
-            if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-                // invalid, cannot acquire latch
-                return false;
-            }
-            if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
-                // the record is locked, cannot acquire shared latch
-                return false;
-            }
+            // if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
+            //     // invalid, cannot acquire latch
+            //     return false;
+            // }
+            // if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
+            //     // the record is locked, cannot acquire shared latch
+            //     return false;
+            // }
             if ((expected & (READER_MASK << LATCH_OFFSET)) == (READER_MASK << LATCH_OFFSET)) {
                 // too many shared latch, cannot acquire shared latch
                 return false;

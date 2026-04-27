@@ -230,6 +230,20 @@ template <class Database> class Gradus {
                                         })
                    == txn.readSet.end());
         }
+
+        auto sort_function = [&](const auto& a, const auto& b) {
+            if (a.get_table_id() != b.get_table_id()) {
+                return a.get_table_id() < b.get_table_id();
+            } else if (a.get_partition_id() != b.get_partition_id()) {
+                return a.get_partition_id() < b.get_partition_id();
+            } else {
+                auto table = db.find_table(a.get_table_id(), a.get_partition_id());
+                return table->compare_key(a.get_key(), b.get_key()) < 0;
+            }
+        };
+
+        std::sort(writeSet.begin(), writeSet.end(), sort_function);
+        std::sort(deleteSet.begin(), deleteSet.end(), sort_function);
     }
 
     // if any lock fails, return true, indicating abort
@@ -254,7 +268,6 @@ template <class Database> class Gradus {
     }
 
     bool validate_read_set(TransactionType& txn) {
-        ScopedTimer read_validation_timer([&](uint64_t us) { txn.record_commit_read_validation_time(us); });
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
         auto& insertSet = txn.insertSet;
@@ -262,6 +275,7 @@ template <class Database> class Gradus {
 
         txn.commit_ts = calculate_commit_ts(txn);
 
+        ScopedTimer read_validation_timer([&](uint64_t us) { txn.record_read_validation_time(us); });
         for (auto& readKey : readSet) {
             if (readKey.get_local_index_read_bit()) {
                 continue;
@@ -282,12 +296,12 @@ template <class Database> class Gradus {
             if (partitioner.has_master_partition(partitionId)) {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
                 TSWord* ts_word = lmeta.get_ts_word();
+                std::shared_lock lg(lmeta);
                 if (!lmeta.has_ownership(this->context.coordinator_id)) {
                     // the record is writeten by other transaction after we read it, so we abort
                     txn.abort_read_validation = true;
                     return true;
                 }
-
                 if (ts_word->get_wts() != readKey.get_wts()) {
                     // the record is writeten by other transaction after we read it, so we abort
                     txn.abort_read_validation = true;
@@ -307,11 +321,11 @@ template <class Database> class Gradus {
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
                 TSWord* ts_word = rmeta.get_ts_word();
+                std::shared_lock lg(rmeta);
                 if (rmeta.get_ownership() < GradusMetadataRemote::Ownership::SHARED) {
                     txn.abort_read_validation = true;
                     return true;
                 }
-
                 if (ts_word->get_wts() != readKey.get_wts()) {
                     txn.abort_read_validation = true;
                     return true;
@@ -326,13 +340,11 @@ template <class Database> class Gradus {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (rmeta.get_ownership() < GradusMetadataRemote::Ownership::SHARED) {
-                    txn.abort_read_validation = true;
-                    return true;
-                }
             }
         }
+        read_validation_timer.end();
 
+        ScopedTimer insert_prepare_timer([&](uint64_t us) { txn.record_insert_prepare_time(us); });
         for (auto& insertKey : insertSet) {
             auto tableId = insertKey.get_table_id();
             auto partitionId = insertKey.get_partition_id();
@@ -357,6 +369,7 @@ template <class Database> class Gradus {
             insertKey.set_meta(meta);
             insertKey.set_materialized();
         }
+        insert_prepare_timer.end();
 
         return false;
     }
