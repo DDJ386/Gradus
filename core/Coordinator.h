@@ -341,8 +341,8 @@ class Coordinator {
         // print CXL memory usage
         // cxl_memory.print_stats();
         LOG(INFO) << "HWcc at offset: " << cxl_pointer_to_offset(HWcc) << ", SWcc at offset: " << cxl_pointer_to_offset(SWcc);
-        LOG(INFO) << "CXL HWcc total usage(peak usage): " << HWcc->peak_usage
-                  << " SWcc total usage(peak usage): " << SWcc->peak_usage;
+        LOG(INFO) << "CXL HWcc total usage(peak usage): " << (HWcc->peak_usage) / 1024.0 / 1024.0 << " MB"
+                  << " SWcc total usage(peak usage): " << (SWcc->peak_usage) / 1024.0 / 1024.0 << " MB";
 
         // // print software cache-coherence stats
         // if (scc_manager != nullptr)

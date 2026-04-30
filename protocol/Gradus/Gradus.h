@@ -85,12 +85,10 @@ template <class Database> class Gradus {
 
             if (partitioner.has_master_partition(partitionId)) {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-                auto ts_word = lmeta.get_ts_word();
                 table->remove(key);
                 if (insertKey.get_write_lock_bit()) {
                     lmeta.unlock_row();
                 }
-                context.global_ebr_meta->add_retired_object(ts_word, sizeof(TSWord));
                 context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal));
                 context.global_ebr_meta->add_retired_object(data, table->value_size());
             } else {
@@ -283,13 +281,12 @@ template <class Database> class Gradus {
 
             if (partitioner.has_master_partition(partitionId)) {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-                TSWord* ts_word = lmeta.get_ts_word();
                 std::shared_lock lg(lmeta);
                 if (!lmeta.has_ownership(this->context.coordinator_id)) {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (ts_word->get_tid() != readKey.get_tid()) {
+                if (lmeta.load_tid() != readKey.get_tid()) {
                     txn.abort_read_validation = true;
                     return true;
                 }
@@ -299,13 +296,12 @@ template <class Database> class Gradus {
                 }
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-                TSWord* ts_word = rmeta.get_ts_word();
                 std::shared_lock lg(rmeta);
                 if (rmeta.get_ownership() < GradusMetadataRemote::Ownership::SHARED) {
                     txn.abort_read_validation = true;
                     return true;
                 }
-                if (ts_word->get_tid() != readKey.get_tid()) {
+                if (rmeta.load_tid() != readKey.get_tid()) {
                     txn.abort_read_validation = true;
                     return true;
                 }
@@ -486,10 +482,10 @@ template <class Database> class Gradus {
 
             if (partitioner.has_master_partition(partition_id)) {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-                rw_key.set_tid(lmeta.get_ts_word()->get_tid());
+                rw_key.set_tid(lmeta.load_tid());
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-                rw_key.set_tid(rmeta.get_ts_word()->get_tid());
+                rw_key.set_tid(rmeta.load_tid());
             }
 
             DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired lock for table_id: " << table_id
@@ -548,9 +544,8 @@ template <class Database> class Gradus {
                 auto value = writeKey.get_value();
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
 
-                DCHECK(lmeta.has_ownership(this->context.coordinator_id) && lmeta.is_shared() == false)
-                    << "The transaction should have ownership before committing.";
-                DCHECK(lmeta.is_row_locked()) << "The record should be locked by the transaction before committing.";
+                CHECK(lmeta.has_ownership(this->context.coordinator_id) && lmeta.is_exclusive());
+                CHECK(lmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 table->update(key, value);
@@ -558,8 +553,7 @@ template <class Database> class Gradus {
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
 
-                CHECK(txn.commit_tid >= lmeta.get_ts_word()->get_tid());
-                lmeta.get_ts_word()->set_tid(txn.commit_tid);
+                lmeta.store_tid(txn.commit_tid);
                 lmeta.unlock_row();
 
                 unlock_timer.end();
@@ -568,9 +562,8 @@ template <class Database> class Gradus {
                 auto value = writeKey.get_value();
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
 
-                DCHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE)
-                    << "The transaction should have ownership before committing.";
-                DCHECK(rmeta.is_row_locked()) << "The record should be locked by the transaction before committing.";
+                CHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE);
+                CHECK(rmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 table->update(key, value);
@@ -578,8 +571,7 @@ template <class Database> class Gradus {
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
 
-                CHECK(txn.commit_tid >= rmeta.get_ts_word()->get_tid());
-                rmeta.get_ts_word()->set_tid(txn.commit_tid);
+                rmeta.store_tid(txn.commit_tid);
                 rmeta.unlock_row();
 
                 unlock_timer.end();
@@ -607,20 +599,18 @@ template <class Database> class Gradus {
                 CHECK(meta != nullptr);
                 CHECK(data != nullptr);
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-                auto ts_word = lmeta.get_ts_word();
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
 
                 table->remove(key);
                 context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal));
-                context.global_ebr_meta->add_retired_object(ts_word, sizeof(TSWord));
                 context.global_ebr_meta->add_retired_object(data, table->value_size());
 
                 write_back_timer.end();
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
                 lmeta.set_valid(false);
-                lmeta.get_ts_word()->set_tid(txn.commit_tid);
+                lmeta.store_tid(txn.commit_tid);
                 lmeta.unlock_row();
                 unlock_timer.end();
 
@@ -649,7 +639,7 @@ template <class Database> class Gradus {
             if (partitioner.has_master_partition(partitionId)) {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-                lmeta.get_ts_word()->set_tid(txn.commit_tid);
+                lmeta.store_tid(txn.commit_tid);
                 lmeta.set_valid(true);
                 write_back_timer.end();
             } else {

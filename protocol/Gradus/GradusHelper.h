@@ -29,10 +29,8 @@ class GradusHelper {
 
     GradusHelper(std::size_t coordinator_id) : coordinator_id(coordinator_id) {}
 
-    template <typename MetaDataType>
-    static uint64_t read(MetaDataType& meta, void* dest, void* src, std::size_t size) {
-        TSWord* ts_word = meta.get_ts_word();
-        uint64_t tid = ts_word->load_tid();
+    template <typename MetaDataType> static uint64_t read(MetaDataType& meta, void* dest, void* src, std::size_t size) {
+        uint64_t tid = meta.load_tid();
         std::memcpy(dest, src, size);
         return tid;
     }

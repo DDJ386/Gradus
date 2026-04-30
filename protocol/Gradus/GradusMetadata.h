@@ -16,8 +16,6 @@
 namespace star {
 
 struct TSWord {
-    uint64_t get_tid() const { return load_tid(); }
-
     void set_tid(uint64_t new_tid) { store_tid(new_tid); }
 
     uint64_t load_tid() const { return tid.load(acquire); }
@@ -45,9 +43,7 @@ static_assert(sizeof(TSWord) == sizeof(std::atomic_uint64_t));
 
 struct GradusMetadataLocal {
     GradusMetadataLocal(bool is_valid = false)
-        : atomic_word((static_cast<uint32_t>(is_valid) & IS_VALID_MASK) << IS_VALID_OFFSET) {
-        ts_word = std::to_address(CXLHWccAllocator<TSWord>{}.create());
-    }
+        : atomic_word((static_cast<uint32_t>(is_valid) & IS_VALID_MASK) << IS_VALID_OFFSET) {}
 
     ///////////////////////////////////////////////////////////////////////////////
     // Lock
@@ -260,10 +256,18 @@ struct GradusMetadataLocal {
         return false;
     }
 
-    TSWord* get_ts_word() {
-        CHECK(ts_word != nullptr);
-        return ts_word;
+    uint64_t load_tid() const {
+        CHECK(get_ownership() != 0);
+        return ts_word.load_tid();
     }
+
+    void store_tid(uint64_t tid) {
+        CHECK((is_exclusive() && ownership_count() == 1) || !is_valid());
+        ts_word.store_tid(tid);
+    }
+
+    // Used when hydrating metadata state from incoming messages.
+    void set_tid_from_message(uint64_t tid) { ts_word.store_tid(tid); }
 
     std::size_t ownership_count() const { return std::popcount(get_ownership()); }
 
@@ -343,7 +347,7 @@ struct GradusMetadataLocal {
     // bit 16 - 16: ownership type (shared or exclusive)
     // bit 15 - 0: ownership of up to 16 nodes
     std::atomic_uint32_t atomic_word;
-    TSWord* ts_word;
+    TSWord ts_word;
 
     static constexpr uint32_t LOCK_OFFSET = 30;
     static constexpr uint32_t LOCK_MASK = 0x01;
@@ -526,12 +530,18 @@ struct GradusMetadataRemote {
         }
     }
 
-    TSWord* get_ts_word() const {
-        CHECK(ts_word != nullptr);
-        return ts_word;
+    uint64_t load_tid() const {
+        CHECK(get_ownership() >= Ownership::SHARED);
+        return ts_word.load_tid();
     }
 
-    void set_ts_word(TSWord* new_ts_word) { ts_word = new_ts_word; }
+    void store_tid(uint64_t tid) {
+        CHECK(get_ownership() >= Ownership::EXCLUSIVE);
+        ts_word.store_tid(tid);
+    }
+
+    // Used when hydrating metadata state from incoming messages.
+    void set_tid_from_message(uint64_t tid) { ts_word.store_tid(tid); }
 
     State get_state() const { return static_cast<State>((atomic_word.load(acquire) >> STATE_OFFSET) & STATE_MASK); }
 
@@ -577,7 +587,7 @@ struct GradusMetadataRemote {
     // bit 3 - 2: state (00: Growing, 01: Shrink for shared, 10: Shrink for exclusive)
     // bit 1 - 0: ownership (00: none, 01: shared, 10: exclusive)
     std::atomic_uint32_t atomic_word;
-    TSWord* ts_word{nullptr};
+    TSWord ts_word;
 
     static constexpr auto& acquire = std::memory_order_acquire;
     static constexpr auto& release = std::memory_order_release;
