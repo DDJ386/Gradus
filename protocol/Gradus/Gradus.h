@@ -350,7 +350,7 @@ template <class Database> class Gradus {
             auto partitionId = insertKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
 
-            CHECK(insertKey.get_processed()) << " Key: " << table->get_plain_key(insertKey.get_key());
+            CHECK(insertKey.get_processed());
 
             if (!partitioner.has_master_partition(partitionId)) {
                 CHECK(false) << "Remote insert is not implemented yet.";

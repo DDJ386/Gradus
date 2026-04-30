@@ -126,9 +126,9 @@ struct GradusMetadataLocal {
                 // invalid, cannot acquire lock
                 return false;
             }
-            CHECK(ownership_count() == 1);
             const auto desired = expected | (LOCK_MASK << LOCK_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                CHECK(ownership_count() == 1);
                 return true;
             }
         }
