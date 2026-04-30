@@ -78,6 +78,7 @@ DEFINE_string(scc_mechanism, "NoOP", "Pasha software cache-coherence mechanism")
 
 DEFINE_int32(time_to_run, 30, "time to run");
 DEFINE_int32(time_to_warmup, 10, "time to warm up");
+DEFINE_int32(time_to_cooldown, 5, "time to cool down");
 
 DEFINE_string(pre_migrate, "None", "what tuples to pre-migrate?");
 
@@ -148,6 +149,7 @@ void setup_context(Context& context) {
     context.scc_mechanism = FLAGS_scc_mechanism;
     context.time_to_run = FLAGS_time_to_run;
     context.time_to_warmup = FLAGS_time_to_warmup;
+    context.time_to_cooldown = FLAGS_time_to_cooldown;
     context.pre_migrate = FLAGS_pre_migrate;
 }
 }; // namespace star

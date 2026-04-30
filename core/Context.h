@@ -123,6 +123,7 @@ class Context {
     // general
     int time_to_run = 30;
     int time_to_warmup = 10;
+    int time_to_cooldown = 5;
 
     // pre-migrate
     std::string pre_migrate;
