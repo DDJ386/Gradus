@@ -262,23 +262,23 @@ template <typename T> using CXLOffsetPtr = boost::interprocess::offset_ptr<T>;
  */
 struct MemoryUsage {
     void add_usage(uint64_t usage) {
-        std::lock_guard<SpinLock> lock(_l);
-        current_usage += usage;
-        if (current_usage > peak_usage) {
-            peak_usage = current_usage.load();
+        current_usage.fetch_add(usage);
+        while (true) {
+            uint64_t current = current_usage.load();
+            uint64_t peak = peak_usage.load();
+            if (current <= peak) {
+                break;
+            }
+            if (peak_usage.compare_exchange_weak(peak, current)) {
+                break;
+            }
         }
     }
 
-    void sub_usage(uint64_t usage) {
-        std::lock_guard<SpinLock> lock(_l);
-        current_usage -= usage;
-    }
+    void sub_usage(uint64_t usage) { current_usage.fetch_sub(usage); }
 
     std::atomic<uint64_t> current_usage{0};
     std::atomic<uint64_t> peak_usage{0};
-
-  private:
-    SpinLock _l;
 };
 
 /// Hardware CC usage tracker
@@ -353,8 +353,7 @@ template <typename T, CXLCCType MT> class CXLAllocator {
 
     constexpr CXLAllocator(const CXLAllocator&) noexcept = default;
 
-    template <class U>
-    constexpr explicit CXLAllocator(const CXLAllocator<U, MT>& other) noexcept {};
+    template <class U> constexpr explicit CXLAllocator(const CXLAllocator<U, MT>& other) noexcept {};
 
     template <class U> struct rebind { using other = CXLAllocator<U, MT>; };
 
