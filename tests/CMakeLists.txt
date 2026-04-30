@@ -1,2 +1,0 @@
-add_subdirectory(btree_olc)
-add_subdirectory(cxl)

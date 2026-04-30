@@ -1,5 +1,6 @@
 .vscode
 .github
+.codex
 settings.json
 build
 tmp*
@@ -14,9 +15,12 @@ root.img.manifest
 
 results/logs
 results/figures
+results/profiler
 qemu_log*.txt
 OVMF_VARS.fd
 iptables.rules.old
 pid
 gdb.cmds
 _non_group_commit.txt
+
+AGENTS.md
