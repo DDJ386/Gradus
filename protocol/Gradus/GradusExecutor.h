@@ -11,14 +11,17 @@
 #include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Gradus/GradusRWKey.h"
 
-#include <cstddef>
-#include <cstring>
+// profiler
+#include <gperftools/profiler.h>
+
 #include <glog/logging.h>
 
 #include <atomic>
 #include <bit>
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -101,8 +104,8 @@ template <class Workload> class GradusExecutor : public Worker {
                     }
                 }
 
+                std::unique_lock lg(lmeta);
                 if (lmeta.has_ownership(this->coordinator_id)) {
-                    std::shared_lock lg(lmeta);
                     if (!lmeta.is_valid()) {
                         txn.abort_read_validation = true;
                         return false;
@@ -126,7 +129,6 @@ template <class Workload> class GradusExecutor : public Worker {
 
                     return true;
                 } else {
-                    std::unique_lock lg(lmeta);
                     if (!lmeta.is_valid()) {
                         txn.abort_read_validation = true;
                         return false;
@@ -381,6 +383,8 @@ template <class Workload> class GradusExecutor : public Worker {
         auto start_time = std::chrono::steady_clock::now();
 
         LOG(INFO) << "Executor " << id << " starts running transactions.";
+
+        ProfilerRegisterThread();
         do {
             process_request();
             if (partitioner->is_backup()) {
@@ -627,8 +631,7 @@ template <class Workload> class GradusExecutor : public Worker {
     std::vector<uint64_t> message_stats;
     std::vector<uint64_t> message_sizes;
     Percentile<uint64_t> handle_request_time, local_work_time, remote_work_time, commit_prepare_time, commit_work_time,
-        commit_write_back_time, commit_unlock_time, commit_acquire_lock_time, read_validation_time,
-        insert_prepare_time;
+        commit_write_back_time, commit_unlock_time, commit_acquire_lock_time, read_validation_time, insert_prepare_time;
 };
 
 } // namespace star

@@ -37,6 +37,7 @@ target_compile_options(tigon_build_options INTERFACE
     -Wno-unused-variable -Wno-unused-but-set-variable
     -Wno-unused-lambda-capture -Wno-c99-extensions
     -Wno-zero-length-array
+    -fno-omit-frame-pointer
 )
 
 if (CMAKE_BUILD_TYPE STREQUAL "Debug")
@@ -57,13 +58,25 @@ find_package(glog CONFIG REQUIRED)
 
 # pkg-config
 find_package(PkgConfig REQUIRED)
+
 # jemalloc
 pkg_check_modules(jemalloc REQUIRED IMPORTED_TARGET jemalloc)
+
+# profiler
+find_library(profiler profiler REQUIRED)
 
 # cxlalloc
 find_library(cxlalloc NAMES cxlalloc_static PATHS ${CMAKE_SOURCE_DIR}/dependencies/cxlalloc NO_DEFAULT_PATH)
 
-target_link_libraries(tigon_build_options INTERFACE ${cxlalloc} PkgConfig::jemalloc glog::glog Threads::Threads)
+target_link_libraries(
+    tigon_build_options
+    INTERFACE
+        ${profiler}
+        ${cxlalloc}
+        PkgConfig::jemalloc
+        glog::glog
+        Threads::Threads
+)
 target_compile_features(tigon_build_options INTERFACE cxx_std_20)
 
 # TPCC benchmark

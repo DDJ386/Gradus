@@ -3,8 +3,14 @@
 #include "common/CXLMemory.h"
 #include "core/Coordinator.h"
 
+// profiler
+#include <gperftools/profiler.h>
+
 #include <gflags/gflags.h>
 #include <glog/logging.h>
+
+#include <filesystem>
+#include <string>
 
 DEFINE_bool(operation_replication, false, "use operation replication");
 DEFINE_string(query, "neworder", "tpcc query, mixed, neworder, payment, test");
@@ -56,9 +62,21 @@ int main(int argc, char* argv[]) {
     star::tpcc::Database db(context);
 
     db.check_consistency(context);
+
+    std::filesystem::path profiler_path_base = "results/profiler/tpcc/";
+
+    std::filesystem::create_directories(profiler_path_base);
+
+    std::filesystem::path profiler_path =
+        profiler_path_base
+        / (context.protocol + "c" + std::to_string(context.coordinator_id) + "_w" + std::to_string(context.worker_num)
+           + "_p" + std::to_string(context.partition_num) + ".prof");
+
+    ProfilerStart(profiler_path.c_str());
     star::Coordinator c(context.coordinator_id, db, context);
     // c.connectToPeers();
     c.start();
+    ProfilerStop();
 
     db.check_consistency(context);
 
