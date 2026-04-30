@@ -97,13 +97,9 @@ class GradusRWKey {
 
     void* get_meta() const { return meta; }
 
-    uint64_t get_rts() const { return rts; }
+    uint64_t get_tid() const { return tid; }
 
-    void set_rts(uint64_t rts) { this->rts = rts; }
-
-    uint64_t get_wts() const { return wts; }
-
-    void set_wts(uint64_t wts) { this->wts = wts; }
+    void set_tid(uint64_t tid) { this->tid = tid; }
 
     int get_read_set_pos() { return read_set_pos; }
 
@@ -152,8 +148,7 @@ class GradusRWKey {
     const void* key = nullptr;
     void* value = nullptr;
     void* meta = nullptr;
-    uint64_t rts = 0;
-    uint64_t wts = 0;
+    uint64_t tid = 0;
 
     int32_t read_set_pos = -1;
 

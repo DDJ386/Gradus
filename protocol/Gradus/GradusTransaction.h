@@ -443,7 +443,7 @@ class GradusTransaction {
     bool distributed_transaction{false};
 
     std::vector<GradusRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;
-    uint64_t commit_ts{0};
+    uint64_t commit_tid{0};
 
     WALLogger* logger = nullptr;
 

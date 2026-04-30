@@ -474,10 +474,9 @@ class GradusMessageHandler {
             return;
         }
         rmeta.set_ts_word(ts_word);
-        auto [rts, wts] = GradusHelper::read(rmeta, rw_key.get_value(), data_ptr, value_size);
+        auto tid = GradusHelper::read(rmeta, rw_key.get_value(), data_ptr, value_size);
         rw_key.set_meta(meta);
-        rw_key.set_rts(rts);
-        rw_key.set_wts(wts);
+        rw_key.set_tid(tid);
     }
 
     static void write_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -664,11 +663,10 @@ class GradusMessageHandler {
             return;
         }
         rmeta.set_ts_word(ts_word);
-        auto [rts, wts] = ts_word->get_rwts();
+        auto tid = ts_word->load_tid();
         rw_key.set_write_lock_bit();
         rw_key.set_meta(meta);
-        rw_key.set_wts(wts);
-        rw_key.set_rts(rts);
+        rw_key.set_tid(tid);
     }
 
     static void scan_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -990,11 +988,10 @@ class GradusMessageHandler {
             return;
         }
         rmeta.set_ts_word(ts_word);
-        auto [rts, wts] = ts_word->get_rwts();
+        auto tid = ts_word->load_tid();
         rw_key.set_write_lock_bit();
         rw_key.set_meta(meta);
-        rw_key.set_wts(wts);
-        rw_key.set_rts(rts);
+        rw_key.set_tid(tid);
     }
 
     static void invalidate_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -1188,10 +1185,9 @@ class GradusMessageHandler {
             GradusRWKey& readKey = txn->readSet[key_offset];
             CHECK(lmeta.has_ownership(origin_node_id));
             std::memcpy(readKey.get_value(), value_ptr, value_size);
-            auto [rts, wts] = lmeta.get_ts_word()->get_rwts();
+            auto tid = lmeta.get_ts_word()->load_tid();
             readKey.set_meta(&lmeta);
-            readKey.set_rts(rts);
-            readKey.set_wts(wts);
+            readKey.set_tid(tid);
 
         } else {
             if (success) {

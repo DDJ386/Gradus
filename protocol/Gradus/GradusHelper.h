@@ -30,14 +30,11 @@ class GradusHelper {
     GradusHelper(std::size_t coordinator_id) : coordinator_id(coordinator_id) {}
 
     template <typename MetaDataType>
-    static std::pair<uint64_t, uint64_t> read(MetaDataType& meta, void* dest, void* src, std::size_t size) {
-
+    static uint64_t read(MetaDataType& meta, void* dest, void* src, std::size_t size) {
         TSWord* ts_word = meta.get_ts_word();
-        uint64_t ts = ts_word->get_pack();
-
+        uint64_t tid = ts_word->load_tid();
         std::memcpy(dest, src, size);
-
-        return TSWord::unpack(ts);
+        return tid;
     }
 
     void update(const std::tuple<void*, void*>& row, const void* value, std::size_t value_size, uint64_t commit_ts,

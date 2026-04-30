@@ -122,10 +122,9 @@ template <class Workload> class GradusExecutor : public Worker {
                         lg.lock();
                     }
                     // If this node has the read(or higher) ownership, read it locally
-                    auto [rts, wts] = GradusHelper::read(lmeta, value, data, value_size);
+                    auto tid = GradusHelper::read(lmeta, value, data, value_size);
                     txn.readSet[key_offset].set_meta(meta);
-                    txn.readSet[key_offset].set_rts(rts);
-                    txn.readSet[key_offset].set_wts(wts);
+                    txn.readSet[key_offset].set_tid(tid);
 
                     return true;
                 } else {
@@ -175,11 +174,9 @@ template <class Workload> class GradusExecutor : public Worker {
                     if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::SHARED) {
                         // if we have the ownership, and the ownership is at
                         // least SHARED, then read it locally
-                        auto [rts, wts] = GradusHelper::read(rmeta, value, data, value_size);
-
+                        auto tid = GradusHelper::read(rmeta, value, data, value_size);
                         txn.readSet[key_offset].set_meta(meta);
-                        txn.readSet[key_offset].set_rts(rts);
-                        txn.readSet[key_offset].set_wts(wts);
+                        txn.readSet[key_offset].set_tid(tid);
                         return true;
                     } else {
                         // If do not have the ownership, then send a read request to the primary node

@@ -16,72 +16,21 @@
 namespace star {
 
 struct TSWord {
-    ///////////////////////////////////////////////////////////////////////////////
-    // Concurrency control
-    ///////////////////////////////////////////////////////////////////////////////
+    uint64_t get_tid() const { return load_tid(); }
 
-    uint64_t get_rts() const { return ((rwts.load(acquire) >> RTS_DELTA_OFFSET) & RTS_DELTA_MASK) + get_wts(); }
+    void set_tid(uint64_t new_tid) { store_tid(new_tid); }
 
-    uint64_t get_wts() const { return (rwts.load(acquire) >> WTS_OFFSET) & WTS_MASK; }
+    uint64_t load_tid() const { return tid.load(acquire); }
 
-    uint64_t get_rts_delta() const { return (rwts.load(acquire) >> RTS_DELTA_OFFSET) & RTS_DELTA_MASK; }
+    void store_tid(uint64_t new_tid) { tid.store(new_tid, release); }
 
-    uint64_t get_pack() const { return rwts.load(acquire); }
-
-    uint64_t pack(uint64_t wts, uint64_t rts) const {
-        CHECK(wts <= WTS_MASK);
-        CHECK(rts >= wts);
-        uint64_t rts_delta = rts - wts;
-        CHECK(rts_delta <= RTS_DELTA_MASK);
-        return (wts << WTS_OFFSET) | (rts_delta << RTS_DELTA_OFFSET);
-    }
-
-    static std::pair<uint64_t, uint64_t> unpack(uint64_t packed) {
-        uint64_t wts = (packed >> WTS_OFFSET) & WTS_MASK;
-        uint64_t rts_delta = (packed >> RTS_DELTA_OFFSET) & RTS_DELTA_MASK;
-        return {wts + rts_delta, wts};
-    }
-
-    std::pair<uint64_t, uint64_t> get_rwts() const {
-        auto ts = rwts.load(acquire);
-        return unpack(ts);
-    }
-
-    void set_wts(uint64_t wts) {
-        CHECK(wts <= WTS_MASK);
-        rwts.store((wts << WTS_OFFSET), std::memory_order_release);
-    }
-
-    void set_packed(uint64_t packed) { rwts.store(packed, std::memory_order_release); }
-
-    void update_if_newer(uint64_t packed) {
-        auto expected = rwts.load(acquire);
-        while (packed > expected) {
-            if (rwts.compare_exchange_weak(expected, packed, acq_rel, relaxed)) {
+    void update_if_newer_tid(uint64_t new_tid) {
+        auto expected = tid.load(acquire);
+        while (new_tid > expected) {
+            if (tid.compare_exchange_weak(expected, new_tid, acq_rel, relaxed)) {
                 return;
             }
         }
-    }
-
-    [[nodiscard]] bool renew(uint64_t new_rts) {
-        auto expected = rwts.load(acquire);
-        while (true) {
-            auto [rts, wts] = unpack(expected);
-            if (new_rts < wts) {
-                return false;
-            }
-            if (new_rts <= rts) {
-                return true;
-            }
-            if (new_rts - wts >= RTS_DELTA_MASK) {
-                wts = new_rts;
-            }
-            auto desired = pack(wts, new_rts);
-            if (rwts.compare_exchange_weak(expected, desired, acq_rel, relaxed)) {
-                return true;
-            }
-        }
-        return false;
     }
 
   private:
@@ -90,14 +39,7 @@ struct TSWord {
     static constexpr auto& acq_rel = std::memory_order_acq_rel;
     static constexpr auto& relaxed = std::memory_order_relaxed;
 
-    static constexpr uint64_t WTS_OFFSET = 20;
-    static constexpr uint64_t WTS_MASK = 0xfffffffffff;
-    static constexpr uint64_t RTS_DELTA_OFFSET = 1;
-    static constexpr uint64_t RTS_DELTA_MASK = 0xffff;
-
-    // bit 63 - 20: wts
-    // bit 19 - 0: rts delta
-    std::atomic_uint64_t rwts{0};
+    std::atomic_uint64_t tid{0};
 };
 static_assert(sizeof(TSWord) == sizeof(std::atomic_uint64_t));
 
