@@ -262,10 +262,10 @@ template <typename T> using CXLOffsetPtr = boost::interprocess::offset_ptr<T>;
  */
 struct MemoryUsage {
     void add_usage(uint64_t usage) {
-        current_usage.fetch_add(usage);
+        uint64_t current = current_usage.fetch_add(usage);
+        current += usage;
+        uint64_t peak = peak_usage.load();
         while (true) {
-            uint64_t current = current_usage.load();
-            uint64_t peak = peak_usage.load();
             if (current <= peak) {
                 break;
             }
