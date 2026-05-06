@@ -168,7 +168,7 @@ class Coordinator {
         }
 
         // wait for start signal: workerStopFlag transitions from true -> false
-        LOG(INFO) << "Coordinator waiting for start signal (workerStopFlag == false).";
+        LOG(INFO) << "Coordinator waiting for start signal.";
         while (workerStopFlag.load()) {
             std::this_thread::yield();
         }
