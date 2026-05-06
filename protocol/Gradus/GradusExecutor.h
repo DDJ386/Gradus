@@ -517,8 +517,8 @@ template <class Workload> class GradusExecutor : public Worker {
             partition_id = random.uniform_dist(0, context.partition_num - 1);
         } else {
             auto partition_num_per_node = context.partition_num / context.coordinator_num;
-            partition_id =
-                random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num + coordinator_id;
+            partition_id = (id % partition_num_per_node) * context.coordinator_num + coordinator_id;
+            // random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num + coordinator_id;
         }
         CHECK(partitioner->has_master_partition(partition_id));
         return partition_id;
