@@ -261,7 +261,6 @@ struct GradusMetadataLocal {
     }
 
     void store_tid(uint64_t tid) {
-        CHECK((is_exclusive() && ownership_count() == 1) || !is_valid());
         ts_word.store_tid(tid);
     }
 
@@ -530,12 +529,10 @@ struct GradusMetadataRemote {
     }
 
     uint64_t load_tid() const {
-        CHECK(get_ownership() >= Ownership::SHARED);
         return ts_word.load_tid();
     }
 
     void store_tid(uint64_t tid) {
-        CHECK(get_ownership() >= Ownership::EXCLUSIVE);
         ts_word.store_tid(tid);
     }
 

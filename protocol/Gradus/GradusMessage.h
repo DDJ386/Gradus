@@ -1075,10 +1075,10 @@ class GradusMessageHandler {
                 }
                 GradusHelper::clflush(rdata, value_size);
             }
+            auto tid = rmeta.load_tid();
             Message& responseMessage = *(messages[source_node_id]);
-            GradusMessageFactory::new_invalidate_response_message(responseMessage, table, true, rmeta.load_tid(),
-                                                                  value_offset, req_type, lmeta_ptr, origin_node_id,
-                                                                  key_offset);
+            GradusMessageFactory::new_invalidate_response_message(responseMessage, table, true, tid, value_offset,
+                                                                  req_type, lmeta_ptr, origin_node_id, key_offset);
         } else { // the ownership is SHARED or NONE
             if (shared) {
                 if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::SHARED)) {
@@ -1092,10 +1092,10 @@ class GradusMessageHandler {
                 }
                 GradusHelper::clflush(rdata, value_size);
             }
+            auto tid = rmeta.load_tid();
             Message& responseMessage = *(messages[source_node_id]);
-            GradusMessageFactory::new_invalidate_response_message(responseMessage, table, true, rmeta.load_tid(),
-                                                                  value_offset, req_type, lmeta_ptr, origin_node_id,
-                                                                  key_offset);
+            GradusMessageFactory::new_invalidate_response_message(responseMessage, table, true, tid, value_offset,
+                                                                  req_type, lmeta_ptr, origin_node_id, key_offset);
         }
         DLOG(INFO) << "Finished handling invalidate request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
@@ -1140,6 +1140,7 @@ class GradusMessageHandler {
                    << ", key_offset:" << key_offset;
 
         CHECK(!lmeta.is_row_locked());
+        std::unique_lock lg(lmeta);
         if (shared) {
             lmeta.dec_pending();
             if (lmeta.get_pending() > 0) {
@@ -1149,10 +1150,8 @@ class GradusMessageHandler {
                 DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
                            << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
             }
-            {
-                std::unique_lock lg(lmeta);
-                success = success && lmeta.try_set_shared() && lmeta.try_set_ownership(origin_node_id);
-            }
+
+            success = success && lmeta.try_set_shared() && lmeta.try_set_ownership(origin_node_id);
 
             if (origin_node_id != txn->coordinator_id) {
                 if (!success) {
@@ -1184,7 +1183,6 @@ class GradusMessageHandler {
             readKey.set_tid(tid);
         } else {
             if (success) {
-                std::unique_lock lg(lmeta);
                 if (!lmeta.try_reset_ownership(source_node_id)) {
                     CHECK(false);
                 }
@@ -1198,7 +1196,9 @@ class GradusMessageHandler {
                 DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
                            << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
             }
+
             success = success && lmeta.try_set_ownership(origin_node_id) && lmeta.try_set_exclusive();
+
             if (!success) {
                 DCHECK(lmeta.is_row_locked() || !lmeta.is_valid() || lmeta.ownership_count() > 1);
             }
@@ -1220,33 +1220,33 @@ class GradusMessageHandler {
                     CHECK(false) << "Invalid request type in invalidate response handler: "
                                  << static_cast<int>(req_type);
                 }
-            } else {
-                txn->pendingResponses--;
-                DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
-                           << ", pendingResponses: " << txn->pendingResponses;
-                if (!success) {
-                    DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
-                               << ", partition_id: " << table.partitionID() << " for transaction "
-                               << txn->transaction_id;
-                    txn->abort_ownership = true;
-                    return;
-                }
-                CHECK(lmeta.ownership_count() == 1);
-                lmeta.store_tid(tid);
-                GradusRWKey& rw_key = (req_type == RequestType::DELETE)  ? txn->deleteSet[key_offset]
-                                      : (req_type == RequestType::WRITE) ? txn->writeSet[key_offset]
-                                                                         : txn->scanSet[key_offset];
-                bool lock_success = lmeta.try_lock_row();
-                if (!lock_success) {
-                    DLOG(INFO) << "Aborting txn: " << txn->transaction_id << " due to lock failure in "
-                               << (req_type == RequestType::DELETE ? "delete" : "write")
-                               << " response handler for table_id: " << table.tableID()
-                               << ", partition_id: " << table.partitionID();
-                    txn->abort_lock = true;
-                    return;
-                }
-                rw_key.set_write_lock_bit();
+                return;
             }
+
+            txn->pendingResponses--;
+            DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                       << ", pendingResponses: " << txn->pendingResponses;
+            if (!success) {
+                DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
+                           << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+                txn->abort_ownership = true;
+                return;
+            }
+            CHECK(lmeta.ownership_count() == 1);
+            lmeta.store_tid(tid);
+            GradusRWKey& rw_key = (req_type == RequestType::DELETE)  ? txn->deleteSet[key_offset]
+                                  : (req_type == RequestType::WRITE) ? txn->writeSet[key_offset]
+                                                                     : txn->scanSet[key_offset];
+            bool lock_success = lmeta.try_lock_row();
+            if (!lock_success) {
+                DLOG(INFO) << "Aborting txn: " << txn->transaction_id << " due to lock failure in "
+                           << (req_type == RequestType::DELETE ? "delete" : "write")
+                           << " response handler for table_id: " << table.tableID()
+                           << ", partition_id: " << table.partitionID();
+                txn->abort_lock = true;
+                return;
+            }
+            rw_key.set_write_lock_bit();
         }
     }
 
