@@ -8,6 +8,7 @@ namespace star {
 
 enum class ExecutorStatus {
     START,
+    READY,
     CLEANUP,
     C_PHASE,
     S_PHASE,

@@ -35,13 +35,16 @@ class Manager : public Worker {
     }
 
     virtual void coordinator_start() {
-        std::size_t n_workers = context.worker_num;
         std::size_t n_coordinators = context.coordinator_num;
+
+        wait4_ready(n_coordinators - 1);
 
         n_started_workers.store(0);
         n_completed_workers.store(0);
         signal_worker(ExecutorStatus::START);
         wait_all_workers_start();
+        // signal global start by setting stopFlag to false
+        stopFlag.store(false);
 
         // wait till stop flag is set
         while (!stopFlag.load()) {
@@ -60,8 +63,9 @@ class Manager : public Worker {
     }
 
     virtual void non_coordinator_start() {
-        std::size_t n_workers = context.worker_num;
         std::size_t n_coordinators = context.coordinator_num;
+
+        send_ready();
 
         ExecutorStatus status = wait4_signal();
         DCHECK(status == ExecutorStatus::START);
@@ -69,6 +73,8 @@ class Manager : public Worker {
         n_started_workers.store(0);
         set_worker_status(ExecutorStatus::START);
         wait_all_workers_start();
+        // signal local/global start by setting stopFlag to false
+        stopFlag.store(false);
         wait4_stop(1);
         set_worker_status(ExecutorStatus::STOP);
         wait_all_workers_finish();
@@ -183,6 +189,32 @@ class Manager : public Worker {
         }
     }
 
+    void wait4_ready(std::size_t n) {
+        // only coordinator waits for ready messages
+        DCHECK(coordinator_id == 0);
+
+        for (auto i = 0u; i < n; i++) {
+            // READY is sent as a SIGNAL carrying ExecutorStatus::READY
+            signal_in_queue.wait_till_non_empty();
+
+            std::unique_ptr<Message> message(signal_in_queue.front());
+            bool ok = signal_in_queue.pop();
+            CHECK(ok);
+
+            CHECK(message->get_message_count() == 1);
+
+            MessagePiece messagePiece = *(message->begin());
+            auto type = static_cast<ControlMessage>(messagePiece.get_message_type());
+            CHECK(type == ControlMessage::SIGNAL);
+
+            uint32_t status;
+            StringPiece stringPiece = messagePiece.toStringPiece();
+            Decoder dec(stringPiece);
+            dec >> status;
+            CHECK(static_cast<ExecutorStatus>(status) == ExecutorStatus::READY);
+        }
+    }
+
     void send_stop(std::size_t node_id) {
         DCHECK(node_id != coordinator_id);
 
@@ -208,6 +240,14 @@ class Manager : public Worker {
         DCHECK(coordinator_id != 0);
 
         ControlMessageFactory::new_ack_message(*messages[0]);
+        flush_messages();
+    }
+
+    void send_ready() {
+        // only non-coordinator calls this function
+        DCHECK(coordinator_id != 0);
+
+        ControlMessageFactory::new_signal_message(*messages[0], static_cast<uint32_t>(ExecutorStatus::READY));
         flush_messages();
     }
 

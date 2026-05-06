@@ -36,7 +36,8 @@ class Coordinator {
     Coordinator(std::size_t id, Database& db, Context& context)
         : id(id), coordinator_num(context.coordinator_num), peers(context.peers), context(context) {
         // init flags
-        workerStopFlag.store(false);
+        // stop flag reused: start-phase is signaled when workerStopFlag becomes false
+        workerStopFlag.store(true);
         ioStopFlag.store(false);
 
         // init CXL transport
@@ -165,6 +166,13 @@ class Coordinator {
                 pin_thread_to_core(threads[i]);
             }
         }
+
+        // wait for start signal: workerStopFlag transitions from true -> false
+        LOG(INFO) << "Coordinator waiting for start signal (workerStopFlag == false).";
+        while (workerStopFlag.load()) {
+            std::this_thread::yield();
+        }
+        LOG(INFO) << "Start signal received, begin collecting stats.";
 
         // run timeToRun seconds
         auto timeToRun = context.time_to_run, warmup = context.time_to_warmup, cooldown = context.time_to_cooldown;
