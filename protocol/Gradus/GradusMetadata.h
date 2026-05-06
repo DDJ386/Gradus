@@ -257,7 +257,6 @@ struct GradusMetadataLocal {
     }
 
     uint64_t load_tid() const {
-        CHECK(get_ownership() != 0);
         return ts_word.load_tid();
     }
 
