@@ -16,13 +16,13 @@ PROTOCOL_STYLE = {
 }
 
 THROUGHPUT_FORMATTER = ticker.FuncFormatter(lambda value, _pos: f"{value / 1000:,.0f}K" if value != 0 else "0")
-ABORT_FORMATTER = ticker.FuncFormatter(lambda value, _pos: f"{value * 100:.0f}%" if value != 0.0  else "0")
+ABORT_FORMATTER = ticker.FuncFormatter(lambda value, _pos: f"{value * 100:.0f}%" if value != 0.0 else "0")
 
 
 def plot_line_chart(
     title: str,
-    x_values: Sequence[int | float],
-    y_values: Sequence[tuple[Sequence[int | float], str]],
+    x_values: Sequence[int] | Sequence[float] | Sequence[str],
+    y_values: Sequence[tuple[Sequence[int] | Sequence[float], str]],
     x_label: str,
     y_label: str,
     output_path: str | os.PathLike,
@@ -40,8 +40,10 @@ def plot_line_chart(
     ax.set_xlabel(x_label)
     ax.set_ylabel(y_label)
     ax.grid(axis="y")
-    ax.xaxis.set_major_formatter(x_formatter or ticker.ScalarFormatter())
-    ax.yaxis.set_major_formatter(y_formatter or ticker.ScalarFormatter())
+    if x_formatter is not None:
+        ax.xaxis.set_major_formatter(x_formatter)
+    if y_formatter is not None:
+        ax.yaxis.set_major_formatter(y_formatter)
     ax.legend()
     fig.savefig(output_path)
     plt.close(fig)
