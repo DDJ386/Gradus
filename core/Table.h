@@ -828,12 +828,12 @@ class GradusBTreeOLCTable : public ITable {
         }
 
         ~ValueStruct() {
-            auto meta_allocator = Allocator<MetaDataType>();
-            auto data_allocator = Allocator<ValueType>();
-            std::allocator_traits<Allocator<MetaDataType>>::destroy(meta_allocator, meta);
-            std::allocator_traits<Allocator<ValueType>>::destroy(data_allocator, data);
-            std::allocator_traits<Allocator<MetaDataType>>::deallocate(meta_allocator, meta, 1);
-            std::allocator_traits<Allocator<ValueType>>::deallocate(data_allocator, data, 1);
+            // auto meta_allocator = Allocator<MetaDataType>();
+            // auto data_allocator = Allocator<ValueType>();
+            // std::allocator_traits<Allocator<MetaDataType>>::destroy(meta_allocator, meta);
+            // std::allocator_traits<Allocator<ValueType>>::destroy(data_allocator, data);
+            // std::allocator_traits<Allocator<MetaDataType>>::deallocate(meta_allocator, meta, 1);
+            // std::allocator_traits<Allocator<ValueType>>::deallocate(data_allocator, data, 1);
         }
     };
 

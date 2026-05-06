@@ -464,6 +464,8 @@ class GradusTransaction {
 
     std::function<void()> message_flusher;
 
+    std::function<void(void*, std::size_t)> retire_object;
+
     // The following variables are used for logging purposes and are not required by the protocol
     // itself.
     std::atomic<int32_t> network_size;

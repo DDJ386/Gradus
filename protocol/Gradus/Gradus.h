@@ -73,7 +73,6 @@ template <class Database> class Gradus {
             if (!insertKey.get_materialized())
                 continue;
 
-            CHECK(false) << "We assume that insert will always success after the validation phase";
             auto tableId = insertKey.get_table_id();
             auto partitionId = insertKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -92,8 +91,16 @@ template <class Database> class Gradus {
                 context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal));
                 context.global_ebr_meta->add_retired_object(data, table->value_size());
             } else {
-                // does not support remote insert & delete
-                CHECK(false) << "Remote insert is not supported yet.";
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                rmeta.set_valid(false);
+                CHECK(insertKey.get_write_lock_bit());
+                rmeta.unlock_row();
+                table->remove(key);
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote));
+
+                auto primary_node_id = partitioner.master_coordinator(partitionId);
+                Message& removeMessage = *messages[primary_node_id];
+                GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);
             }
         }
 
@@ -147,6 +154,8 @@ template <class Database> class Gradus {
             DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted delete for table_id: " << tableId
                        << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(deleteKey.get_key());
         }
+
+        sync_messages(txn, false);
     }
 
     bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
@@ -163,7 +172,7 @@ template <class Database> class Gradus {
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired all locks.";
 
-        if (validate_read_set(txn)) {
+        if (validate_read_set(txn, messages)) {
             abort(txn, messages);
             return false;
         }
@@ -172,7 +181,7 @@ template <class Database> class Gradus {
 
         commit_prepare_timer.end();
 
-        commit_and_release_lock(txn);
+        commit_and_release_lock(txn, messages);
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " committed successfully.";
         return true;
@@ -265,7 +274,7 @@ template <class Database> class Gradus {
         return false;
     }
 
-    bool validate_read_set(TransactionType& txn) {
+    bool validate_read_set(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         auto& readSet = txn.readSet;
         auto& insertSet = txn.insertSet;
 
@@ -314,7 +323,8 @@ template <class Database> class Gradus {
         read_validation_timer.end();
 
         ScopedTimer insert_prepare_timer([&](uint64_t us) { txn.record_insert_prepare_time(us); });
-        for (auto& insertKey : insertSet) {
+        for (auto i = 0u; i < insertSet.size(); ++i) {
+            auto& insertKey = insertSet[i];
             auto tableId = insertKey.get_table_id();
             auto partitionId = insertKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -322,7 +332,15 @@ template <class Database> class Gradus {
             CHECK(insertKey.get_processed());
 
             if (!partitioner.has_master_partition(partitionId)) {
-                CHECK(false) << "Remote insert is not implemented yet.";
+                auto primary_node_id = partitioner.master_coordinator(partitionId);
+                txn.pendingResponses++;
+                Message& requestMessage = *messages[primary_node_id];
+                GradusMessageFactory::new_insert_request_message(requestMessage, *table, insertKey.get_key(), i);
+                continue;
+            }
+            sync_messages(txn);
+            if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+                return true;
             }
 
             auto key = insertKey.get_key();
@@ -333,10 +351,16 @@ template <class Database> class Gradus {
                 return true;
             }
 
-            auto meta = table->search_metadata(key);
+            auto [meta, data] = table->search(key);
             CHECK(meta != nullptr);
+            CHECK(data != nullptr);
             insertKey.set_meta(meta);
+            insertKey.set_value(data);
             insertKey.set_materialized();
+        }
+        sync_messages(txn);
+        if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+            return true;
         }
         insert_prepare_timer.end();
 
@@ -393,6 +417,10 @@ template <class Database> class Gradus {
                 lock_success = rmeta.try_lock_row();
             } else {
                 sync_messages(txn);
+                if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+                    return true;
+                }
+
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
                 std::unique_lock lg(lmeta);
 
@@ -492,6 +520,10 @@ template <class Database> class Gradus {
                        << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
             rw_key.set_write_lock_bit();
         }
+        sync_messages(txn);
+        if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+            return true;
+        }
         return false;
     }
 
@@ -519,7 +551,7 @@ template <class Database> class Gradus {
         return next_tid;
     }
 
-    void commit_and_release_lock(TransactionType& txn) {
+    void commit_and_release_lock(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
         txn.commit_tid = generate_tid(txn);
 
@@ -615,7 +647,23 @@ template <class Database> class Gradus {
                 unlock_timer.end();
 
             } else {
-                CHECK(false) << "Remote delete is not implemented yet.";
+                auto key = deleteKey.get_key();
+                auto meta = deleteKey.get_meta();
+                CHECK(meta != nullptr);
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+
+                CHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE);
+                CHECK(rmeta.is_row_locked());
+
+                ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+                rmeta.set_valid(false);
+                rmeta.unlock_row();
+                table->remove(key);
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote));
+                std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
+                Message& removeMessage = *messages[primary_node_id];
+                GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);
+                write_back_timer.end();
             }
         }
 
@@ -643,9 +691,24 @@ template <class Database> class Gradus {
                 lmeta.set_valid(true);
                 write_back_timer.end();
             } else {
-                CHECK(false) << "Remote insert is not implemented yet.";
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                CHECK(insertKey.get_write_lock_bit());
+                CHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE);
+                CHECK(rmeta.is_row_locked());
+
+                ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+                table->update(key, insertKey.get_value());
+                rmeta.store_tid(txn.commit_tid);
+                rmeta.set_valid(true);
+                write_back_timer.end();
+
+                ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+                rmeta.unlock_row();
+                unlock_timer.end();
             }
         }
+
+        sync_messages(txn, false);
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed and released all locks.";
     }

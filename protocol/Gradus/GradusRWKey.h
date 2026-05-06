@@ -131,6 +131,8 @@ class GradusRWKey {
 
     void set_materialized() { this->materialized = true; }
 
+    void clear_materialized() { this->materialized = false; }
+
   private:
     /*
      * A bitvec is a 64-bit word.

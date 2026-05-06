@@ -304,7 +304,6 @@ template <class Workload> class GradusExecutor : public Worker {
         txn.insertRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                                 const void* key, void* value) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
-            auto value_size = table->value_size();
 
             DLOG(INFO) << "Handling insert request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
@@ -317,8 +316,8 @@ template <class Workload> class GradusExecutor : public Worker {
                 // Insert is defered until commit time
                 return true;
             } else {
-                CHECK(false) << "Remote insert is not implemented yet.";
-                return false;
+                // Remote insert is defered until validate.
+                return true;
             }
 
             DCHECK(false) << "Should never reach here.";
@@ -328,7 +327,6 @@ template <class Workload> class GradusExecutor : public Worker {
         txn.deleteRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                                 const void* key) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
-            auto value_size = table->value_size();
 
             DLOG(INFO) << "Handling delete request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
@@ -342,8 +340,8 @@ template <class Workload> class GradusExecutor : public Worker {
                 // Delete is defered until commit time
                 return true;
             } else {
-                CHECK(false) << "Remote delete is not implemented yet.";
-                return false;
+                // Remote delete is handled in commit after ownership is acquired.
+                return true;
             }
 
             DCHECK(false) << "Should never reach here.";
@@ -353,6 +351,9 @@ template <class Workload> class GradusExecutor : public Worker {
         txn.message_flusher = [this]() { this->flush_messages(); };
         txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
             return this->db.find_table(tableId, partitionId);
+        };
+        txn.retire_object = [this](void* ptr, std::size_t size) {
+            this->context.global_ebr_meta->add_retired_object(ptr, size);
         };
         txn.set_logger(this->logger);
     }
