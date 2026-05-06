@@ -13,6 +13,7 @@ mkosi.extra
 root.img
 root.img.manifest
 
+docs/
 results/logs
 results/figures
 results/profiler

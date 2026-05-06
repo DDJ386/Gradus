@@ -69,7 +69,7 @@ int main(int argc, char* argv[]) {
 
     std::filesystem::path profiler_path =
         profiler_path_base
-        / (context.protocol + "c" + std::to_string(context.coordinator_id) + "_w" + std::to_string(context.worker_num)
+        / (context.protocol + "_c" + std::to_string(context.coordinator_id) + "_w" + std::to_string(context.worker_num)
            + "_p" + std::to_string(context.partition_num) + ".prof");
 
     ProfilerStart(profiler_path.c_str());
@@ -77,6 +77,7 @@ int main(int argc, char* argv[]) {
     // c.connectToPeers();
     c.start();
     ProfilerStop();
+    LOG(INFO) << "Profiler output path: " << profiler_path;
 
     db.check_consistency(context);
 
