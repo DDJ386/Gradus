@@ -54,7 +54,10 @@ target_link_options(tigon_build_options INTERFACE
 find_package(Threads REQUIRED)
 
 # glog
-find_package(glog CONFIG REQUIRED)
+find_library(glog_lib NAMES glog REQUIRED)
+
+# gflags
+find_library(gflags_lib NAMES gflags REQUIRED)
 
 # pkg-config
 find_package(PkgConfig REQUIRED)
@@ -73,8 +76,9 @@ target_link_libraries(
     INTERFACE
         ${profiler}
         ${cxlalloc}
+        ${glog_lib}
+        ${gflags_lib}
         PkgConfig::jemalloc
-        glog::glog
         Threads::Threads
 )
 target_compile_features(tigon_build_options INTERFACE cxx_std_20)
