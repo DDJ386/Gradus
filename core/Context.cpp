@@ -69,7 +69,7 @@ DEFINE_string(migration_policy, "Clock", "Pasha data migration policy");
 DEFINE_string(when_to_move_out, "OnDemand", "When to move data out");
 DEFINE_uint64(hw_cc_budget, 1024 * 1024 * 200, "budget for the hardware cache-coherent region");
 
-DEFINE_bool(enable_phantom_detection, false, "TwoPLPasha enables phantom detection (next-key locking)");
+DEFINE_bool(enable_phantom_detection, true, "TwoPLPasha enables phantom detection (next-key locking)");
 DEFINE_bool(model_cxl_search_overhead, false,
             "Model the overhead of local operations always searching through the CXL indexes");
 
