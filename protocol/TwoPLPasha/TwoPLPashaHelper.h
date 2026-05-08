@@ -1535,7 +1535,7 @@ class TwoPLPashaHelper {
             }
 
             cur_lmeta->lock();
-            DCHECK(cur_lmeta->is_valid = true);
+            DCHECK(cur_lmeta->is_valid == true);
             if (cur_lmeta->is_migrated == true) {
                 TwoPLPashaMetadataShared* cur_smeta =
                     reinterpret_cast<TwoPLPashaMetadataShared*>(cur_lmeta->migrated_row);
