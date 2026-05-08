@@ -95,17 +95,9 @@ template <class Workload> class GradusExecutor : public Worker {
                 }
                 CHECK(meta != nullptr && data != nullptr);
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-                if (lmeta.is_shared()) {
-                    if (!lmeta.try_set_ownership(this->coordinator_id)) {
-                        // If we fail to set the ownership, it means that there is another concurrent transaction
-                        // has set the ownership.
-                        txn.abort_ownership = true;
-                        return false;
-                    }
-                }
 
                 std::unique_lock lg(lmeta);
-                if (lmeta.has_ownership(this->coordinator_id)) {
+                if (lmeta.has_ownership(this->coordinator_id) || lmeta.is_shared()) {
                     if (!lmeta.is_valid()) {
                         txn.abort_read_validation = true;
                         return false;
@@ -114,6 +106,15 @@ template <class Workload> class GradusExecutor : public Worker {
                     if (lmeta.get_pending() != 0) {
                         txn.abort_ownership = true;
                         return false;
+                    }
+
+                    if (!lmeta.has_ownership(this->coordinator_id)) {
+                        if (!lmeta.try_set_ownership(this->coordinator_id)) {
+                            // If we fail to set the ownership, it means that there is another concurrent transaction
+                            // has set the ownership.
+                            txn.abort_ownership = true;
+                            return false;
+                        }
                     }
 
                     while (lmeta.is_row_locked()) {
