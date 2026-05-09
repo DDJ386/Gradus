@@ -154,6 +154,6 @@ if __name__ == "__main__":
         query_type="mixed",
         neworder_remote_ratio=10,
         payment_remote_ratio=15,
-        debug=True,
+        debug=debug,
         extra_args=passthrough_args,
     )
