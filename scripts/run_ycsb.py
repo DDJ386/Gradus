@@ -106,7 +106,7 @@ if __name__ == "__main__":
     clear_cxl_memory()
     run_ycsb(
         host_num=3,
-        worker_num=2,
+        worker_num=1,
         partition_num=3,
         log_path="",
         wal_group_commit_time=0,
@@ -117,8 +117,8 @@ if __name__ == "__main__":
         use_cxl_transport=True,
         cxl_trans_entry_size=2048,
         cxl_trans_entry_num=8192,
-        protocol="TwoPLPasha",
-        query_type="rmw",
+        protocol="Gradus",
+        query_type="mixed",
         read_only_ratio=10,
         cross_ratio=30,
         zipf_theta=0.7,
