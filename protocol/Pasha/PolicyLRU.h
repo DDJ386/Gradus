@@ -156,17 +156,14 @@ class PolicyLRU : public MigrationManager {
         CHECK(MigrationManager::migration_policy_meta_size >= sizeof(LRUMeta));
 
         if (coordinator_id == 0) {
-            lru_trackers = reinterpret_cast<LRUTracker*>(cxl_memory.cxlalloc_malloc_wrapper(
-                sizeof(LRUTracker) * partition_num, CXLMemory::MISC_ALLOCATION));
+            lru_trackers = CXLHWccAllocator<LRUTracker>{}.allocate(partition_num).get();
             for (int i = 0; i < partition_num; i++) {
                 new (&lru_trackers[i]) LRUTracker();
             }
-            CXLMemory::commit_shared_data_initialization(CXLMemory::cxl_lru_trackers_root_index,
+            commit_shared_data_initialization(cxl_lru_trackers_root_index,
                                                          lru_trackers);
         } else {
-            void* tmp = nullptr;
-            CXLMemory::wait_and_retrieve_cxl_shared_data(CXLMemory::cxl_lru_trackers_root_index,
-                                                         tmp);
+            void* tmp = wait_and_retrieve_cxl_shared_data(cxl_lru_trackers_root_index);
             lru_trackers = reinterpret_cast<LRUTracker*>(tmp);
         }
     }
@@ -225,7 +222,7 @@ class PolicyLRU : public MigrationManager {
         bool ret = false;
 
         lru_tracker.lock();
-        if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) < hw_cc_budget) {
+        if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
             lru_tracker.unlock();
             return ret;
         }
@@ -243,7 +240,7 @@ class PolicyLRU : public MigrationManager {
                     lru_tracker.untrack(victim);
                     lru_tracker.reset_cur_victim();
                     delete victim->row_entity_ptr;
-                    if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) < hw_cc_budget) {
+                    if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
                         ret = true;
                         break;
                     }

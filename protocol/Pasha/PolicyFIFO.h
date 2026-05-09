@@ -77,7 +77,7 @@ class PolicyFIFO : public MigrationManager {
 
         // move out one tuple each time
         queue_mutex.lock();
-        if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) < hw_cc_budget) {
+        if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
             queue_mutex.unlock();
             return ret;
         }
@@ -86,7 +86,7 @@ class PolicyFIFO : public MigrationManager {
             ret = move_from_shared_region_to_partition(it->table, it->key, it->local_row);
             if (ret == true) {
                 it = fifo_queue.erase(it);
-                if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) < hw_cc_budget) {
+                if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
                     break;
                 }
             } else {

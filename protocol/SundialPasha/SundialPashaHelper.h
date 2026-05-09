@@ -378,15 +378,10 @@ class SundialPashaHelper {
         if (lmeta->is_migrated == false) {
             // allocate the CXL row
             std::size_t row_total_size = sizeof(SundialPashaMetadataShared) + table->value_size();
-            char* migrated_row_ptr = reinterpret_cast<char*>(
-                cxl_memory.cxlalloc_malloc_wrapper(row_total_size,
-                                                   CXLMemory::DATA_ALLOCATION,
-                                                   sizeof(SundialPashaMetadataShared),
-                                                   table->value_size()));
-            char* migrated_row_value_ptr = migrated_row_ptr + sizeof(SundialPashaMetadataShared);
-            SundialPashaMetadataShared* smeta =
-                reinterpret_cast<SundialPashaMetadataShared*>(migrated_row_ptr);
-            new (smeta) SundialPashaMetadataShared();
+                char* migrated_row_ptr = CXLHWccAllocator<char>{}.allocate(row_total_size).get(); 
+                SundialPashaMetadataShared* smeta = reinterpret_cast<SundialPashaMetadataShared*>(migrated_row_ptr);
+                new (smeta) SundialPashaMetadataShared(); 
+                char* migrated_row_value_ptr = migrated_row_ptr + sizeof(SundialPashaMetadataShared);
 
             // init migration policy metadata
             migration_manager->init_migration_policy_metadata(
@@ -509,11 +504,7 @@ class SundialPashaHelper {
                 // allocate the CXL row
                 std::size_t row_total_size =
                     sizeof(SundialPashaMetadataShared) + table->value_size();
-                char* migrated_row_ptr = reinterpret_cast<char*>(
-                    cxl_memory.cxlalloc_malloc_wrapper(row_total_size,
-                                                       CXLMemory::DATA_ALLOCATION,
-                                                       sizeof(SundialPashaMetadataShared),
-                                                       table->value_size()));
+                char* migrated_row_ptr = CXLHWccAllocator<char>{}.allocate(row_total_size).get();
                 char* migrated_row_value_ptr =
                     migrated_row_ptr + sizeof(SundialPashaMetadataShared);
                 SundialPashaMetadataShared* smeta =
@@ -698,11 +689,6 @@ class SundialPashaHelper {
             // free the CXL row
             // TODO: register EBR
             std::size_t row_total_size = sizeof(SundialPashaMetadataShared) + table->value_size();
-            cxl_memory.cxlalloc_free_wrapper(smeta,
-                                             row_total_size,
-                                             CXLMemory::DATA_FREE,
-                                             sizeof(SundialPashaMetadataShared),
-                                             table->value_size());
 
             // release the CXL latch
             smeta->unlock();
@@ -804,12 +790,6 @@ class SundialPashaHelper {
                 // TODO: register EBR
                 std::size_t row_total_size =
                     sizeof(SundialPashaMetadataShared) + table->value_size();
-                cxl_memory.cxlalloc_free_wrapper(smeta,
-                                                 row_total_size,
-                                                 CXLMemory::DATA_FREE,
-                                                 sizeof(SundialPashaMetadataShared),
-                                                 table->value_size());
-
                 // release the CXL latch
                 smeta->unlock();
             } else {

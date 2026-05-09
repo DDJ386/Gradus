@@ -175,7 +175,7 @@ class PolicyClock : public MigrationManager {
         bool ret = false;
 
         clock_tracker.lock();
-        if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) < hw_cc_budget) {
+        if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
             clock_tracker.unlock();
             return ret;
         }
@@ -199,7 +199,7 @@ class PolicyClock : public MigrationManager {
                     clock_tracker.move_forward_and_get_cursor();
                     clock_tracker.untrack(victim);
                     // clock_tracker.reset_cursor();
-                    if (cxl_memory.get_stats(CXLMemory::TOTAL_HW_CC_USAGE) < hw_cc_budget) {
+                    if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
                         ret = true;
                         break;
                     }

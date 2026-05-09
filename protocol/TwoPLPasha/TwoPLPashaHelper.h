@@ -987,9 +987,7 @@ class TwoPLPashaHelper {
 
         lmeta->lock();
         if (lmeta->is_migrated == false) {
-            TwoPLPashaMetadataShared* smeta =
-                reinterpret_cast<TwoPLPashaMetadataShared*>(cxl_memory.cxlalloc_malloc_wrapper(
-                    sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_ALLOCATION));
+            TwoPLPashaMetadataShared* smeta = CXLHWccAllocator<TwoPLPashaMetadataShared>{}.allocate(1).get();
             if (smeta == nullptr) {
                 res = migration_result::FAIL_OOM;
                 lmeta->unlock();
@@ -999,10 +997,10 @@ class TwoPLPashaHelper {
             TwoPLPashaSharedDataSCC* scc_data = nullptr;
             if (lmeta->scc_data == nullptr || context.enable_scc == false) {
                 // there is no cached copy in CXL - allocate SCC data
-                scc_data =
-                    reinterpret_cast<TwoPLPashaSharedDataSCC*>(cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(TwoPLPashaSharedDataSCC) + table->value_size(),
-                        CXLMemory::DATA_ALLOCATION));
+                scc_data = reinterpret_cast<TwoPLPashaSharedDataSCC*>(
+                    CXLSWccAllocator<char>{}.allocate(sizeof(TwoPLPashaSharedDataSCC)
+                                                      + table->value_size())
+                        .get());
                 if (scc_data == nullptr) {
                     res = migration_result::FAIL_OOM;
                     lmeta->unlock();
@@ -1163,8 +1161,7 @@ class TwoPLPashaHelper {
             if (cur_lmeta->is_migrated == false) {
                 // allocate the CXL row
                 TwoPLPashaMetadataShared* cur_smeta =
-                    reinterpret_cast<TwoPLPashaMetadataShared*>(cxl_memory.cxlalloc_malloc_wrapper(
-                        sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_ALLOCATION));
+                    CXLHWccAllocator<TwoPLPashaMetadataShared>{}.allocate(1).get();
                 if (cur_smeta == nullptr) {
                     res = migration_result::FAIL_OOM;
                     cur_lmeta->unlock();
@@ -1175,9 +1172,9 @@ class TwoPLPashaHelper {
                 if (cur_lmeta->scc_data == nullptr || context.enable_scc == false) {
                     // there is no cached copy in CXL - allocate SCC data
                     cur_scc_data = reinterpret_cast<TwoPLPashaSharedDataSCC*>(
-                        cxl_memory.cxlalloc_malloc_wrapper(sizeof(TwoPLPashaSharedDataSCC)
-                                                               + table->value_size(),
-                                                           CXLMemory::DATA_ALLOCATION));
+                        CXLSWccAllocator<char>{}.allocate(sizeof(TwoPLPashaSharedDataSCC)
+                                                          + table->value_size())
+                            .get());
                     if (cur_scc_data == nullptr) {
                         res = migration_result::FAIL_OOM;
                         cur_lmeta->unlock();
@@ -1454,19 +1451,12 @@ class TwoPLPashaHelper {
 
             // free the CXL row
             if (context.enable_scc == false) {
-                cxl_memory.cxlalloc_free_wrapper(smeta->get_scc_data(),
-                                                 sizeof(TwoPLPashaSharedDataSCC)
-                                                     + table->value_size(),
-                                                 CXLMemory::DATA_FREE);
                 context.global_ebr_meta->add_retired_object(smeta->get_scc_data(),
                                                     sizeof(TwoPLPashaSharedDataSCC)
-                                                        + table->value_size(),
-                                                    CXLMemory::DATA_FREE);
+                                                        + table->value_size());
             }
-            cxl_memory.cxlalloc_free_wrapper(
-                smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
             context.global_ebr_meta->add_retired_object(
-                smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
+                smeta, sizeof(TwoPLPashaMetadataShared));
 
             // release the CXL latch
             smeta->unlock();
@@ -1592,19 +1582,12 @@ class TwoPLPashaHelper {
 
                 // free the CXL row
                 if (context.enable_scc == false) {
-                    cxl_memory.cxlalloc_free_wrapper(cur_smeta->get_scc_data(),
-                                                     sizeof(TwoPLPashaSharedDataSCC)
-                                                         + table->value_size(),
-                                                     CXLMemory::DATA_FREE);
                     context.global_ebr_meta->add_retired_object(cur_smeta->get_scc_data(),
                                                         sizeof(TwoPLPashaSharedDataSCC)
-                                                            + table->value_size(),
-                                                        CXLMemory::DATA_FREE);
+                                                            + table->value_size());
                 }
-                cxl_memory.cxlalloc_free_wrapper(
-                    cur_smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
                 context.global_ebr_meta->add_retired_object(
-                    cur_smeta, sizeof(TwoPLPashaMetadataShared), CXLMemory::METADATA_FREE);
+                    cur_smeta, sizeof(TwoPLPashaMetadataShared));
 
                 // release the CXL latch
                 cur_smeta->unlock();
