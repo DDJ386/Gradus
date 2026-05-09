@@ -72,7 +72,7 @@ struct TwoPLPashaMetadataShared {
 
         bool ret = cxlalloc_pointer_to_offset(scc_data, &scc_data_cxl_offset);
         DCHECK(ret == true);
-
+        CHECK(scc_data_cxl_offset <= SCC_DATA_MASK);
         atomic_word.store(scc_data_cxl_offset << SCC_DATA_OFFSET, std::memory_order_release);
     }
 
