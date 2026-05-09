@@ -1183,7 +1183,7 @@ class TwoPLPashaHelper {
                         cur_lmeta->unlock();
                         return;
                     }
-
+                    new (cur_scc_data) TwoPLPashaSharedDataSCC();
                     cur_lmeta->scc_data = cur_scc_data;
                 } else {
                     // we have a cached copy in CXL - reuse it
