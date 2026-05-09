@@ -19,13 +19,9 @@ namespace star {
 
 class Manager : public Worker {
   public:
-    Manager(std::size_t coordinator_id,
-            std::size_t id,
-            const Context& context,
-            std::atomic<bool>& stopFlag)
+    Manager(std::size_t coordinator_id, std::size_t id, const Context& context, std::atomic<bool>& stopFlag)
         : Worker(coordinator_id, id), context(context), stopFlag(stopFlag),
-          delay(std::make_unique<SameDelay>(
-              coordinator_id, context.coordinator_num, context.delay_time)) {
+          delay(std::make_unique<SameDelay>(coordinator_id, context.coordinator_num, context.delay_time)) {
         for (auto i = 0u; i < context.coordinator_num; i++) {
             messages.emplace_back(std::make_unique<Message>());
             init_message(messages[i].get(), i);
@@ -105,9 +101,7 @@ class Manager : public Worker {
         }
     }
 
-    void set_worker_status(ExecutorStatus status) {
-        worker_status.store(static_cast<uint32_t>(status));
-    }
+    void set_worker_status(ExecutorStatus status) { worker_status.store(static_cast<uint32_t>(status)); }
 
     void signal_worker(ExecutorStatus status) {
         // only the coordinator node calls this function
@@ -252,6 +246,9 @@ class Manager : public Worker {
     }
 
     void start() override {
+        star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 1,
+                                             context.worker_num + context.io_thread_num + 1, context.coordinator_num,
+                                             context.coordinator_id);
         if (coordinator_id == 0) {
             LOG(INFO) << "Manager(worker id = " << id << ") on the coordinator node started.";
             coordinator_start();
