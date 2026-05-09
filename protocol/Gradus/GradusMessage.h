@@ -388,9 +388,13 @@ class GradusMessageHandler {
         auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
         void* ldata = static_cast<void*>(data_ptr);
 
-        CHECK(meta_ptr != nullptr && data_ptr != nullptr)
-            << "Fatal error: the key does not exist in the table, but we receive a read request for it. key: "
-            << table.get_plain_key(key);
+        if (meta_ptr == nullptr || data_ptr == nullptr) {
+            Message& responseMessage = *(messages[source_node_id]);
+            GradusMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
+            DLOG(ERROR) << "Failed to find the key for read request for table_id: " << table.tableID()
+                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+            return;
+        }
 
         std::unique_lock lg(lmeta);
         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
@@ -1260,9 +1264,13 @@ class GradusMessageHandler {
             }
         }
 
-        CHECK(meta_ptr != nullptr && data_ptr != nullptr)
-            << "Fatal error: the key does not exist in the table, but we receive a invalidate request for it. key: "
-            << table.get_plain_key(key);
+        if (meta_ptr == nullptr || data_ptr == nullptr) {
+            DLOG(ERROR) << "Failed to find key for invalidate request after retry, key: " << table.get_plain_key(key);
+            Message& responseMessage = *(messages[source_node_id]);
+            GradusMessageFactory::new_invalidate_response_message(responseMessage, table, false, 0, 0, req_type,
+                                                                  lmeta_ptr, origin_node_id, key_offset);
+            return;
+        }
 
         auto& rmeta = *static_cast<GradusMetadataRemote*>(meta_ptr);
         if (rmeta.is_locked()) {
