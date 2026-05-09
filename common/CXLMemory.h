@@ -306,8 +306,10 @@ inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, 
     constexpr std::size_t default_cxl_mem_size = (((1024 * 1024 * 1024) + 64 * 1024) * 16ull);
     uint16_t thread_count = threads_num_per_host * hosts_num;
     uint16_t thread_id_global = thread_id + threads_num_per_host * host_id;
+    
+    static std::atomic_flag process_init_flag = ATOMIC_FLAG_INIT;
     static std::atomic<bool> is_cxlalloc_initialized{false};
-    if (thread_id == 0) {
+    if (!process_init_flag.test_and_set()) {
         cxlalloc_init_process("cxl_pod", 1, "shm", default_cxl_mem_size, thread_count, thread_id_global);
         if (host_id == 0 && HWcc == nullptr && SWcc == nullptr) {
             // HWcc tracker and Swcc tracker should be allocated in HWcc memory
@@ -323,10 +325,11 @@ inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, 
         }
         is_cxlalloc_initialized.store(true);
     } else {
+        // wait for the first thread to initialize cxlalloc and the shared data, then initialize cxlalloc for this thread
+        while (!is_cxlalloc_initialized.load()) {
+            std::this_thread::yield();
+        }
         cxlalloc_init_thread(thread_id_global);
-    }
-    while (!is_cxlalloc_initialized.load()) {
-        std::this_thread::yield();
     }
     LOG(INFO) << "cxlalloc initialized for thread " << thread_id << " (global ID = " << thread_id_global << ") on host "
               << host_id << ", HWcc tracker at offset " << cxl_pointer_to_offset(HWcc) << ", SWcc tracker at offset "
