@@ -4,9 +4,10 @@ import signal
 import subprocess as sp
 import typing
 import resource
-import shlex
+import pathlib
+from string import Template
 
-from utilities import kill_exps, clear_cxl_memory
+from utilities import kill_exps, clear_cxl_memory, launch_processes
 
 
 def run_tpcc(
@@ -29,16 +30,10 @@ def run_tpcc(
     debug: bool = False,
     extra_args: list[str] | None = None,
 ):
-    if debug:
-        resource.setrlimit(resource.RLIMIT_CORE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
-    else:
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-
-    bench_tpcc_path = os.path.abspath("./build/bench_tpcc")
     cmd = [
         "numactl",
         "--membind=0",
-        bench_tpcc_path,
+        "./build/bench_tpcc",
         "--logtostderr=1",
         f"--host_num={host_num}",
         f"--partition_num={partition_num}",
@@ -60,36 +55,19 @@ def run_tpcc(
     cmd.extend(extra_args or [])
     print("Running tpcc...")
 
-    processes: list[sp.Popen[bytes]] = []
-    files: list[typing.TextIO] = []
-    os.makedirs("results/logs/tpcc", exist_ok=True)
+    logfile_dir = "results/logs/tpcc/"
 
-    for host in range(host_num):
-        full_cmd = cmd + [f"--id={host}"]
-        logfile = f"results/logs/tpcc/{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h{host}_n{neworder_remote_ratio}_p{payment_remote_ratio}.log"
-        f = open(logfile, "w")
-        p = sp.Popen(full_cmd, stdout=f, stderr=f)
-        print(
-            f"Started process for host {host} with PID {p.pid}, logging to {logfile}"
-            + (" (debug mode)" if debug else "")
-        )
-        processes.append(p)
-        files.append(f)
-    end_time = time.time() + time_to_run + 60 * 5
-    for p in processes:
-        try:
-            remaining = max(0.0, end_time - time.time()) if not debug else None
-            p.wait(timeout=remaining)
-            if p.returncode is not None and p.returncode < 0:
-                print(f"Process with PID {p.pid} exited by signal {-p.returncode}")
-            else:
-                print(f"Process with PID {p.pid} exited with code {p.returncode}")
-        except sp.TimeoutExpired:
-            print(f"Process with PID {p.pid} timed out. Killing it.")
-            p.send_signal(signal.SIGQUIT)
-
-    for f in files:
-        f.close()
+    logfile_name = Template(f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_n{neworder_remote_ratio}_p{payment_remote_ratio}.log")
+    
+    launch_processes(
+        cmd,
+        host_num,
+        logfile_dir,
+        logfile_name,
+        time_to_run,
+        extra_timeout=60 * 5,
+        debug=debug,
+    )
 
 
 if __name__ == "__main__":
