@@ -310,7 +310,7 @@ inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, 
     static std::atomic_flag process_init_flag = ATOMIC_FLAG_INIT;
     static std::atomic<bool> is_cxlalloc_initialized{false};
     if (!process_init_flag.test_and_set()) {
-        cxlalloc_init_process("cxl_pod", 1, "shm", default_cxl_mem_size, thread_count, thread_id_global);
+        cxlalloc_init_process("cxl_pod", 2, "shm", default_cxl_mem_size, thread_count, thread_id_global);
         if (host_id == 0 && HWcc == nullptr && SWcc == nullptr) {
             // HWcc tracker and Swcc tracker should be allocated in HWcc memory
             HWcc = reinterpret_cast<MemoryUsage*>(cxlalloc_malloc(sizeof(MemoryUsage)));
