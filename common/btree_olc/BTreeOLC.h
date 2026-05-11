@@ -25,6 +25,15 @@
 
 namespace btreeolc {
 
+class DeferCode {
+  public:
+    DeferCode(std::function<void()> f_) : f(f_) {}
+    ~DeferCode() { f(); }
+
+  private:
+    std::function<void()> f;
+};
+
 inline uint32_t AllocateRWSpinLatchThreadId() {
     static std::atomic<uint32_t> RWSpinLatchThreadIdAlloc{0};
     return RWSpinLatchThreadIdAlloc.fetch_add(1) + 1;
@@ -969,10 +978,8 @@ class BPlusTree {
      * otherwise return an existing value
      */
     bool insert(const KeyType& k, const ValueType& v) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
     restart:
         // need yield CPU when come here at second time
@@ -1135,10 +1142,8 @@ class BPlusTree {
      */
     bool insert_lock_next_key(const KeyType& k, const ValueType& v,
                               std::function<bool(const KeyType*, ValueType*)> next_key_processor) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
     restart:
         // need yield CPU when come here at second time
@@ -1332,10 +1337,8 @@ class BPlusTree {
                                             std::function<bool(const KeyType* prev_key, ValueType* prev_value,
                                                                const KeyType* next_key, ValueType* next_value)>
                                                 adjacent_tuples_processor) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
     restart:
         // need yield CPU when come here at second time
@@ -1553,10 +1556,8 @@ class BPlusTree {
      * otherwise return an existing value
      */
     ValueType insert(const KeyType& k, const ValueType& v, bool* result) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
     restart:
         // need yield CPU when come here at second time
@@ -1725,10 +1726,8 @@ class BPlusTree {
      * otherwise, create a <k, v> and return v
      */
     ValueType getValue(const KeyType& k, std::function<ValueType(void)> createValue) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
     restart:
         // need yield CPU when come here at second time
@@ -1937,10 +1936,8 @@ class BPlusTree {
      */
     void scan(const KeyType& lowKey, const KeyType& highKey, bool leftExist, bool rightExist, uint32_t limit,
               std::vector<KeyValuePair>& res) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
     restart:
         res.clear();
@@ -2025,10 +2022,8 @@ class BPlusTree {
      * The scan ends when processor returns true or all items are traversed.
      */
     void scanForUpdate(const KeyType& startKey, std::function<bool(const KeyType&, ValueType&, bool)> processor) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
         int leavesTraversed = 0;
         KeyType lowKey = startKey;
@@ -2131,6 +2126,8 @@ class BPlusTree {
         // Deallocator>::getLocalThreadData().enterCritical();
         // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
         // Deallocator>::getLocalThreadData().leaveCritical(); });
+        EBREnter();
+        DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
         int leavesTraversed = 0;
         KeyType lowKey = startKey;
@@ -2536,9 +2533,9 @@ class BPlusTree {
         return stats_.num_items / (maximumItems * 1.0);
     }
 
-    void EBREnter() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().enterCritical(); }
+    static void EBREnter() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().enterCritical(); }
 
-    void EBRExit() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().leaveCritical(); }
+    static void EBRExit() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().leaveCritical(); }
 
   private:
     const KeyComparator keyComp_;
