@@ -4,6 +4,7 @@
 #include <atomic>
 #include <glog/logging.h>
 #include <iostream>
+#include <iterator>
 #include <list>
 #include <utility>
 
@@ -266,12 +267,18 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
             std::atomic<bool> in_use_;
         };
 
-        class iterator : public std::iterator<std::forward_iterator_tag, T> {
+        class iterator {
             T* ptr = nullptr;
+
+          public:
+            using iterator_category = std::forward_iterator_tag;
+            using value_type = T;
+            using difference_type = std::ptrdiff_t;
+            using pointer = T*;
+            using reference = T&;
 
             explicit iterator(T* ptr) : ptr(ptr) {}
 
-          public:
             iterator() = default;
 
             void swap(iterator& other) noexcept { std::swap(ptr, other.ptr); }
@@ -293,18 +300,19 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
 
             bool operator!=(const iterator& rhs) const { return ptr != rhs.ptr; }
 
-            T& operator*() const {
+            reference operator*() const {
                 assert(ptr != nullptr);
                 return *ptr;
             }
 
-            T* operator->() const {
+            pointer operator->() const {
                 assert(ptr != nullptr);
                 return ptr;
             }
 
             friend class ThreadBlockList;
         };
+        static_assert(std::forward_iterator<iterator>); 
 
         ThreadControlBlock* acquire_entry() { return adopt_or_create_entry(); }
 
