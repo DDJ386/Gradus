@@ -107,10 +107,9 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
         }
 
         void addRetiredNode(void* p) {
-            static bool warned = false;
-            if (!warned) {
+            static std::atomic_flag warned = false;
+            if (!warned.test_and_set()) {
                 std::cerr << "WARNING: EBR is kind of disabled now." << std::endl;
-                warned = true;
             }
             // TODO: EBR is kind of disabled now
             //     addRetiredNode(p,
