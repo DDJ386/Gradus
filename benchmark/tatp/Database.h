@@ -349,12 +349,12 @@ class Database {
 
         if (coordinator_id == 0) {
             auto cxl_table_ptrs =
-                std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>{}.allocate(total_table_num));
+                std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>::allocate(total_table_num));
 
             // subscriber
             auto subscriberTableID = subscriber::tableID;
             cxl_tbl_vecs[subscriberTableID].resize(partitionNum);
-            auto subscriber_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
+            auto subscriber_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>::allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &subscriber_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
@@ -367,7 +367,7 @@ class Database {
             // secondary subscriber
             auto secSubscriberTableID = sec_subscriber::tableID;
             cxl_tbl_vecs[secSubscriberTableID].resize(partitionNum);
-            auto sec_subscriber_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
+            auto sec_subscriber_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>::allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &sec_subscriber_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
@@ -380,7 +380,7 @@ class Database {
             // access_info
             auto accessInfoTableID = access_info::tableID;
             cxl_tbl_vecs[accessInfoTableID].resize(partitionNum);
-            auto access_info_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
+            auto access_info_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>::allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &access_info_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);

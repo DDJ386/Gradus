@@ -357,13 +357,13 @@ template <typename T, CXLCCType MT> class CXLAllocator {
 
     template <class U> struct rebind { using other = CXLAllocator<U, MT>; };
 
-    template <typename... Args> constexpr pointer create(Args&&... args) {
+    template <typename... Args> static constexpr pointer create(Args&&... args) {
         pointer p = allocate(1);
         construct(p, std::forward<Args>(args)...);
         return p;
     }
 
-    constexpr pointer allocate(const std::size_t n) {
+    static constexpr pointer allocate(const std::size_t n) {
         void* p = cxlalloc_malloc( n * sizeof(T));
 
         if (!p)
@@ -377,11 +377,11 @@ template <typename T, CXLCCType MT> class CXLAllocator {
         return pointer(reinterpret_cast<T*>(reinterpret_cast<std::byte*>(p)));
     }
 
-    template <typename... Args> constexpr void construct(pointer p, Args&&... args) {
+    template <typename... Args> static constexpr void construct(pointer p, Args&&... args) {
         std::construct_at(p.get(), std::forward<Args>(args)...);
     }
 
-    constexpr void deallocate(pointer p, const std::size_t n = 1) const {
+    static constexpr void deallocate(pointer p, const std::size_t n = 1)  {
         if (!p)
             return;
 

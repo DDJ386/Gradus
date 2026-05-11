@@ -987,7 +987,7 @@ class TwoPLPashaHelper {
 
         lmeta->lock();
         if (lmeta->is_migrated == false) {
-            TwoPLPashaMetadataShared* smeta = CXLHWccAllocator<TwoPLPashaMetadataShared>{}.allocate(1).get();
+            TwoPLPashaMetadataShared* smeta = CXLHWccAllocator<TwoPLPashaMetadataShared>::allocate(1).get();
             if (smeta == nullptr) {
                 res = migration_result::FAIL_OOM;
                 lmeta->unlock();
@@ -998,7 +998,7 @@ class TwoPLPashaHelper {
             if (lmeta->scc_data == nullptr || context.enable_scc == false) {
                 // there is no cached copy in CXL - allocate SCC data
                 scc_data = reinterpret_cast<TwoPLPashaSharedDataSCC*>(
-                    CXLSWccAllocator<char>{}.allocate(sizeof(TwoPLPashaSharedDataSCC)
+                    CXLSWccAllocator<char>::allocate(sizeof(TwoPLPashaSharedDataSCC)
                                                       + table->value_size())
                         .get());
                 if (scc_data == nullptr) {
@@ -1161,7 +1161,7 @@ class TwoPLPashaHelper {
             if (cur_lmeta->is_migrated == false) {
                 // allocate the CXL row
                 TwoPLPashaMetadataShared* cur_smeta =
-                    CXLHWccAllocator<TwoPLPashaMetadataShared>{}.allocate(1).get();
+                    CXLHWccAllocator<TwoPLPashaMetadataShared>::allocate(1).get();
                 if (cur_smeta == nullptr) {
                     res = migration_result::FAIL_OOM;
                     cur_lmeta->unlock();
@@ -1172,7 +1172,7 @@ class TwoPLPashaHelper {
                 if (cur_lmeta->scc_data == nullptr || context.enable_scc == false) {
                     // there is no cached copy in CXL - allocate SCC data
                     cur_scc_data = reinterpret_cast<TwoPLPashaSharedDataSCC*>(
-                        CXLSWccAllocator<char>{}.allocate(sizeof(TwoPLPashaSharedDataSCC)
+                        CXLSWccAllocator<char>::allocate(sizeof(TwoPLPashaSharedDataSCC)
                                                           + table->value_size())
                             .get());
                     if (cur_scc_data == nullptr) {

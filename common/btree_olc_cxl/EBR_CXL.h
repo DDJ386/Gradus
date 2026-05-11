@@ -115,7 +115,7 @@ template <std::size_t UpdateThreshold, class Deallocator> class EBR {
             //     control_block_->local_epoch_.load(std::memory_order_relaxed));
 
             // but we still need to collect memory usage statistics
-            star::CXLHWccAllocator<char>{}.deallocate(reinterpret_cast<char*>(p));
+            star::CXLHWccAllocator<char>::deallocate(reinterpret_cast<char*>(p));
         }
 
       private:

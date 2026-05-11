@@ -12,7 +12,7 @@ namespace star {
 class CCHashTable {
   public:
     CCHashTable(uint64_t bucket_cnt) : bucket_cnt(bucket_cnt) {
-                buckets = CXLHWccAllocator<CCBucket>{}.allocate(bucket_cnt);
+                buckets = CXLHWccAllocator<CCBucket>::allocate(bucket_cnt);
         for (int i = 0; i < bucket_cnt; i++)
             new (&buckets[i]) CCBucket();
     }
@@ -76,7 +76,7 @@ class CCHashTable {
             pthread_spin_lock(&latch);
             node = find_node(key);
             if (node == nullptr) {
-                node = CXLHWccAllocator<CCNode>{}.allocate(1).get();
+                node = CXLHWccAllocator<CCNode>::allocate(1).get();
                 new (node) CCNode(key);
                 ret = node->rows.insert(row); // insert row into node
                 DCHECK(ret == true);

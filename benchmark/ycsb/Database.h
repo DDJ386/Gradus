@@ -279,11 +279,11 @@ class Database {
         cxl_tbl_vecs.resize(table_num_per_partition);
 
         if (coordinator_id == 0) {
-            auto cxl_table_ptrs = std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>{}.allocate(total_table_num));
+            auto cxl_table_ptrs = std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>::allocate(total_table_num));
 
             auto ycsbTableID = ycsb::tableID;
             cxl_tbl_vecs[ycsbTableID].resize(partitionNum);
-            auto ycsb_cxl_btreetables = std::to_address(CXLHWccAllocator<CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree>{}.allocate(partitionNum));
+            auto ycsb_cxl_btreetables = std::to_address(CXLHWccAllocator<CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree>::allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &ycsb_cxl_btreetables[i];
                 new (cxl_table) CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree();

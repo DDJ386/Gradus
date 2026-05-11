@@ -273,11 +273,11 @@ class Database {
         cxl_tbl_vecs.resize(table_num_per_partition);
 
         if (coordinator_id == 0) {
-            auto cxl_table_ptrs = std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>{}.allocate(total_table_num));
+            auto cxl_table_ptrs = std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>::allocate(total_table_num));
 
             auto savingsTableID = savings::tableID;
             cxl_tbl_vecs[savingsTableID].resize(partitionNum);
-            auto savings_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
+            auto savings_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>::allocate(partitionNum));
 
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &savings_cxl_hashtables[i];
@@ -290,7 +290,7 @@ class Database {
 
             auto checkingTableID = checking::tableID;
             cxl_tbl_vecs[checkingTableID].resize(partitionNum);
-            auto checking_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
+            auto checking_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>::allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &checking_cxl_hashtables[i];
                 new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);

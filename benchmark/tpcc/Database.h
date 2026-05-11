@@ -810,7 +810,7 @@ class Database {
 
         if (coordinator_id == 0) {
             auto cxl_table_ptrs =
-                std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>{}.allocate(total_table_num));
+                std::to_address(CXLHWccAllocator<boost::interprocess::offset_ptr<void>>::allocate(total_table_num));
 
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);

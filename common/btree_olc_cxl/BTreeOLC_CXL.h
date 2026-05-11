@@ -2648,11 +2648,11 @@ class BPlusTree {
 
   private:
     static char* allocateHWccBytes(std::size_t size) {
-        return star::CXLHWccAllocator<char>{}.allocate(size).get();
+        return star::CXLHWccAllocator<char>::allocate(size).get();
     }
 
     static void deallocateHWccBytes(void* ptr) {
-        star::CXLHWccAllocator<char>{}.deallocate(reinterpret_cast<char*>(ptr));
+        star::CXLHWccAllocator<char>::deallocate(reinterpret_cast<char*>(ptr));
     }
 
     const KeyComparator keyComp_;

@@ -397,7 +397,7 @@ class Coordinator {
     template<class Context>
     void initCXLTransport(Context& context) {
         if (id == 0) {
-            cxl_ringbuffers = CXLHWccAllocator<MPSCRingBuffer>{}.allocate(coordinator_num).get();
+            cxl_ringbuffers = CXLHWccAllocator<MPSCRingBuffer>::allocate(coordinator_num).get();
 
             auto entry_struct_size = context.cxl_trans_entry_struct_size;
             auto entry_num = context.cxl_trans_entry_num;
@@ -425,7 +425,7 @@ class Coordinator {
     template<class Context>
     void initCXLEBR(Context& context) {
         if (id == 0) {
-            context.global_ebr_meta = CXLHWccAllocator<CXL_EBR>{}.allocate(1).get();
+            context.global_ebr_meta = CXLHWccAllocator<CXL_EBR>::allocate(1).get();
             new (context.global_ebr_meta) CXL_EBR(context.coordinator_num, context.worker_num);
             commit_shared_data_initialization(cxl_global_ebr_meta_root_index, context.global_ebr_meta);
             
@@ -456,7 +456,7 @@ class Coordinator {
                 // Initialize CXL global epoch (std::atomic<uint64_t>).
                 std::atomic<uint64_t>* cxl_global_epoch = nullptr;
                 if (context.coordinator_id == 0) {
-                    cxl_global_epoch = CXLHWccAllocator<std::atomic_uint64_t>{}.allocate(1).get();
+                    cxl_global_epoch = CXLHWccAllocator<std::atomic_uint64_t>::allocate(1).get();
                     commit_shared_data_initialization(cxl_global_epoch_root_index, cxl_global_epoch);
                 } else {
                     cxl_global_epoch = reinterpret_cast<std::atomic<uint64_t>*>(

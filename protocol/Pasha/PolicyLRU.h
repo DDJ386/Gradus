@@ -156,7 +156,7 @@ class PolicyLRU : public MigrationManager {
         CHECK(MigrationManager::migration_policy_meta_size >= sizeof(LRUMeta));
 
         if (coordinator_id == 0) {
-            lru_trackers = CXLHWccAllocator<LRUTracker>{}.allocate(partition_num).get();
+            lru_trackers = CXLHWccAllocator<LRUTracker>::allocate(partition_num).get();
             for (int i = 0; i < partition_num; i++) {
                 new (&lru_trackers[i]) LRUTracker();
             }
