@@ -1212,8 +1212,8 @@ class GradusMessageHandler {
         }
 
         table.remove(key);
-        txn->retire_object(meta_ptr, sizeof(GradusMetadataLocal));
-        txn->retire_object(data_ptr, table.value_size());
+        txn->retire_object(meta_ptr, sizeof(GradusMetadataLocal), CXLCCType::SWcc);
+        txn->retire_object(data_ptr, table.value_size(), CXLCCType::SWcc);
     }
 
     static void invalidate_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,

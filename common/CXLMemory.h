@@ -343,9 +343,6 @@ inline void init_cxlalloc_for_given_thread(const uint64_t threads_num_per_host, 
  * @tparam MT Memory usage tracker type.
  */
 template <typename T, CXLCCType MT> class CXLAllocator {
-    struct Header {
-        std::size_t n;
-    };
 
   public:
     using value_type = T;
@@ -367,9 +364,7 @@ template <typename T, CXLCCType MT> class CXLAllocator {
     }
 
     constexpr pointer allocate(const std::size_t n) {
-        constexpr std::size_t payload_offset = (sizeof(Header) + alignof(T) - 1) / alignof(T) * alignof(T);
-
-        void* p = cxlalloc_malloc(payload_offset + n * sizeof(T));
+        void* p = cxlalloc_malloc( n * sizeof(T));
 
         if (!p)
             throw std::bad_alloc();
@@ -379,24 +374,18 @@ template <typename T, CXLCCType MT> class CXLAllocator {
 
         tracker->add_usage(n * sizeof(T));
 
-        std::construct_at(static_cast<Header*>(p), Header{n});
-
-        return pointer(reinterpret_cast<T*>(reinterpret_cast<std::byte*>(p) + payload_offset));
+        return pointer(reinterpret_cast<T*>(reinterpret_cast<std::byte*>(p)));
     }
 
     template <typename... Args> constexpr void construct(pointer p, Args&&... args) {
         std::construct_at(p.get(), std::forward<Args>(args)...);
     }
 
-    constexpr void deallocate(pointer p, const std::size_t = 0) const {
+    constexpr void deallocate(pointer p, const std::size_t n = 1) const {
         if (!p)
             return;
 
-        constexpr std::size_t payload_offset = (sizeof(Header) + alignof(T) - 1) / alignof(T) * alignof(T);
-        const Header& header = *(reinterpret_cast<Header*>(reinterpret_cast<std::byte*>(p.get()) - payload_offset));
-        const std::size_t n = header.n;
-
-        cxlalloc_free(reinterpret_cast<void*>(reinterpret_cast<std::byte*>(p.get()) - payload_offset));
+        cxlalloc_free(reinterpret_cast<void*>(reinterpret_cast<std::byte*>(p.get())));
 
         auto tracker = MT == CXLCCType::HWcc ? HWcc : SWcc;
         CHECK(tracker != nullptr) << "CXLAllocator: tracker is null";

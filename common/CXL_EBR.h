@@ -8,8 +8,10 @@
 #include "common/Percentile.h"
 
 #include <boost/interprocess/offset_ptr.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <glog/logging.h>
+#include <memory>
 
 namespace star {
 
@@ -27,12 +29,12 @@ class CXL_EBR {
     static constexpr uint64_t epoch_advance_threshold = 100;
 
     struct retired_object {
-        retired_object(void* ptr, uint64_t size, uint64_t category)
-            : ptr(ptr), size(size), category(category) {}
+        retired_object(void* ptr, uint64_t size, CXLCCType cc_type)
+            : ptr(ptr), size(size), cc_type(cc_type) {}
 
         void* ptr;
         uint64_t size;
-        uint64_t category;
+        CXLCCType cc_type;
     };
 
     // per-thread EBR metadata in local DRAM
@@ -78,7 +80,7 @@ class CXL_EBR {
                   << " thread_id = " << local_ebr_meta.thread_id;
     }
 
-    void add_retired_object(void* ptr, uint64_t size, uint64_t category = 0) {
+    void add_retired_object(void* ptr, uint64_t size, CXLCCType cc_type) {
         EBRMetaLocal& local_ebr_meta = get_local_ebr_meta();
         uint64_t coordinator_id = local_ebr_meta.coordinator_id;
         uint64_t thread_id = local_ebr_meta.thread_id;
@@ -91,7 +93,7 @@ class CXL_EBR {
         // add the object to the list of the current local epoch
         std::vector<retired_object>& cur_retired_object_list =
             local_ebr_meta.retired_objects[cur_local_epoch % max_epoch];
-        retired_object object(ptr, size, category);
+        retired_object object(ptr, size, cc_type);
         cur_retired_object_list.push_back(object);
     }
 
@@ -160,8 +162,14 @@ class CXL_EBR {
                     local_ebr_meta.retired_objects[epoch_to_reclaim % max_epoch];
 
                 for (uint64_t i = 0; i < retired_object_list_to_reclaim.size(); i++) {
-                    cxlalloc_free(retired_object_list_to_reclaim[i].ptr);
-                    gc_size += retired_object_list_to_reclaim[i].size;
+                    auto& obj = retired_object_list_to_reclaim[i];
+                    if (obj.cc_type == CXLCCType::HWcc) {
+                        HWcc->sub_usage(obj.size);
+                    } else {
+                        SWcc->sub_usage(obj.size);
+                    }
+                    cxlalloc_free(obj.ptr);
+                    gc_size += obj.size;
                 }
 
                 local_ebr_meta.garbage_size.add(gc_size);

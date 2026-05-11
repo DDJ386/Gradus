@@ -1453,10 +1453,10 @@ class TwoPLPashaHelper {
             if (context.enable_scc == false) {
                 context.global_ebr_meta->add_retired_object(smeta->get_scc_data(),
                                                     sizeof(TwoPLPashaSharedDataSCC)
-                                                        + table->value_size());
+                                                        + table->value_size(), CXLCCType::SWcc);
             }
             context.global_ebr_meta->add_retired_object(
-                smeta, sizeof(TwoPLPashaMetadataShared));
+                smeta, sizeof(TwoPLPashaMetadataShared), CXLCCType::HWcc);
 
             // release the CXL latch
             smeta->unlock();
@@ -1584,10 +1584,10 @@ class TwoPLPashaHelper {
                 if (context.enable_scc == false) {
                     context.global_ebr_meta->add_retired_object(cur_smeta->get_scc_data(),
                                                         sizeof(TwoPLPashaSharedDataSCC)
-                                                            + table->value_size());
+                                                            + table->value_size(), CXLCCType::SWcc);
                 }
                 context.global_ebr_meta->add_retired_object(
-                    cur_smeta, sizeof(TwoPLPashaMetadataShared));
+                    cur_smeta, sizeof(TwoPLPashaMetadataShared), CXLCCType::HWcc);
 
                 // release the CXL latch
                 cur_smeta->unlock();

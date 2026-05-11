@@ -1,6 +1,7 @@
 #pragma once
 
 #include "benchmark/tpcc/Schema.h"
+#include "common/CXLMemory.h"
 #include "common/Message.h"
 #include "common/SpinLock.h"
 #include "common/Time.h"
@@ -88,15 +89,15 @@ template <class Database> class Gradus {
                 if (insertKey.get_write_lock_bit()) {
                     lmeta.unlock_row();
                 }
-                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal));
-                context.global_ebr_meta->add_retired_object(data, table->value_size());
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal), CXLCCType::SWcc);
+                context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
                 rmeta.set_valid(false);
                 CHECK(insertKey.get_write_lock_bit());
                 rmeta.unlock_row();
                 table->remove(key);
-                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote));
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote), CXLCCType::SWcc);
 
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 Message& removeMessage = *messages[primary_node_id];
@@ -635,8 +636,8 @@ template <class Database> class Gradus {
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
 
                 table->remove(key);
-                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal));
-                context.global_ebr_meta->add_retired_object(data, table->value_size());
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataLocal), CXLCCType::SWcc);
+                context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
 
                 write_back_timer.end();
 
@@ -659,7 +660,7 @@ template <class Database> class Gradus {
                 rmeta.set_valid(false);
                 rmeta.unlock_row();
                 table->remove(key);
-                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote));
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote), CXLCCType::SWcc);
                 std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
                 Message& removeMessage = *messages[primary_node_id];
                 GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);

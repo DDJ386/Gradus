@@ -353,8 +353,8 @@ template <class Workload> class GradusExecutor : public Worker {
         txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
             return this->db.find_table(tableId, partitionId);
         };
-        txn.retire_object = [this](void* ptr, std::size_t size) {
-            this->context.global_ebr_meta->add_retired_object(ptr, size);
+        txn.retire_object = [this](void* ptr, std::size_t size, CXLCCType cc_type) {
+            this->context.global_ebr_meta->add_retired_object(ptr, size, cc_type);
         };
         txn.set_logger(this->logger);
     }
