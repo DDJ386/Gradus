@@ -215,8 +215,7 @@ class BPlusTree {
              * page.
              */
             memset(n, 0xff, LeafPageSize);
-            // allocator_traits<NodeBase>::deallocate(allocator_type<NodeBase>(), reinterpret_cast<NodeBase*>(n), 1);
-            // delete[] reinterpret_cast<char *>(n);  // free memory
+            delete[] reinterpret_cast<char *>(n);  // free memory
         }
     };
 
@@ -316,7 +315,7 @@ class BPlusTree {
             DCHECK(((uint64_t)sibling) != 0xffffffffffffffffull);
 
             // deallocating sibling's memory
-            EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(sibling);
+            EBRAddRetiredNode(sibling);
         }
 
         bool needMerge() { return this->getCount() / (maxEntries + 0.0) < kMergeThreshold; }
@@ -474,7 +473,7 @@ class BPlusTree {
 
             DCHECK(((uint64_t)sibling) != 0xffffffffffffffffull);
 
-            EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(sibling);
+            EBRAddRetiredNode(sibling);
         }
 
         bool hasEnoughSpace(int need) { return this->getCount() + need + 1 < (int)maxEntries; }
@@ -2122,10 +2121,6 @@ class BPlusTree {
      */
     void scanForUpdateNoContention(const KeyType& startKey,
                                    std::function<bool(const KeyType&, ValueType&, bool)> processor) {
-        // EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().enterCritical();
-        // btreeolc::DeferCode c([]() { EBR<UpdateThreshold,
-        // Deallocator>::getLocalThreadData().leaveCritical(); });
         EBREnter();
         DeferCode c([]() { EBRExit(); });
         int restartCount = 0;
@@ -2396,7 +2391,7 @@ class BPlusTree {
                 // if (changeRoot && parentNode == root_.load()) {
                 if (changeRoot && parentNode == root_) {
                     DCHECK(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
+                    EBRAddRetiredNode(parentNode);
                     root_.store(child);
                     // if (parentNode == root_) root_.store(child);
                 }
@@ -2409,7 +2404,7 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     DCHECK(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
+                    EBRAddRetiredNode(parentNode);
                     root_.store(sibling);
                 }
             } else if (opt == MergeOperation::BorrowFromRight) {
@@ -2429,7 +2424,7 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     DCHECK(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
+                    EBRAddRetiredNode(parentNode);
                     root_.store(child);
                 }
             } else if (opt == MergeOperation::RightToLeft) {
@@ -2440,7 +2435,7 @@ class BPlusTree {
                 if (changeRoot && parentNode == root_.load()) {
                     // if (changeRoot) {
                     DCHECK(((uint64_t)parentNode) != 0xffffffffffffffffull);
-                    EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(parentNode);
+                    EBRAddRetiredNode(parentNode);
                     root_.store(sibling);
                 }
             } else if (opt == MergeOperation::BorrowFromRight) {
@@ -2536,6 +2531,8 @@ class BPlusTree {
     static void EBREnter() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().enterCritical(); }
 
     static void EBRExit() { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().leaveCritical(); }
+
+    static void EBRAddRetiredNode(NodeBase* node) { EBR<UpdateThreshold, Deallocator>::getLocalThreadData().addRetiredNode(node); }
 
   private:
     const KeyComparator keyComp_;
