@@ -549,7 +549,7 @@ template <class Transaction> class Payment : public Transaction {
         if (this->process_requests(worker_id)) {
             return TransactionResult::ABORT;
         }
-        ScopedTimer t_local_work2([&, this](uint64_t us) { this->record_local_work_time(us); });
+        t_local_work.reset();
 
         // the warehouse's year-to-date balance, is increased by H_AMOUNT.
         storage->warehouse_value.W_YTD += H_AMOUNT;
