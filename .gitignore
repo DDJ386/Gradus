@@ -17,6 +17,8 @@ docs/
 results/logs
 results/figures
 results/profiler
+results/tracks
+
 qemu_log*.txt
 OVMF_VARS.fd
 iptables.rules.old

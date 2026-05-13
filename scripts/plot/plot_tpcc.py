@@ -18,17 +18,17 @@ def plot_fix_host_num(
         and record.neworder_ratio == neworder_ratio
         and record.payment_ratio == payment_ratio
     ]
-    tigon_fixed_hosts = [
-        record
-        for record in records
-        if record.protocol == "TwoPLPasha"
-        and record.host_num == host_num
-        and record.neworder_ratio == neworder_ratio
-        and record.payment_ratio == payment_ratio
-    ]
+    # tigon_fixed_hosts = [
+    #     record
+    #     for record in records
+    #     if record.protocol == "TwoPLPasha"
+    #     and record.host_num == host_num
+    #     and record.neworder_ratio == neworder_ratio
+    #     and record.payment_ratio == payment_ratio
+    # ]
 
     gradus_fixed_hosts.sort(key=lambda r: (r.worker_num, r.host_id))
-    tigon_fixed_hosts.sort(key=lambda r: (r.worker_num, r.host_id))
+    # tigon_fixed_hosts.sort(key=lambda r: (r.worker_num, r.host_id))
 
     gradus_fixed_hosts_throuhput = list()
     gradus_fixed_hosts_abort_rate = list()
@@ -40,28 +40,28 @@ def plot_fix_host_num(
         gradus_fixed_hosts_throuhput.append((worker_num, thoughput))
         gradus_fixed_hosts_abort_rate.append((worker_num, abort_rate))
 
-    tigon_fixed_hosts_throuhput = list()
-    tigon_fixed_hosts_abort_rate = list()
-    for worker_num, group in groupby(tigon_fixed_hosts, lambda r: r.worker_num):
-        throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
-        thoughput = sum(throughputs)
-        abort_rate = statistics.mean(abort_rates)
+    # tigon_fixed_hosts_throuhput = list()
+    # tigon_fixed_hosts_abort_rate = list()
+    # for worker_num, group in groupby(tigon_fixed_hosts, lambda r: r.worker_num):
+    #     throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
+    #     thoughput = sum(throughputs)
+    #     abort_rate = statistics.mean(abort_rates)
 
-        tigon_fixed_hosts_throuhput.append((worker_num, thoughput))
-        tigon_fixed_hosts_abort_rate.append((worker_num, abort_rate))
+    #     tigon_fixed_hosts_throuhput.append((worker_num, thoughput))
+    #     tigon_fixed_hosts_abort_rate.append((worker_num, abort_rate))
 
     os.makedirs(output_dir, exist_ok=True)
 
-    assert len(gradus_fixed_hosts_throuhput) == len(tigon_fixed_hosts_throuhput)
+    # assert len(gradus_fixed_hosts_throuhput) == len(tigon_fixed_hosts_throuhput)
 
     worker_num = [record[0] for record in gradus_fixed_hosts_throuhput]
     throughput = [
         ([record[1] for record in gradus_fixed_hosts_throuhput], "Ownership"),
-        ([record[1] for record in tigon_fixed_hosts_throuhput], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_hosts_throuhput], "TwoPLPasha"),
     ]
     abort_rate = [
         ([record[1] for record in gradus_fixed_hosts_abort_rate], "Ownership"),
-        ([record[1] for record in tigon_fixed_hosts_abort_rate], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_hosts_abort_rate], "TwoPLPasha"),
     ]
 
     assert len(worker_num) == len(throughput[0][0]) == len(throughput[1][0])
@@ -99,17 +99,17 @@ def plot_fix_local_conflict(
         and record.neworder_ratio == neworder_ratio
         and record.payment_ratio == payment_ratio
     ]
-    tigon_fixed_local_conflict = [
-        record
-        for record in records
-        if record.protocol == "TwoPLPasha"
-        and record.worker_num / (record.partition_num / record.host_num) == confilct
-        and record.neworder_ratio == neworder_ratio
-        and record.payment_ratio == payment_ratio
-    ]
+    # tigon_fixed_local_conflict = [
+    #     record
+    #     for record in records
+    #     if record.protocol == "TwoPLPasha"
+    #     and record.worker_num / (record.partition_num / record.host_num) == confilct
+    #     and record.neworder_ratio == neworder_ratio
+    #     and record.payment_ratio == payment_ratio
+    # ]
 
     gradus_fixed_local_conflict.sort(key=lambda r: (r.host_num, r.host_id))
-    tigon_fixed_local_conflict.sort(key=lambda r: (r.host_num, r.host_id))
+    # tigon_fixed_local_conflict.sort(key=lambda r: (r.host_num, r.host_id))
 
     gradus_fixed_local_conflict_throuhput = list()
     gradus_fixed_local_conflict_abort_rate = list()
@@ -121,28 +121,28 @@ def plot_fix_local_conflict(
         gradus_fixed_local_conflict_throuhput.append((host_num, thoughput))
         gradus_fixed_local_conflict_abort_rate.append((host_num, abort_rate))
 
-    tigon_fixed_local_conflict_throuhput = list()
-    tigon_fixed_local_conflict_abort_rate = list()
-    for host_num, group in groupby(tigon_fixed_local_conflict, lambda r: r.host_num):
-        throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
-        thoughput = sum(throughputs)
-        abort_rate = statistics.mean(abort_rates)
+    # tigon_fixed_local_conflict_throuhput = list()
+    # tigon_fixed_local_conflict_abort_rate = list()
+    # for host_num, group in groupby(tigon_fixed_local_conflict, lambda r: r.host_num):
+    #     throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
+    #     thoughput = sum(throughputs)
+    #     abort_rate = statistics.mean(abort_rates)
 
-        tigon_fixed_local_conflict_throuhput.append((host_num, thoughput))
-        tigon_fixed_local_conflict_abort_rate.append((host_num, abort_rate))
+    #     tigon_fixed_local_conflict_throuhput.append((host_num, thoughput))
+    #     tigon_fixed_local_conflict_abort_rate.append((host_num, abort_rate))
 
     os.makedirs(output_dir, exist_ok=True)
 
-    assert len(gradus_fixed_local_conflict_throuhput) == len(tigon_fixed_local_conflict_throuhput)
+    # assert len(gradus_fixed_local_conflict_throuhput) == len(tigon_fixed_local_conflict_throuhput)
 
     host_num = [record[0] for record in gradus_fixed_local_conflict_throuhput]
     throughput = [
         ([record[1] for record in gradus_fixed_local_conflict_throuhput], "Ownership"),
-        ([record[1] for record in tigon_fixed_local_conflict_throuhput], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_local_conflict_throuhput], "TwoPLPasha"),
     ]
     abort_rate = [
         ([record[1] for record in gradus_fixed_local_conflict_abort_rate], "Ownership"),
-        ([record[1] for record in tigon_fixed_local_conflict_abort_rate], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_local_conflict_abort_rate], "TwoPLPasha"),
     ]
 
     assert len(host_num) == len(throughput[0][0]) == len(throughput[1][0])
@@ -183,17 +183,17 @@ def plot_fix_total_worker_num(
         and record.neworder_ratio == neworder_ratio
         and record.payment_ratio == payment_ratio
     ]
-    tigon_fixed_total_worker_num = [
-        record
-        for record in records
-        if record.protocol == "TwoPLPasha"
-        and record.worker_num * record.host_num == total_worker_num
-        and record.neworder_ratio == neworder_ratio
-        and record.payment_ratio == payment_ratio
-    ]
+    # tigon_fixed_total_worker_num = [
+    #     record
+    #     for record in records
+    #     if record.protocol == "TwoPLPasha"
+    #     and record.worker_num * record.host_num == total_worker_num
+    #     and record.neworder_ratio == neworder_ratio
+    #     and record.payment_ratio == payment_ratio
+    # ]
 
     gradus_fixed_total_worker_num.sort(key=lambda r: (r.host_num, r.host_id))
-    tigon_fixed_total_worker_num.sort(key=lambda r: (r.host_num, r.host_id))
+    # tigon_fixed_total_worker_num.sort(key=lambda r: (r.host_num, r.host_id))
 
     gradus_fixed_total_worker_num_throuhput = list()
     gradus_fixed_total_worker_num_abort_rate = list()
@@ -205,30 +205,30 @@ def plot_fix_total_worker_num(
         gradus_fixed_total_worker_num_throuhput.append((host_num, thoughput))
         gradus_fixed_total_worker_num_abort_rate.append((host_num, abort_rate))
 
-    tigon_fixed_total_worker_num_throuhput = list()
-    tigon_fixed_total_worker_num_abort_rate = list()
-    for host_num, group in groupby(tigon_fixed_total_worker_num, lambda r: r.host_num):
-        throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
-        thoughput = sum(throughputs)
-        abort_rate = statistics.mean(abort_rates)
+    # tigon_fixed_total_worker_num_throuhput = list()
+    # tigon_fixed_total_worker_num_abort_rate = list()
+    # for host_num, group in groupby(tigon_fixed_total_worker_num, lambda r: r.host_num):
+    #     throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
+    #     thoughput = sum(throughputs)
+    #     abort_rate = statistics.mean(abort_rates)
 
-        tigon_fixed_total_worker_num_throuhput.append((host_num, thoughput))
-        tigon_fixed_total_worker_num_abort_rate.append((host_num, abort_rate))
+    #     tigon_fixed_total_worker_num_throuhput.append((host_num, thoughput))
+    #     tigon_fixed_total_worker_num_abort_rate.append((host_num, abort_rate))
 
     os.makedirs(output_dir, exist_ok=True)
-    assert len(gradus_fixed_total_worker_num_throuhput) == len(tigon_fixed_total_worker_num_throuhput)
+    # assert len(gradus_fixed_total_worker_num_throuhput) == len(tigon_fixed_total_worker_num_throuhput)
 
     host_num = [record[0] for record in gradus_fixed_total_worker_num_throuhput]
     throughput = [
         ([record[1] for record in gradus_fixed_total_worker_num_throuhput], "Ownership"),
-        ([record[1] for record in tigon_fixed_total_worker_num_throuhput], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_total_worker_num_throuhput], "TwoPLPasha"),
     ]
     abort_rate = [
         ([record[1] for record in gradus_fixed_total_worker_num_abort_rate], "Ownership"),
-        ([record[1] for record in tigon_fixed_total_worker_num_abort_rate], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_total_worker_num_abort_rate], "TwoPLPasha"),
     ]
 
-    assert len(host_num) == len(throughput[0][0]) == len(throughput[1][0])
+    # assert len(host_num) == len(throughput[0][0]) == len(throughput[1][0])
 
     plot_line_chart(
         title=f"TPCC Throughput-Host Number({neworder_ratio}/{payment_ratio})(fix total worker num={total_worker_num})",
@@ -264,16 +264,16 @@ def plot_fix_host_num_and_worker_num(
         and record.host_num == host_num
         and record.worker_num == worker_num
     ]
-    tigon_fixed_host_num_and_worker_num = [
-        record
-        for record in records
-        if record.protocol == "TwoPLPasha"
-        and record.host_num == host_num
-        and record.worker_num == worker_num
-    ]
+    # tigon_fixed_host_num_and_worker_num = [
+    #     record
+    #     for record in records
+    #     if record.protocol == "TwoPLPasha"
+    #     and record.host_num == host_num
+    #     and record.worker_num == worker_num
+    # ]
 
     gradus_fixed_host_num_and_worker_num.sort(key=lambda r: (r.neworder_ratio, r.payment_ratio))
-    tigon_fixed_host_num_and_worker_num.sort(key=lambda r: (r.neworder_ratio, r.payment_ratio))
+    # tigon_fixed_host_num_and_worker_num.sort(key=lambda r: (r.neworder_ratio, r.payment_ratio))
 
     gradus_fixed_host_num_and_worker_num_throuhput = list()
     gradus_fixed_host_num_and_worker_num_abort_rate = list()
@@ -287,32 +287,32 @@ def plot_fix_host_num_and_worker_num(
         gradus_fixed_host_num_and_worker_num_throuhput.append((neworder_payment_ratio, throughput))
         gradus_fixed_host_num_and_worker_num_abort_rate.append((neworder_payment_ratio, abort_rate))
 
-    tigon_fixed_host_num_and_worker_num_throuhput = list()
-    tigon_fixed_host_num_and_worker_num_abort_rate = list()
-    for neworder_payment_ratio, group in groupby(
-        tigon_fixed_host_num_and_worker_num, lambda r: (r.neworder_ratio, r.payment_ratio)
-    ):
-        throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
-        throughput = sum(throughputs)
-        abort_rate = statistics.mean(abort_rates)
+    # tigon_fixed_host_num_and_worker_num_throuhput = list()
+    # tigon_fixed_host_num_and_worker_num_abort_rate = list()
+    # for neworder_payment_ratio, group in groupby(
+    #     tigon_fixed_host_num_and_worker_num, lambda r: (r.neworder_ratio, r.payment_ratio)
+    # ):
+    #     throughputs, abort_rates = map(list, zip(*[(record.throughput, record.abort_rate) for record in group]))
+    #     throughput = sum(throughputs)
+    #     abort_rate = statistics.mean(abort_rates)
 
-        tigon_fixed_host_num_and_worker_num_throuhput.append((neworder_payment_ratio, throughput))
-        tigon_fixed_host_num_and_worker_num_abort_rate.append((neworder_payment_ratio, abort_rate))
+    #     tigon_fixed_host_num_and_worker_num_throuhput.append((neworder_payment_ratio, throughput))
+    #     tigon_fixed_host_num_and_worker_num_abort_rate.append((neworder_payment_ratio, abort_rate))
 
     os.makedirs(output_dir, exist_ok=True)
-    assert len(gradus_fixed_host_num_and_worker_num_throuhput) == len(tigon_fixed_host_num_and_worker_num_throuhput)
+    # assert len(gradus_fixed_host_num_and_worker_num_throuhput) == len(tigon_fixed_host_num_and_worker_num_throuhput)
 
     neworder_payment_ratio = [f"{record[0][0]}/{record[0][1]}" for record in gradus_fixed_host_num_and_worker_num_throuhput]
     throughput = [
         ([record[1] for record in gradus_fixed_host_num_and_worker_num_throuhput], "Ownership"),
-        ([record[1] for record in tigon_fixed_host_num_and_worker_num_throuhput], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_host_num_and_worker_num_throuhput], "TwoPLPasha"),
     ]
     abort_rate = [
         ([record[1] for record in gradus_fixed_host_num_and_worker_num_abort_rate], "Ownership"),
-        ([record[1] for record in tigon_fixed_host_num_and_worker_num_abort_rate], "TwoPLPasha"),
+        # ([record[1] for record in tigon_fixed_host_num_and_worker_num_abort_rate], "TwoPLPasha"),
     ]
 
-    assert len(neworder_payment_ratio) == len(throughput[0][0]) == len(throughput[1][0])
+    # assert len(neworder_payment_ratio) == len(throughput[0][0]) == len(throughput[1][0])
 
     plot_line_chart(
         title=f"TPCC Throughput-NP Ratio Number(host num={host_num}, worker num={worker_num})",
@@ -341,8 +341,8 @@ if __name__ == "__main__":
 
     records: list[TPCCRecord] = parse_log_files(args.log_dir)
 
-    for neworder_ratio, payment_ratio in [(0, 0), (10, 15), (20, 30), (30, 45), (40, 60), (60, 75), (80, 90)]:
-        plot_fix_total_worker_num(32, neworder_ratio, payment_ratio, records, output_dir=args.output_dir)
+    for neworder_ratio, payment_ratio in [(0, 0), (10, 15), (20, 30), (30, 45), (40, 60), (50, 75), (60, 90)]:
+        plot_fix_total_worker_num(16, neworder_ratio, payment_ratio, records, output_dir=args.output_dir)
     for host_num, worker_num in [(2, 16), (4, 8), (8, 4), (16, 2)]:
         plot_fix_host_num_and_worker_num(host_num, worker_num, records, output_dir=args.output_dir)
 

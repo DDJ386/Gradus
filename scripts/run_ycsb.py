@@ -1,11 +1,5 @@
-import os
-import pathlib
 from string import Template
-import time
-import subprocess as sp
-import typing
 from utilities import kill_exps, clear_cxl_memory, launch_processes
-import resource
 
 
 def run_ycsb(
@@ -53,13 +47,14 @@ def run_ycsb(
         f"--cross_ratio={cross_ratio}",
         f"--zipf={zipf_theta}",
         f"--keys={num_key}",
+        f"--track_path=results/tracks/ycsb_{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_{query_type}_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}",
     ]
     cmd.extend(extra_args or [])
     print("Running ycsb...")
     
     logfile_dir = "results/logs/tpcc/"
 
-    logfile_name = Template(f"{protocol}_hn{host_num}_w{worker_num}_h${{host_id}}_{query_type}.log")
+    logfile_name = Template(f"{protocol}_hn{host_num}_w{worker_num}_h${{host_id}}_{query_type}_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}.log")
 
     launch_processes(
         cmd,

@@ -1,12 +1,4 @@
-import os
-import time
-import signal
-import subprocess as sp
-import typing
-import resource
-import pathlib
 from string import Template
-
 from utilities import kill_exps, clear_cxl_memory, launch_processes
 
 
@@ -51,13 +43,14 @@ def run_tpcc(
         f"--query={query_type}",
         f"--neworder_dist={neworder_remote_ratio}",
         f"--payment_dist={payment_remote_ratio}",
+        f"--track_path=results/tracks/tpcc_{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_{query_type}_n{neworder_remote_ratio}_p{payment_remote_ratio}",
     ]
     cmd.extend(extra_args or [])
     print("Running tpcc...")
 
     logfile_dir = "results/logs/tpcc/"
 
-    logfile_name = Template(f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_n{neworder_remote_ratio}_p{payment_remote_ratio}.log")
+    logfile_name = Template(f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}_n{neworder_remote_ratio}_p{payment_remote_ratio}.log")
     
     launch_processes(
         cmd,
@@ -116,9 +109,9 @@ if __name__ == "__main__":
     kill_exps()
     clear_cxl_memory()
     run_tpcc(
-        host_num=3,
+        host_num=16,
         worker_num=2,
-        partition_num=6,
+        partition_num=16,
         log_path="",
         wal_group_commit_time=0,
         wal_group_commit_size=0,
