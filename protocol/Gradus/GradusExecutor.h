@@ -294,8 +294,8 @@ template <class Workload> class GradusExecutor : public Worker {
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                            << ", pendingResponses: " << txn.pendingResponses;
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-                MessageFactoryType::new_scan_request_message(*(this->messages[coordinatorID]), *table, min_key, max_key,
-                                                             limit, key_offset);
+                txn.network_size += MessageFactoryType::new_scan_request_message(
+                    *(this->messages[coordinatorID]), *table, min_key, max_key, limit, key_offset);
                 return true;
             }
             DCHECK(false) << "Should never reach here.";
