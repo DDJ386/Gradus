@@ -803,7 +803,10 @@ class BPlusTree {
         }
     }
 
-    ~BPlusTree() { destroy(root_.load()); }
+    ~BPlusTree() { 
+        // something wrong in destory function, so just leak memory here
+        // destroy(root_.load()); 
+    }
 
     int intRand(const int& min, const int& max) {
         static thread_local std::mt19937 generator;
