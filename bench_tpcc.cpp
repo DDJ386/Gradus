@@ -13,6 +13,7 @@
 #include <string>
 
 DEFINE_bool(operation_replication, false, "use operation replication");
+DEFINE_bool(check_consistency, false, "check consistency after the benchmark");
 DEFINE_string(query, "neworder", "tpcc query, mixed, neworder, payment, test");
 DEFINE_int32(neworder_dist, 10, "new order distributed.");
 DEFINE_int32(payment_dist, 15, "payment distributed.");

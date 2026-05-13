@@ -328,6 +328,8 @@ class Database {
     }
 
     void check_consistency(const ContextType& context) {
+        if (!context.check_consistency) 
+            return;
         DLOG(INFO) << "Checking database consistency...";
         auto partitioner = PartitionerFactory::create_partitioner(context.partitioner, context.coordinator_id,
                                                                   context.coordinator_num);

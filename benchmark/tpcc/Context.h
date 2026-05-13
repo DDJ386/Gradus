@@ -68,6 +68,8 @@ class Context : public star::Context {
         auto D_NUM = 10;
         return ID % (granules_per_partition - (W_NUM + 1) - (D_NUM + 1));
     }
+
+    bool check_consistency = false;
 };
 } // namespace tpcc
 } // namespace star
