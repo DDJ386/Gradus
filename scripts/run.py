@@ -43,15 +43,15 @@ def run(host_num: int, worker_num: int, partition_num: int, protocol: str,neword
 
 for neworder_remote_ratio, payment_remote_ratio in [(0,0), (10, 15), (20, 30), (30, 45), (40, 60), (50, 75), (60, 90)]:
 
-    run(host_num=1, worker_num=16, partition_num=16, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
+    run(host_num=1, worker_num=16, partition_num=8, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
     
-    run(host_num=2, worker_num=8, partition_num=16, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
+    run(host_num=2, worker_num=8, partition_num=8, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
 
-    run(host_num=4, worker_num=4, partition_num=16, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
+    run(host_num=4, worker_num=4, partition_num=8, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
 
-    run(host_num=8, worker_num=2, partition_num=16, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
+    run(host_num=8, worker_num=2, partition_num=8, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
 
-    run(host_num=16, worker_num=1, partition_num=16, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
+    # run(host_num=16, worker_num=1, partition_num=16, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
 
     # run(host_num=16, worker_num=1, partition_num=16, protocol="Gradus", neworder_remote_ratio=neworder_remote_ratio, payment_remote_ratio=payment_remote_ratio)
 

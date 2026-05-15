@@ -47,7 +47,6 @@ def run_ycsb(
         f"--cross_ratio={cross_ratio}",
         f"--zipf={zipf_theta}",
         f"--keys={num_key}",
-        f"--track_path=results/tracks/ycsb_{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_{query_type}_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}",
     ]
     cmd.extend(extra_args or [])
     print("Running ycsb...")

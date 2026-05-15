@@ -36,11 +36,6 @@ def launch_processes(
     extra_timeout: int = 60,
     debug: bool = False,
 ):
-    if debug:
-        resource.setrlimit(resource.RLIMIT_CORE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
-    else:
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-
     os.makedirs(logfile_dir, exist_ok=True)
 
     processes: list[sp.Popen] = []
