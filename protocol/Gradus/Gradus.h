@@ -292,6 +292,10 @@ template <class Database> class Gradus {
             if (partitioner.has_master_partition(partitionId)) {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
                 std::shared_lock lg(lmeta);
+                if (!lmeta.is_valid()) {
+                    txn.abort_read_validation = true;
+                    return true;
+                }
                 if (!lmeta.has_ownership(this->context.coordinator_id)) {
                     txn.abort_read_validation = true;
                     return true;
@@ -307,6 +311,10 @@ template <class Database> class Gradus {
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
                 std::shared_lock lg(rmeta);
+                if (!rmeta.is_valid()) {
+                    txn.abort_read_validation = true;
+                    return true;
+                }
                 if (rmeta.get_ownership() < GradusMetadataRemote::Ownership::SHARED) {
                     txn.abort_read_validation = true;
                     return true;
@@ -437,12 +445,21 @@ template <class Database> class Gradus {
                     if (lmeta.has_ownership(coordinator_id) && lmeta.ownership_count() == 1) {
                         // if there is no other sharer, we can directly upgrade to exclusive ownership without sending
                         // invalidation messages
-                        return lmeta.try_set_exclusive();
+                        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+                            return false;
+                        }
+                        lmeta.set_exclusive();
+                        return true;
                     }
                     if (lmeta.ownership_count() == 0) {
                         // if there is no current owner, we can directly acquire the ownership without sending
                         // invalidation messages
-                        return lmeta.try_set_ownership(coordinator_id) && lmeta.try_set_exclusive();
+                        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+                            return false;
+                        }
+                        lmeta.set_ownership(coordinator_id);
+                        lmeta.set_exclusive();
+                        return true;
                     }
                     return false;
                 }();
@@ -580,7 +597,6 @@ template <class Database> class Gradus {
                 auto value = writeKey.get_value();
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
 
-                CHECK(lmeta.has_ownership(this->context.coordinator_id) && lmeta.is_exclusive());
                 CHECK(lmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
@@ -598,7 +614,6 @@ template <class Database> class Gradus {
                 auto value = writeKey.get_value();
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
 
-                CHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE);
                 CHECK(rmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
@@ -655,8 +670,6 @@ template <class Database> class Gradus {
                 auto meta = deleteKey.get_meta();
                 CHECK(meta != nullptr);
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-
-                CHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE);
                 CHECK(rmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
@@ -696,19 +709,12 @@ template <class Database> class Gradus {
                 write_back_timer.end();
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-                CHECK(insertKey.get_write_lock_bit());
-                CHECK(rmeta.get_ownership() == GradusMetadataRemote::Ownership::EXCLUSIVE);
-                CHECK(rmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 table->update(key, insertKey.get_value());
                 rmeta.store_tid(txn.commit_tid);
                 rmeta.set_valid(true);
                 write_back_timer.end();
-
-                ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-                rmeta.unlock_row();
-                unlock_timer.end();
             }
         }
 

@@ -425,13 +425,7 @@ class GradusMessageHandler {
 
         if (lmeta.is_shared()) {
             Message& responseMessage = *(messages[source_node_id]);
-            if (!lmeta.try_set_ownership(source_node_id)) {
-                DLOG(INFO) << "Failed to set ownership for shared read request for table_id: " << table.tableID()
-                           << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
-                txn->network_size +=
-                    GradusMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
-                return;
-            }
+            lmeta.set_ownership(source_node_id);
             CHECK(lmeta.has_ownership(source_node_id));
             txn->network_size += GradusMessageFactory::new_read_response_message(
                 responseMessage, table, true, tid, cxl_value_offset, key_offset);
@@ -464,21 +458,8 @@ class GradusMessageHandler {
 
         // If we have the ownership and the row is not locked, we transfer the ownership to the requester and respond
         // with the value
-        if (!lmeta.try_set_shared()) {
-            DLOG(INFO) << "Failed to set shared ownership for read request for table_id: " << table.tableID()
-                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
-            txn->network_size +=
-                GradusMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
-            return;
-        }
-
-        if (!lmeta.try_set_ownership(source_node_id)) {
-            DLOG(INFO) << "Failed to set ownership for read request for table_id: " << table.tableID()
-                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
-            txn->network_size +=
-                GradusMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
-            return;
-        }
+        lmeta.set_shared();
+        lmeta.set_ownership(source_node_id);
         CHECK(lmeta.has_ownership(source_node_id));
         GradusHelper::clflush(ldata, value_size);
         txn->network_size += GradusMessageFactory::new_read_response_message(
@@ -545,12 +526,13 @@ class GradusMessageHandler {
 
         auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
         std::unique_lock lg(rmeta);
-        if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::SHARED)) {
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
             DLOG(INFO) << "Failed to set ownership for read response for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
             txn->abort_ownership = true;
             return;
         }
+        rmeta.set_ownership(GradusMetadataRemote::Ownership::SHARED);
         rmeta.set_tid_from_message(tid);
         auto read_tid = GradusHelper::read(rmeta, rw_key.get_value(), data_ptr, value_size);
         rw_key.set_meta(meta);
@@ -622,21 +604,13 @@ class GradusMessageHandler {
             }
             lmeta.set_pending(pending);
             if (lmeta.has_ownership(self)) {
-                if (!lmeta.try_reset_ownership(self)) {
-                    Message& responseMessage = *(messages[source_node_id]);
-                    txn->network_size += GradusMessageFactory::new_write_response_message(
-                        responseMessage, table, false, 0, 0, key_offset);
-                    return;
-                }
+                lmeta.reset_ownership(self);
                 GradusHelper::clflush(ldata, value_size);
             }
             if (pending == 0) {
                 Message& responseMessage = *(messages[source_node_id]);
-                if (!lmeta.try_set_ownership(source_node_id) || !lmeta.try_set_exclusive()) {
-                    txn->network_size += GradusMessageFactory::new_write_response_message(
-                        responseMessage, table, false, 0, 0, key_offset);
-                    return;
-                }
+                lmeta.set_ownership(source_node_id);
+                lmeta.set_exclusive();
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
                 txn->network_size += GradusMessageFactory::new_write_response_message(
                     responseMessage, table, true, tid, cxl_value_offset, key_offset);
@@ -665,12 +639,9 @@ class GradusMessageHandler {
 
             Message& responseMessage = *(messages[source_node_id]);
 
-            if (!lmeta.try_reset_ownership(self) || !lmeta.try_set_ownership(source_node_id)
-                || !lmeta.try_set_exclusive()) {
-                txn->network_size +=
-                    GradusMessageFactory::new_write_response_message(responseMessage, table, false, 0, 0, key_offset);
-                return;
-            }
+            lmeta.reset_ownership(self);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
             CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
             GradusHelper::clflush(ldata, value_size);
             txn->network_size += GradusMessageFactory::new_write_response_message(
@@ -736,13 +707,15 @@ class GradusMessageHandler {
         auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
 
         std::unique_lock lg(rmeta);
-        if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE) || !rmeta.try_lock_row()) {
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
             DLOG(INFO) << "Aborting txn: " << txn->transaction_id
                        << " due to lock failure in write response handler for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(wkey);
             txn->abort_lock = true;
             return;
         }
+        rmeta.set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE);
+        rmeta.lock_row();
         rmeta.store_tid(tid);
         rw_key.set_write_lock_bit();
         rw_key.set_meta(meta);
@@ -936,8 +909,8 @@ class GradusMessageHandler {
         {
             std::unique_lock lg(lmeta);
             lmeta.set_valid(true);
-            bool ownership_success = lmeta.try_set_ownership(source_node_id) && lmeta.try_set_exclusive();
-            CHECK(ownership_success);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
         }
 
         uint64_t tid = lmeta.load_tid();
@@ -1001,19 +974,10 @@ class GradusMessageHandler {
         rw_key.set_materialized();
 
         auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-        {
-            std::unique_lock lg(rmeta);
-            rmeta.set_valid(true);
-            bool lock_success =
-                rmeta.try_set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE) && rmeta.try_lock_row();
-            if (!lock_success) {
-                txn->abort_insert = true;
-                return;
-            }
-            rmeta.store_tid(tid);
-        }
-
-        rw_key.set_write_lock_bit();
+        std::unique_lock lg(rmeta);
+        rmeta.set_valid(true);
+        rmeta.set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE);
+        rmeta.store_tid(tid);
     }
 
     static void delete_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -1078,21 +1042,12 @@ class GradusMessageHandler {
             }
             lmeta.set_pending(pending);
             if (lmeta.has_ownership(self)) {
-                if (!lmeta.try_reset_ownership(self)) {
-                    Message& responseMessage = *(messages[source_node_id]);
-                    txn->network_size += GradusMessageFactory::new_delete_response_message(
-                        responseMessage, table, false, 0, 0, key_offset);
-                    return;
-                }
+                lmeta.reset_ownership(self);
                 GradusHelper::clflush(ldata, value_size);
             }
             if (pending == 0) {
-                if (!lmeta.try_set_ownership(source_node_id) || !lmeta.try_set_exclusive()) {
-                    Message& responseMessage = *(messages[source_node_id]);
-                    txn->network_size += GradusMessageFactory::new_delete_response_message(
-                        responseMessage, table, false, 0, 0, key_offset);
-                    return;
-                }
+                lmeta.set_ownership(source_node_id);
+                lmeta.set_exclusive();
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
                 Message& responseMessage = *(messages[source_node_id]);
                 txn->network_size += GradusMessageFactory::new_delete_response_message(
@@ -1121,12 +1076,9 @@ class GradusMessageHandler {
             }
 
             Message& responseMessage = *(messages[source_node_id]);
-            if (!lmeta.try_reset_ownership(self) || !lmeta.try_set_ownership(source_node_id)
-                || !lmeta.try_set_exclusive()) {
-                txn->network_size += GradusMessageFactory::new_delete_response_message(
-                    responseMessage, table, false, 0, 0, key_offset);
-                return;
-            }
+            lmeta.reset_ownership(self);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
             CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
             GradusHelper::clflush(ldata, value_size);
             txn->network_size += GradusMessageFactory::new_delete_response_message(
@@ -1194,13 +1146,15 @@ class GradusMessageHandler {
 
         auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
         std::unique_lock lg(rmeta);
-        if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE) || !rmeta.try_lock_row()) {
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
             DLOG(INFO) << "Aborting txn: " << txn->transaction_id
                        << " due to lock failure in delete response handler for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(wkey);
             txn->abort_lock = true;
             return;
         }
+        rmeta.set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE);
+        rmeta.lock_row();
         rmeta.store_tid(tid);
         rw_key.set_write_lock_bit();
         rw_key.set_meta(meta);
@@ -1303,12 +1257,6 @@ class GradusMessageHandler {
         }
 
         auto& rmeta = *static_cast<GradusMetadataRemote*>(meta_ptr);
-        if (rmeta.is_locked()) {
-            Message& responseMessage = *(messages[source_node_id]);
-            txn->network_size += GradusMessageFactory::new_invalidate_response_message(
-                responseMessage, table, false, 0, 0, req_type, lmeta_ptr, origin_node_id, key_offset);
-            return;
-        }
 
         void* rdata = static_cast<void*>(data_ptr);
         uint64_t value_offset = cxl_pointer_to_offset(rdata);
@@ -1323,19 +1271,9 @@ class GradusMessageHandler {
         }
         if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::EXCLUSIVE) {
             if (shared) {
-                if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::SHARED)) {
-                    Message& responseMessage = *(messages[source_node_id]);
-                    txn->network_size += GradusMessageFactory::new_invalidate_response_message(
-                        responseMessage, table, false, 0, 0, req_type, lmeta_ptr, origin_node_id, key_offset);
-                    return;
-                }
+                rmeta.set_ownership(GradusMetadataRemote::Ownership::SHARED);
             } else {
-                if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::NONE)) {
-                    Message& responseMessage = *(messages[source_node_id]);
-                    txn->network_size += GradusMessageFactory::new_invalidate_response_message(
-                        responseMessage, table, false, 0, 0, req_type, lmeta_ptr, origin_node_id, key_offset);
-                    return;
-                }
+                rmeta.set_ownership(GradusMetadataRemote::Ownership::NONE);
                 GradusHelper::clflush(rdata, value_size);
             }
             auto tid = rmeta.load_tid();
@@ -1344,15 +1282,9 @@ class GradusMessageHandler {
                 responseMessage, table, true, tid, value_offset, req_type, lmeta_ptr, origin_node_id, key_offset);
         } else { // the ownership is SHARED or NONE
             if (shared) {
-                if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::SHARED)) {
-                    // Should never faild here
-                    CHECK(false);
-                }
+                rmeta.set_ownership(GradusMetadataRemote::Ownership::SHARED);
             } else {
-                if (!rmeta.try_set_ownership(GradusMetadataRemote::Ownership::NONE)) {
-                    // Should never faild here
-                    CHECK(false);
-                }
+                rmeta.set_ownership(GradusMetadataRemote::Ownership::NONE);
                 GradusHelper::clflush(rdata, value_size);
             }
             auto tid = rmeta.load_tid();
@@ -1402,20 +1334,18 @@ class GradusMessageHandler {
                    << ", success: " << success << ", req_type: " << static_cast<uint64_t>(req_type)
                    << ", key_offset:" << key_offset;
 
-        CHECK(!lmeta.is_row_locked());
         std::unique_lock lg(lmeta);
+        CHECK(!lmeta.is_row_locked());
+        CHECK(lmeta.is_valid());
         if (shared) {
             lmeta.dec_pending();
             if (lmeta.get_pending() > 0) {
                 return;
             }
-            if (!success) {
-                DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
-                           << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-            }
 
-            success = success && lmeta.try_set_shared() && lmeta.try_set_ownership(origin_node_id);
             if (success) {
+                lmeta.set_shared();
+                lmeta.set_ownership(origin_node_id);
                 lmeta.store_tid(tid);
             }
 
@@ -1449,27 +1379,18 @@ class GradusMessageHandler {
             readKey.set_tid(tid);
         } else {
             if (success) {
-                if (!lmeta.try_reset_ownership(source_node_id)) {
-                    CHECK(false);
-                }
+                lmeta.reset_ownership(source_node_id);
             }
 
             lmeta.dec_pending();
             if (lmeta.get_pending() > 0) {
                 return;
             }
-            if (!success) {
-                DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
-                           << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-            }
 
-            success = success && lmeta.try_set_ownership(origin_node_id) && lmeta.try_set_exclusive();
             if (success) {
+                lmeta.set_ownership(origin_node_id);
+                lmeta.set_exclusive();
                 lmeta.store_tid(tid);
-            }
-
-            if (!success) {
-                DCHECK(lmeta.is_row_locked() || !lmeta.is_valid() || lmeta.ownership_count() > 1);
             }
 
             if (origin_node_id != txn->coordinator_id) {

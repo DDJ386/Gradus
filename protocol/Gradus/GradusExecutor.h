@@ -108,20 +108,16 @@ template <class Workload> class GradusExecutor : public Worker {
                         return false;
                     }
 
-                    if (!lmeta.has_ownership(this->coordinator_id)) {
-                        if (!lmeta.try_set_ownership(this->coordinator_id)) {
-                            // If we fail to set the ownership, it means that there is another concurrent transaction
-                            // has set the ownership.
-                            txn.abort_ownership = true;
-                            return false;
-                        }
-                    }
-
                     while (lmeta.is_row_locked()) {
                         lg.unlock();
                         process_request();
                         lg.lock();
                     }
+
+                    if (!lmeta.has_ownership(this->coordinator_id)) {
+                        lmeta.set_ownership(this->coordinator_id);
+                    }
+
                     // If this node has the read(or higher) ownership, read it locally
                     auto tid = GradusHelper::read(lmeta, value, data, value_size);
                     txn.readSet[key_offset].set_meta(meta);

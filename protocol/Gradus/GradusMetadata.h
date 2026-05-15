@@ -50,23 +50,16 @@ struct GradusMetadataLocal {
     ///////////////////////////////////////////////////////////////////////////////
 
     [[nodiscard]] bool try_lock_row() {
+        assert_write_latched();
         auto expected = atomic_word.load(relaxed);
         while (true) {
             if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
                 // already locked
                 return false;
             }
-            if ((expected & (OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET)) == 0) {
-                // no ownership, cannot acquire lock
-                return false;
-            }
-            if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-                // invalid, cannot acquire lock
-                return false;
-            }
             const auto desired = expected | (LOCK_MASK << LOCK_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                CHECK(ownership_count() == 1);
+                CHECK(std::popcount((desired >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK) == 1);
                 return true;
             }
         }
@@ -206,54 +199,51 @@ struct GradusMetadataLocal {
         }
     }
 
-    [[nodiscard]] bool is_shared() const { return !is_exclusive(); }
+    [[nodiscard]] bool is_shared() const {
+        assert_read_latched();
+        return !((atomic_word.load(acquire) >> OWNERSHIP_TYPE_OFFSET) & OWNERSHIP_TYPE_MASK);
+    }
 
     [[nodiscard]] bool is_exclusive() const {
+        assert_read_latched();
         return ((atomic_word.load(acquire) >> OWNERSHIP_TYPE_OFFSET) & OWNERSHIP_TYPE_MASK);
     }
 
-    [[nodiscard]] bool try_set_shared() {
+    void set_shared() {
+        assert_write_latched();
+        assert_valid();
+        assert_unlocked();
+
         auto expected = atomic_word.load(relaxed);
-        while ((expected & (LOCK_MASK << LOCK_OFFSET)) == 0) {
+        while (true) {
+            CHECK((expected & (PENDING_MASK << PENDING_OFFSET)) == 0);
             if ((expected & (OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET)) == 0) {
-                // unlocked and the ownership is shared;
-                return true;
-            }
-            if (!is_ownership_editable(expected)) {
-                return false;
-            }
-            if (expected & (PENDING_MASK << PENDING_OFFSET)) {
-                // there is already a pending request, cannot set ownership to shared
-                return false;
+                return;
             }
             const auto desired = expected & ~(OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                return true;
+                return;
             }
         }
-        return false;
     }
 
-    [[nodiscard]] bool try_set_exclusive() {
+    void set_exclusive() {
+        assert_write_latched();
+        assert_valid();
+        assert_unlocked();
+
         auto expected = atomic_word.load(relaxed);
-        while (std::popcount(expected & (OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET)) <= 1) {
+        while (true) {
+            CHECK((expected & (PENDING_MASK << PENDING_OFFSET)) == 0);
+            CHECK(std::popcount((expected >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK) <= 1);
             if ((expected & (OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET)) != 0) {
-                // already exclusive
-                return true;
-            }
-            if (!is_ownership_editable(expected)) {
-                return false;
-            }
-            if (expected & (PENDING_MASK << PENDING_OFFSET)) {
-                // there is already a pending request, cannot set ownership to exclusive
-                return false;
+                return;
             }
             const auto desired = expected | (OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                return true;
+                return;
             }
         }
-        return false;
     }
 
     uint64_t load_tid() const {
@@ -267,69 +257,67 @@ struct GradusMetadataLocal {
     // Used when hydrating metadata state from incoming messages.
     void set_tid_from_message(uint64_t tid) { ts_word.store_tid(tid); }
 
-    std::size_t ownership_count() const { return std::popcount(get_ownership()); }
+    std::size_t ownership_count() const {
+        assert_read_latched();
+        return std::popcount(get_ownership());
+    }
 
     std::size_t ownership_size() const { return ownership_capacity; }
 
     uint16_t get_ownership() const {
+        assert_read_latched();
         return (atomic_word.load(acquire) >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK;
     }
 
-    [[nodiscard]] bool has_ownership(std::size_t node_id) const { return get_ownership() & (1U << node_id); }
-
-    [[nodiscard]] bool try_set_ownership(std::size_t node_id) {
-        CHECK(node_id < ownership_capacity);
-        auto expected = atomic_word.load(acquire);
-        while (true) {
-            if (expected & (1U << (OWNERSHIP_BITS_OFFSET + node_id))) {
-                // already has the ownership
-                return true;
-            }
-            if (!is_ownership_editable(expected)) {
-                return false;
-            }
-            if ((expected & (OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET)) != 0
-                && std::popcount(expected & (OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET)) == 1) {
-                // already exclusive, cannot set ownership
-                return false;
-            }
-            const auto desired = expected | (1U << (OWNERSHIP_BITS_OFFSET + node_id));
-            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                return true;
-            }
-        }
-        return false;
+    [[nodiscard]] bool has_ownership(std::size_t node_id) const {
+        assert_read_latched();
+        return get_ownership() & (1U << node_id);
     }
 
-    [[nodiscard]] bool try_reset_ownership(std::size_t node_id) {
+    void set_ownership(std::size_t node_id) {
         CHECK(node_id < ownership_capacity);
+        assert_write_latched();
+
         auto expected = atomic_word.load(acquire);
         while (true) {
-            if ((expected & (1U << (OWNERSHIP_BITS_OFFSET + node_id))) == 0) {
-                // already does not have the ownership
-                return true;
+            assert_valid();
+            assert_unlocked();
+            if (expected & (1U << (OWNERSHIP_BITS_OFFSET + node_id))) {
+                return;
             }
-            if (!is_ownership_editable(expected)) {
-                return false;
+            CHECK(!((expected & (OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET)) != 0
+                    && std::popcount((expected >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK) == 1))
+                << "cannot add a second owner while ownership is exclusive";
+            const auto desired = expected | (1U << (OWNERSHIP_BITS_OFFSET + node_id));
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                return;
+            }
+        }
+    }
+
+    void reset_ownership(std::size_t node_id) {
+        CHECK(node_id < ownership_capacity);
+        assert_write_latched();
+
+        auto expected = atomic_word.load(acquire);
+        while (true) {
+            assert_valid();
+            assert_unlocked();
+            if ((expected & (1U << (OWNERSHIP_BITS_OFFSET + node_id))) == 0) {
+                return;
             }
             const auto desired = expected & ~(1U << (OWNERSHIP_BITS_OFFSET + node_id));
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                return true;
+                return;
             }
         }
-        return false;
     }
 
     std::size_t get_owner() const {
-        std::chrono::steady_clock::time_point start_time = std::chrono::steady_clock::now();
-        while (ownership_count() == 0) {
-            __builtin_ia32_pause();
-            if (std::chrono::steady_clock::now() - start_time > std::chrono::milliseconds(100)) {
-                break;
-            }
-        }
-        CHECK(ownership_count() == 1) << get_ownership();
-        return std::countr_zero(get_ownership());
+        assert_read_latched();
+        auto ownership = get_ownership();
+        CHECK(std::popcount(ownership) == 1) << ownership;
+        return std::countr_zero(ownership);
     }
 
   private:
@@ -366,16 +354,22 @@ struct GradusMetadataLocal {
     static constexpr std::size_t ownership_capacity = 16;
     static_assert(ownership_capacity == std::popcount(OWNERSHIP_BITS_MASK));
 
-    bool is_ownership_editable(uint32_t word) const {
-        if ((word & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-            // invalid, cannot edit ownership
-            return false;
-        }
-        if ((word & (LOCK_MASK << LOCK_OFFSET)) != 0) {
-            // locked, cannot edit ownership
-            return false;
-        }
-        return true;
+    void assert_write_latched() const {
+        CHECK((atomic_word.load(acquire) & (WRITTER_BIT << LATCH_OFFSET)) != 0)
+            << "ownership update requires write latch";
+    }
+
+    void assert_read_latched() const {
+        CHECK((atomic_word.load(acquire) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0)
+            << "ownership read requires latch";
+    }
+
+    void assert_valid() const {
+        CHECK((atomic_word.load(acquire) & (IS_VALID_MASK << IS_VALID_OFFSET)) != 0) << "cannot edit ownership of invalid metadata";
+    }
+
+    void assert_unlocked() const {
+        CHECK((atomic_word.load(acquire) & (LOCK_MASK << LOCK_OFFSET)) == 0) << "cannot edit ownership of locked metadata";
     }
 };
 
@@ -404,18 +398,11 @@ struct GradusMetadataRemote {
     // Lock
     ///////////////////////////////////////////////////////////////////////////////
     bool try_lock_row() {
+        assert_write_latched();
         auto expected = atomic_word.load(acquire);
         while (true) {
             if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
                 // already locked
-                return false;
-            }
-            if ((expected & (OWNERSHIP_MASK << OWNERSHIP_OFFSET)) != static_cast<int>(Ownership::EXCLUSIVE)) {
-                // not exclusive, cannot acquire lock
-                return false;
-            }
-            if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-                // invalid, cannot acquire lock
                 return false;
             }
             const auto desired = expected | (LOCK_MASK << LOCK_OFFSET);
@@ -478,14 +465,6 @@ struct GradusMetadataRemote {
                 // exclusively locked, cannot acquire shared latch
                 return false;
             }
-            // if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-            //     // invalid, cannot acquire latch
-            //     return false;
-            // }
-            // if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
-            //     // the record is locked, cannot acquire shared latch
-            //     return false;
-            // }
             if ((expected & (READER_MASK << LATCH_OFFSET)) == (READER_MASK << LATCH_OFFSET)) {
                 // too many shared latch, cannot acquire shared latch
                 return false;
@@ -553,27 +532,26 @@ struct GradusMetadataRemote {
     }
 
     Ownership get_ownership() const {
+        assert_read_latched();
         return static_cast<Ownership>((atomic_word.load(acquire) >> OWNERSHIP_OFFSET) & OWNERSHIP_MASK);
     }
 
-    [[nodiscard]] bool try_set_ownership(Ownership ownership) {
+    void set_ownership(Ownership ownership) {
+        assert_write_latched();
+        assert_valid();
+        assert_unlocked();
+
         auto expected = atomic_word.load(acquire);
         while (true) {
             if ((expected & (OWNERSHIP_MASK << OWNERSHIP_OFFSET)) == static_cast<int>(ownership)) {
-                // already has the ownership
-                return true;
-            }
-            if (expected & (LOCK_MASK << LOCK_OFFSET)) {
-                // locked, cannot edit ownership
-                return false;
+                return;
             }
             const auto desired = (expected & ~(OWNERSHIP_MASK << OWNERSHIP_OFFSET))
                                  | (static_cast<uint32_t>(ownership) << OWNERSHIP_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                return true;
+                return;
             }
         }
-        return false;
     }
 
   private:
@@ -603,6 +581,24 @@ struct GradusMetadataRemote {
 
     static constexpr uint32_t WRITTER_BIT = 0x80;
     static constexpr uint32_t READER_MASK = 0x7f;
+
+    void assert_write_latched() const {
+        CHECK((atomic_word.load(acquire) & (WRITTER_BIT << LATCH_OFFSET)) != 0)
+            << "ownership update requires write latch";
+    }
+
+    void assert_read_latched() const {
+        CHECK((atomic_word.load(acquire) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0)
+            << "ownership read requires latch";
+    }
+
+    void assert_valid() const {
+        CHECK((atomic_word.load(acquire) & (IS_VALID_MASK << IS_VALID_OFFSET)) != 0) << "cannot edit ownership of invalid metadata";
+    }
+
+    void assert_unlocked() const {
+        CHECK((atomic_word.load(acquire) & (LOCK_MASK << LOCK_OFFSET)) == 0) << "cannot edit ownership of locked metadata";
+    }
 };
 
 } // namespace star
