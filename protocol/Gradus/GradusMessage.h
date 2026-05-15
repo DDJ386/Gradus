@@ -942,6 +942,7 @@ class GradusMessageHandler {
 
         uint64_t tid = lmeta.load_tid();
         uint64_t cxl_value_offset = cxl_pointer_to_offset(data_ptr);
+        GradusHelper::clflush(data_ptr, value_size);
         Message& responseMessage = *(messages[source_node_id]);
         txn->network_size += GradusMessageFactory::new_insert_response_message(
             responseMessage, table, true, tid, cxl_value_offset, key_offset);
