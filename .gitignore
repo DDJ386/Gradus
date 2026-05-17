@@ -1,6 +1,7 @@
 .vscode
 .github
 .codex
+.worktrees
 settings.json
 build
 tmp*
