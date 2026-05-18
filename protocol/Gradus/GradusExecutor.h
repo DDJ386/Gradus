@@ -360,19 +360,10 @@ template <class Workload> class GradusExecutor : public Worker {
                 return false;
             }
 
-            // bool acquire_lock = txn.readSet[key_offset].get_write_request_bit();
-            bool acquire_lock = false;
 
             if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::SHARED) {
                 // if we have the ownership, and the ownership is at
                 // least SHARED, then read it locally
-                if (acquire_lock) {
-                    bool lock_success = rmeta.try_lock_row();
-                    if (!lock_success) {
-                        txn.abort_lock = true;
-                        return false;
-                    }
-                }
                 auto tid = GradusHelper::read(rmeta, dest, src, size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
@@ -380,13 +371,8 @@ template <class Workload> class GradusExecutor : public Worker {
             } else {
                 // If do not have the ownership, then send a read request to the primary node
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-                if (acquire_lock) {
-                    txn.network_size += MessageFactoryType::new_write_request_message(*(this->messages[coordinatorID]),
+                txn.network_size += MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]),
                                                                                  *table, key, key_offset);
-                } else {
-                    txn.network_size += MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]),
-                                                                                 *table, key, key_offset);
-                }
 
                 txn.pendingResponses++;
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
