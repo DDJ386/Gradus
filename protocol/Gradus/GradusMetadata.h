@@ -119,18 +119,6 @@ struct GradusMetadataLocal {
                 // already exclusive locked, cannot acquire shared latch
                 return false;
             }
-            // if ((expected & (IS_VALID_MASK << IS_VALID_OFFSET)) == 0) {
-            //     // invalid, cannot acquire latch
-            //     return false;
-            // }
-            // if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
-            //     // the record is locked, cannot acquire shared latch
-            //     return false;
-            // }
-            // if ((expected & (PENDING_MASK << PENDING_OFFSET)) != 0) {
-            //     // there is already pending requests, latch cannot be acquired
-            //     return false;
-            // }
             if ((expected & (READER_MASK << LATCH_OFFSET)) == (READER_MASK << LATCH_OFFSET)) {
                 // already has max shared latch, cannot acquire shared latch
                 return false;
