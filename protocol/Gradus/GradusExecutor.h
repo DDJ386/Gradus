@@ -83,122 +83,9 @@ template <class Workload> class GradusExecutor : public Worker {
                        << ", key ptr: " << key;
 
             if (local_index_read || this->partitioner->has_master_partition(partition_id)) {
-                // local_index_read indicates whether this index is read only, this name is a bit misleading but we keep
-                // it for now to avoid changing too much code.
-
-                // If this node is the primary node
-                if (meta == nullptr || data == nullptr) {
-                    // The record has been deleted by other transaction, so we return false to indicate the read
-                    // failure.
-                    txn.abort_read_validation = true;
-                    return false;
-                }
-                CHECK(meta != nullptr && data != nullptr);
-                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-
-                std::unique_lock lg(lmeta);
-                while (lmeta.is_row_locked()) {
-                    lg.unlock();
-                    process_request();
-                    lg.lock();
-                }
-                if (!lmeta.is_valid()) {
-                    txn.abort_read_validation = true;
-                    return false;
-                }
-
-                if (lmeta.get_pending() != 0) {
-                    txn.abort_ownership = true;
-                    return false;
-                }
-                if (lmeta.has_ownership(this->coordinator_id) || lmeta.is_shared()) {
-                    if (!lmeta.has_ownership(this->coordinator_id)) {
-                        lmeta.set_ownership(this->coordinator_id);
-                    }
-
-                    // If this node has the read(or higher) ownership, read it locally
-                    auto tid = GradusHelper::read(lmeta, value, data, value_size);
-                    txn.readSet[key_offset].set_meta(meta);
-                    txn.readSet[key_offset].set_tid(tid);
-
-                    return true;
-                } else {
-                    if (!lmeta.is_valid()) {
-                        txn.abort_read_validation = true;
-                        return false;
-                    }
-
-                    if (lmeta.get_pending() != 0) {
-                        txn.abort_ownership = true;
-                        return false;
-                    }
-                    // Otherwise, we need to send a invalidate request to the owner node
-                    CHECK(lmeta.is_exclusive());
-                    txn.pendingResponses++;
-                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
-                    std::size_t coordinatorID;
-                    coordinatorID = lmeta.get_owner();
-
-                    lmeta.set_pending(1);
-                    Message& requesetMessage = *(messages[coordinatorID]);
-                    txn.network_size += MessageFactoryType::new_invalidate_request_message(
-                        requesetMessage, *table, key, RequestType::READ, &lmeta, this->coordinator_id, key_offset);
-
-                    txn.distributed_transaction = true;
-                    return true;
-                }
+                return read_local_row(txn, key_offset, table, key, meta, data, value, value_size);
             } else {
-                if (meta != nullptr && data != nullptr) {
-                    // If this node is not the primary node, check
-                    // whether this node has the ownership
-                    auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-
-                    std::shared_lock lg(rmeta);
-                    if (!rmeta.is_valid()) {
-                        txn.abort_read_validation = true;
-                        return false;
-                    }
-
-                    while (rmeta.is_row_locked()) {
-                        lg.unlock();
-                        process_request();
-                        lg.lock();
-                    }
-
-                    if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::SHARED) {
-                        // if we have the ownership, and the ownership is at
-                        // least SHARED, then read it locally
-                        auto tid = GradusHelper::read(rmeta, value, data, value_size);
-                        txn.readSet[key_offset].set_meta(meta);
-                        txn.readSet[key_offset].set_tid(tid);
-                        return true;
-                    } else {
-                        // If do not have the ownership, then send a read request to the primary node
-                        auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-                        txn.network_size += MessageFactoryType::new_read_request_message(
-                            *(this->messages[coordinatorID]), *table, key, key_offset);
-
-                        txn.pendingResponses++;
-                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                                   << ", pendingResponses: " << txn.pendingResponses;
-
-                        txn.distributed_transaction = true;
-                        return true;
-                    }
-                } else {
-                    // If do not have the ownership, then send a read request to the primary node
-                    auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-                    txn.network_size += MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]),
-                                                                                     *table, key, key_offset);
-
-                    txn.pendingResponses++;
-                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
-
-                    txn.distributed_transaction = true;
-                    return true;
-                }
+                return read_remote_row(txn, key_offset, table, key, meta, data, value, value_size);
             }
             // If it’s none of the above, then something must be wrong.
             DCHECK(false) << "Should never reach here.";
@@ -218,8 +105,19 @@ template <class Workload> class GradusExecutor : public Worker {
                        << " for transaction " << txn.transaction_id << ", min_key: " << table->get_plain_key(min_key);
 
             CHECK(scan_results.empty());
+            struct ScanResult {
+                uint64_t offset;
+                const void* key;
+                void* meta;
+                const void* data;
+                void* value;
+
+                ScanResult(uint64_t offset, const void* key, void* meta, const void* data, void* value)
+                    : offset(offset), key(key), meta(meta), data(data), value(value) {}
+            };
 
             if (this->partitioner->has_master_partition(partition_id)) {
+                std::vector<ScanResult> local_scan_results;
                 auto local_scan_processor = [&](const void* key, void* meta, void* data, bool is_last_tuple) -> bool {
                     CHECK(key != nullptr);
                     CHECK(meta != nullptr);
@@ -260,7 +158,13 @@ template <class Workload> class GradusExecutor : public Worker {
                     readKey.set_key(scan_result.key);
                     readKey.set_value(scan_result.value);
 
-                    txn.add_to_read_set(readKey);
+                    if (txn.scanSet[key_offset].get_write_request_bit()) {
+                        readKey.set_write_request_bit();
+                    }
+
+                    auto offset = txn.add_to_read_set(readKey);
+
+                    local_scan_results.emplace_back(offset, scan_result.key, meta, data, scan_result.value);
 
                     // Hint: To avoid phantom reads, you can add specific information to the scan operation here.
 
@@ -273,6 +177,18 @@ template <class Workload> class GradusExecutor : public Worker {
                 };
 
                 table->scan(min_key, local_scan_processor);
+                for (auto [offset, key, meta, data, value] : local_scan_results) {
+                    bool read_success = true;
+                    if (this->partitioner->has_master_partition(partition_id)) {
+                        read_success = read_local_row(txn, offset, table, key, meta, data, value, value_size);
+                    } else {
+                        read_success = read_remote_row(txn, offset, table, key, meta, data, value, value_size);
+                    }
+                    if (read_success == false) {
+                        return false;
+                    }
+                    txn.readSet[offset].set_processed();
+                }
 
                 DLOG(INFO) << "Finish local scan for table_id: " << table_id << ", partition_id: " << partition_id
                            << " for transaction " << txn.transaction_id
@@ -352,6 +268,148 @@ template <class Workload> class GradusExecutor : public Worker {
         };
         txn.set_logger(this->logger);
     }
+
+    bool read_local_row(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key, void* meta,
+                        const void* src, void* dest, std::size_t size) {
+        auto& read_key = txn.readSet[key_offset];
+        // local_index_read indicates whether this index is read only, this name is a bit misleading but we keep
+        // it for now to avoid changing too much code.
+
+        // If this node is the primary node
+        if (meta == nullptr || src == nullptr) {
+            // The record has been deleted by other transaction, so we return false to indicate the read
+            // failure.
+            txn.abort_read_validation = true;
+            return false;
+        }
+        auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+
+        std::unique_lock lg(lmeta);
+        while (lmeta.is_row_locked()) {
+            lg.unlock();
+            process_request();
+            lg.lock();
+        }
+        if (!lmeta.is_valid()) {
+            txn.abort_read_validation = true;
+            return false;
+        }
+
+        if (lmeta.get_pending() != 0) {
+            txn.abort_ownership = true;
+            return false;
+        }
+        if (lmeta.has_ownership(this->coordinator_id) || lmeta.is_shared()) {
+            if (!lmeta.has_ownership(this->coordinator_id)) {
+                lmeta.set_ownership(this->coordinator_id);
+            }
+
+            // If this node has the read(or higher) ownership, read it locally
+            auto tid = GradusHelper::read(lmeta, dest, src, size);
+            txn.readSet[key_offset].set_meta(meta);
+            txn.readSet[key_offset].set_tid(tid);
+
+            return true;
+        } else {
+            if (!lmeta.is_valid()) {
+                txn.abort_read_validation = true;
+                return false;
+            }
+
+            if (lmeta.get_pending() != 0) {
+                txn.abort_ownership = true;
+                return false;
+            }
+            // Otherwise, we need to send a invalidate request to the owner node
+            CHECK(lmeta.is_exclusive());
+            txn.pendingResponses++;
+            DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                       << ", pendingResponses: " << txn.pendingResponses;
+            std::size_t coordinatorID;
+            coordinatorID = lmeta.get_owner();
+
+            lmeta.set_pending(1);
+            Message& requesetMessage = *(messages[coordinatorID]);
+            txn.network_size += MessageFactoryType::new_invalidate_request_message(
+                requesetMessage, *table, key, RequestType::READ, &lmeta, this->coordinator_id, key_offset);
+
+            txn.distributed_transaction = true;
+            return true;
+        }
+    }
+
+    bool read_remote_row(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key, void* meta,
+                         const void* src, void* dest, std::size_t size) {
+        auto table_id = table->tableID();
+        auto partition_id = table->partitionID();
+
+        if (meta != nullptr && src != nullptr) {
+            // If this node is not the primary node, check
+            // whether this node has the ownership
+            auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+
+            std::shared_lock lg(rmeta);
+            while (rmeta.is_row_locked()) {
+                lg.unlock();
+                process_request();
+                lg.lock();
+            }
+
+            if (!rmeta.is_valid()) {
+                txn.abort_read_validation = true;
+                return false;
+            }
+
+            // bool acquire_lock = txn.readSet[key_offset].get_write_request_bit();
+            bool acquire_lock = false;
+
+            if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::SHARED) {
+                // if we have the ownership, and the ownership is at
+                // least SHARED, then read it locally
+                if (acquire_lock) {
+                    bool lock_success = rmeta.try_lock_row();
+                    if (!lock_success) {
+                        txn.abort_lock = true;
+                        return false;
+                    }
+                }
+                auto tid = GradusHelper::read(rmeta, dest, src, size);
+                txn.readSet[key_offset].set_meta(meta);
+                txn.readSet[key_offset].set_tid(tid);
+                return true;
+            } else {
+                // If do not have the ownership, then send a read request to the primary node
+                auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+                if (acquire_lock) {
+                    txn.network_size += MessageFactoryType::new_write_request_message(*(this->messages[coordinatorID]),
+                                                                                 *table, key, key_offset);
+                } else {
+                    txn.network_size += MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]),
+                                                                                 *table, key, key_offset);
+                }
+
+                txn.pendingResponses++;
+                DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                           << ", pendingResponses: " << txn.pendingResponses;
+
+                txn.distributed_transaction = true;
+                return true;
+            }
+        } else {
+            // If do not have the ownership, then send a read request to the primary node
+            auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+            txn.network_size +=
+                MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]), *table, key, key_offset);
+
+            txn.pendingResponses++;
+            DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                       << ", pendingResponses: " << txn.pendingResponses;
+
+            txn.distributed_transaction = true;
+            return true;
+        }
+    }
+
     void start() override {
         LOG(INFO) << "Executor " << id << " starts.";
 

@@ -311,29 +311,9 @@ class GradusTransaction {
     bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
         bool ret = false;
 
-        DLOG(INFO) << "Processing scan requests for transaction " << transaction_id;
-        // processing scan requests
-        for (int i = int(scanSet.size()) - 1; i >= 0; i--) {
-            // early return
-            if (scanSet[i].get_processed() == true) {
-                break;
-            }
-
-            const GradusRWKey& scanKey = scanSet[i];
-            bool success =
-                scanRequestHandler(scanKey.get_table_id(), scanKey.get_partition_id(), i, scanKey.get_scan_min_key(),
-                                   scanKey.get_scan_max_key(), scanKey.get_scan_limit(), scanKey.get_scan_res_vec());
-            if (success == false) {
-                process_net_request();
-                return true;
-            }
-            scanSet[i].set_processed();
-        }
-
         DLOG(INFO) << "Processing read requests for transaction " << transaction_id;
         // processing read requests
         for (int i = int(readSet.size()) - 1; i >= 0; i--) {
-            // early return
             if (readSet[i].get_processed() == true) {
                 break;
             }
@@ -356,10 +336,27 @@ class GradusTransaction {
         }
         CHECK(readSet.size() < 10240) << readSet.size();
 
+        DLOG(INFO) << "Processing scan requests for transaction " << transaction_id;
+        // processing scan requests
+        for (int i = int(scanSet.size()) - 1; i >= 0; i--) {
+            if (scanSet[i].get_processed() == true) {
+                break;
+            }
+
+            const GradusRWKey& scanKey = scanSet[i];
+            bool success =
+                scanRequestHandler(scanKey.get_table_id(), scanKey.get_partition_id(), i, scanKey.get_scan_min_key(),
+                                   scanKey.get_scan_max_key(), scanKey.get_scan_limit(), scanKey.get_scan_res_vec());
+            if (success == false) {
+                process_net_request();
+                return true;
+            }
+            scanSet[i].set_processed();
+        }
+
         DLOG(INFO) << "Processing insert requests for transaction " << transaction_id;
         // processing insert requests
         for (int i = int(insertSet.size()) - 1; i >= 0; i--) {
-            // early return
             if (insertSet[i].get_processed() == true) {
                 break;
             }
@@ -378,7 +375,6 @@ class GradusTransaction {
         DLOG(INFO) << "Processing delete requests for transaction " << transaction_id;
         // processing delete requests
         for (int i = int(deleteSet.size()) - 1; i >= 0; i--) {
-            // early return
             if (deleteSet[i].get_processed() == true) {
                 break;
             }
