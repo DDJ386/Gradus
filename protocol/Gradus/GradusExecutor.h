@@ -97,23 +97,21 @@ template <class Workload> class GradusExecutor : public Worker {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
 
                 std::unique_lock lg(lmeta);
+                while (lmeta.is_row_locked()) {
+                    lg.unlock();
+                    process_request();
+                    lg.lock();
+                }
+                if (!lmeta.is_valid()) {
+                    txn.abort_read_validation = true;
+                    return false;
+                }
+
+                if (lmeta.get_pending() != 0) {
+                    txn.abort_ownership = true;
+                    return false;
+                }
                 if (lmeta.has_ownership(this->coordinator_id) || lmeta.is_shared()) {
-                    if (!lmeta.is_valid()) {
-                        txn.abort_read_validation = true;
-                        return false;
-                    }
-
-                    if (lmeta.get_pending() != 0) {
-                        txn.abort_ownership = true;
-                        return false;
-                    }
-
-                    while (lmeta.is_row_locked()) {
-                        lg.unlock();
-                        process_request();
-                        lg.lock();
-                    }
-
                     if (!lmeta.has_ownership(this->coordinator_id)) {
                         lmeta.set_ownership(this->coordinator_id);
                     }
