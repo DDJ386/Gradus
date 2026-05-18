@@ -216,6 +216,7 @@ class GradusTransaction {
         scanKey.set_table_id(table_id);
         scanKey.set_partition_id(partition_id);
 
+        scanKey.set_read_request_bit();
         scanKey.set_scan_args(&min_key, &max_key, limit, results);
 
         add_to_scan_set(scanKey);
@@ -229,6 +230,7 @@ class GradusTransaction {
         scanKey.set_table_id(table_id);
         scanKey.set_partition_id(partition_id);
 
+        scanKey.set_write_request_bit();
         scanKey.set_scan_args(&min_key, &max_key, limit, results);
 
         add_to_scan_set(scanKey);
@@ -242,6 +244,7 @@ class GradusTransaction {
         scanKey.set_table_id(table_id);
         scanKey.set_partition_id(partition_id);
 
+        scanKey.set_write_request_bit();
         scanKey.set_scan_args(&min_key, &max_key, limit, results);
 
         add_to_scan_set(scanKey);
@@ -255,6 +258,7 @@ class GradusTransaction {
         scanKey.set_table_id(table_id);
         scanKey.set_partition_id(partition_id);
 
+        scanKey.set_delete_request_bit();
         scanKey.set_scan_args(&min_key, &max_key, limit, results);
 
         add_to_scan_set(scanKey);
