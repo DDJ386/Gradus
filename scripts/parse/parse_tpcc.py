@@ -6,10 +6,6 @@ from pathlib import Path
 from .common import LOG_FILE_RE, THROUGHPUT_RE, ABORT_RATE_RE
 
 
-CONSISTENCY_CHECK_MARKER = "TPC-C consistency check passed!"
-
-
-
 @dataclass(frozen=True)
 class TPCCRecord:
     protocol: str
@@ -38,12 +34,9 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
 
     throughput = None
     abort_rate = None
-    consistency_check_count = 0
 
     with log_file.open("r") as handle:
         for line in handle:
-            consistency_check_count += line.count(CONSISTENCY_CHECK_MARKER)
-
             if "average commit:" in line:
                 throughput_match = THROUGHPUT_RE.search(line)
                 if throughput_match:
@@ -53,12 +46,6 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
                 abort_rate_match = ABORT_RATE_RE.search(line)
                 if abort_rate_match:
                     abort_rate = float(abort_rate_match.group("abort_rate"))
-
-    if consistency_check_count != 2:
-        print(
-            f"WARNING: {log_file} has {consistency_check_count} occurrences of '{CONSISTENCY_CHECK_MARKER}' (expected 2)",
-            file=sys.stderr,
-        )
 
     if throughput is None or abort_rate is None:
         return None

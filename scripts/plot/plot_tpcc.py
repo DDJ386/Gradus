@@ -343,6 +343,6 @@ if __name__ == "__main__":
 
     for neworder_ratio, payment_ratio in [(0, 0), (10, 15), (20, 30), (30, 45), (40, 60), (50, 75), (60, 90)]:
         plot_fix_total_worker_num(16, neworder_ratio, payment_ratio, records, output_dir=args.output_dir)
-    for host_num, worker_num in [(2, 16), (4, 8), (8, 4), (16, 2)]:
+    for host_num, worker_num in [(2, 8), (4, 4), (8, 2)]:
         plot_fix_host_num_and_worker_num(host_num, worker_num, records, output_dir=args.output_dir)
 
