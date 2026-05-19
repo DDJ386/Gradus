@@ -13,6 +13,7 @@ namespace star {
 class WALLogger;
 class CXLTransport;
 class CXL_EBR;
+class GradusHotSet;
 class Context {
   public:
     void set_star_partitioner() {
@@ -127,6 +128,16 @@ class Context {
 
     // pre-migrate
     std::string pre_migrate;
+
+    // Gradus hot set
+    double gradus_hotset_sample_probability = 0.0;
+    uint64_t gradus_hotset_window_ms = 1000;
+    uint64_t gradus_hotset_size = 1024;
+    uint64_t gradus_hotset_sketch_width = 2048;
+    uint64_t gradus_hotset_sketch_depth = 4;
+    GradusHotSet* gradus_global_hotset = nullptr;
+    GradusHotSet* gradus_local_hotset = nullptr;
+
 };
 
 extern void setup_context(Context& context);
