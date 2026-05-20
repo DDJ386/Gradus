@@ -234,6 +234,8 @@ constexpr uint64_t cxl_data_migration_root_index = 1;
 constexpr uint64_t cxl_lru_trackers_root_index = 2;
 constexpr uint64_t cxl_global_epoch_root_index = 3;
 constexpr uint64_t cxl_global_ebr_meta_root_index = 4;
+constexpr uint64_t cxl_gradus_hot_state_root_index = 7;
+constexpr uint64_t cxl_global_hotset_offset_root_index = 8;
 
 inline uint64_t cxl_pointer_to_offset(const void* ptr) {
     uint64_t offset = 0;

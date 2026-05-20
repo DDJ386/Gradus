@@ -1,26 +1,33 @@
 #pragma once
 
 #include "common/CXLMemory.h"
-#include "common/parallel_hashmap/phmap.h"
+#include "common/SpinLock.h"
 
 #include <glog/logging.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <functional>
+#include <immintrin.h>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <string_view>
+#include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
 namespace star {
 
 class GradusHotKey {
+  public:
     static constexpr std::size_t MAX_KEY_BYTES = 32;
 
     std::size_t table_id;
@@ -30,6 +37,13 @@ class GradusHotKey {
     friend struct GradusHotKeyHash;
 
   public:
+    GradusHotKey() : table_id(0), key_size(0), key_buffer{} {}
+
+    GradusHotKey(const void* key, std::size_t key_size, std::size_t table_id) : table_id(table_id), key_size(key_size) {
+        CHECK(key_size <= MAX_KEY_BYTES);
+        std::memcpy(this->key_buffer.data(), key, this->key_size);
+    }
+
     bool operator==(const GradusHotKey& other) const {
         return this->table_id == other.table_id && this->key_size == other.key_size
                && std::memcmp(this->key_buffer.data(), other.key_buffer.data(), this->key_size) == 0;
@@ -48,11 +62,6 @@ class GradusHotKey {
     }
 
     bool operator>(const GradusHotKey& other) const { return other < *this; }
-
-    GradusHotKey(const void* key, std::size_t key_size, std::size_t table_id) : table_id(table_id), key_size(key_size) {
-        CHECK(key_size <= MAX_KEY_BYTES);
-        std::memcpy(this->key_buffer.data(), key, this->key_size);
-    }
 };
 
 struct GradusHotKeyHash {
@@ -62,18 +71,28 @@ struct GradusHotKeyHash {
     size_t operator()(const star::GradusHotKey& k) const {
         size_t seed = 0;
 
-        hash_combine(seed, std::hash<std::size_t>{}(k.table_id));
+        seed = hash_combine(seed, std::hash<std::size_t>{}(k.table_id));
 
-        hash_combine(seed, std::hash<std::size_t>{}(k.key_size));
+        seed = hash_combine(seed, std::hash<std::size_t>{}(k.key_size));
 
         std::string_view sv(reinterpret_cast<const char*>(k.key_buffer.data()), k.key_size);
-        hash_combine(seed, std::hash<std::string_view>{}(sv));
+        seed = hash_combine(seed, std::hash<std::string_view>{}(sv));
 
         return seed;
     }
 };
 
 class GradusHotMetadata {
+  public:
+    GradusHotMetadata() : atomic_word(0) {}
+
+    GradusHotMetadata(const GradusHotMetadata& other) : atomic_word(other.atomic_word.load(relaxed)) {}
+
+    GradusHotMetadata& operator=(const GradusHotMetadata& other) {
+        atomic_word.store(other.atomic_word.load(relaxed), relaxed);
+        return *this;
+    }
+
     [[nodiscard]] bool try_lock_shared() {
         auto expected = atomic_word.load(relaxed);
         while (true) {
@@ -136,7 +155,7 @@ class GradusHotMetadata {
     // bit 24 - 24: valid bit
     // bit 23 - 16: RWLock
     // bit 15 - 0: ownership of up to 16 nodes
-    std::atomic_uint32_t atomic_word;
+    std::atomic_uint32_t atomic_word{0};
 
     static constexpr std::uint32_t VALID_BIT_OFFSET = 24;
     static constexpr std::uint32_t VALID_BIT_MASK = 0x01;
@@ -150,8 +169,11 @@ class GradusHotMetadata {
 };
 
 struct GradusHotEntry {
+    GradusHotEntry() = default;
+    explicit GradusHotEntry(uint64_t cxl_value_offset) : cxl_value_offset(cxl_value_offset) {}
+
     GradusHotMetadata metadata;
-    uint64_t cxl_value_offset;
+    uint64_t cxl_value_offset{0};
 };
 
 class GradusCountMinSketch {
@@ -195,7 +217,12 @@ class GradusCountMinSketch {
 
 struct GradusHotSample {
     GradusHotKey key;
+    uint64_t partition_id;
     uint64_t counter;
+
+    GradusHotSample() : key(), partition_id(0), counter(0) {}
+    GradusHotSample(const GradusHotKey& key, uint64_t partition_id, uint64_t counter)
+        : key(key), partition_id(partition_id), counter(counter) {}
 };
 
 class GradusHotSampler {
@@ -205,7 +232,7 @@ class GradusHotSampler {
         entries.reserve(capacity);
     }
 
-    uint64_t record_sample(const GradusHotKey& key) {
+    uint64_t record_sample(const GradusHotKey& key, uint64_t partition_id) {
         std::lock_guard lock(mtx);
         const auto counter = sketch.record(key);
 
@@ -216,12 +243,13 @@ class GradusHotSampler {
         auto position_it = positions.find(key);
         if (position_it != positions.end()) {
             entries[position_it->second].counter = counter;
+            entries[position_it->second].partition_id = partition_id;
             sift_down(position_it->second);
             return counter;
         }
 
         if (entries.size() < capacity) {
-            entries.push_back({key, counter});
+            entries.emplace_back(key, partition_id, counter);
             positions[key] = entries.size() - 1;
             sift_up(entries.size() - 1);
             return counter;
@@ -232,7 +260,7 @@ class GradusHotSampler {
         }
 
         positions.erase(entries.front().key);
-        entries.front() = {key, counter};
+        entries.front() = GradusHotSample(key, partition_id, counter);
         positions[key] = 0;
         sift_down(0);
         return counter;
@@ -240,21 +268,21 @@ class GradusHotSampler {
 
     [[nodiscard]] std::vector<GradusHotSample> snapshot() const {
         std::lock_guard lock(mtx);
-        auto copy = entries;
-        std::sort(copy.begin(), copy.end(), [](const auto& lhs, const auto& rhs) {
-            if (lhs.counter != rhs.counter) {
-                return lhs.counter > rhs.counter;
-            }
-            return lhs.key > rhs.key;
-        });
+        auto copy = sorted_entries_locked();
+        return copy;
+    }
+
+    [[nodiscard]] std::vector<GradusHotSample> snapshot_and_clear() {
+        std::lock_guard lock(mtx);
+        auto copy = sorted_entries_locked();
+        entries.clear();
+        positions.clear();
         return copy;
     }
 
     const std::vector<GradusHotSample>& get_entries() const { return entries; }
 
     [[nodiscard]] std::size_t size() const { return entries.size(); }
-
-    
 
     void clear() {
         std::lock_guard lock(mtx);
@@ -263,6 +291,17 @@ class GradusHotSampler {
     }
 
   private:
+    [[nodiscard]] std::vector<GradusHotSample> sorted_entries_locked() const {
+        auto copy = entries;
+        std::sort(copy.begin(), copy.end(), [](const auto& lhs, const auto& rhs) {
+            if (lhs.counter != rhs.counter) {
+                return lhs.counter > rhs.counter;
+            }
+            return lhs.key < rhs.key;
+        });
+        return copy;
+    }
+
     static bool less_than(const GradusHotSample& lhs, const GradusHotSample& rhs) {
         if (lhs.counter != rhs.counter) {
             return lhs.counter < rhs.counter;
@@ -313,32 +352,383 @@ class GradusHotSampler {
     GradusCountMinSketch sketch;
     std::vector<GradusHotSample> entries;
     std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> positions;
-    std::mutex mtx;
+    mutable std::mutex mtx;
+};
+
+class GradusHotSharedState {
+  public:
+    static constexpr std::size_t MAX_HOSTS = 64;
+
+    GradusHotSharedState(std::size_t host_num, std::size_t sample_capacity)
+        : host_num(host_num), sample_capacity(sample_capacity) {
+        CHECK(host_num > 0 && host_num <= MAX_HOSTS);
+        for (std::size_t i = 0; i < MAX_HOSTS; ++i) {
+            sample_offsets[i].store(0, std::memory_order_relaxed);
+            sample_counts[i].store(0, std::memory_order_relaxed);
+            barrier_epochs[i].store(0, std::memory_order_relaxed);
+        }
+    }
+
+    void set_sample_buffer(std::size_t host_id, GradusHotSample* samples) {
+        CHECK(host_id < host_num);
+        sample_offsets[host_id].store(cxl_pointer_to_offset(samples), std::memory_order_release);
+    }
+
+    GradusHotSample* sample_buffer(std::size_t host_id) const {
+        CHECK(host_id < host_num);
+        auto offset = sample_offsets[host_id].load(std::memory_order_acquire);
+        CHECK(offset != 0);
+        return reinterpret_cast<GradusHotSample*>(cxl_offset_to_pointer(offset));
+    }
+
+    void publish_samples(std::size_t host_id, const std::vector<GradusHotSample>& samples) {
+        CHECK(host_id < host_num);
+        auto* buffer = sample_buffer(host_id);
+        const auto count = std::min(samples.size(), sample_capacity);
+        for (std::size_t i = 0; i < count; ++i) {
+            buffer[i] = samples[i];
+        }
+        if (count > 0) {
+            clflush(buffer, sizeof(GradusHotSample) * count);
+        }
+        sample_counts[host_id].store(count, std::memory_order_release);
+        clflush(&sample_counts[host_id], sizeof(sample_counts[host_id]));
+    }
+
+    std::size_t sample_count(std::size_t host_id) const {
+        CHECK(host_id < host_num);
+        return sample_counts[host_id].load(std::memory_order_acquire);
+    }
+
+    template <typename Callback> void barrier(std::size_t host_id, uint64_t epoch, Callback&& while_waiting) {
+        CHECK(host_id < host_num);
+        barrier_epochs[host_id].store(epoch, std::memory_order_release);
+        clflush(&barrier_epochs[host_id], sizeof(barrier_epochs[host_id]));
+        bool done = false;
+        while (!done) {
+            done = true;
+            for (std::size_t i = 0; i < host_num; ++i) {
+                if (barrier_epochs[i].load(std::memory_order_acquire) < epoch) {
+                    done = false;
+                    break;
+                }
+            }
+            if (!done) {
+                while_waiting();
+                std::this_thread::yield();
+            }
+        }
+        return;
+    }
+
+    std::size_t hosts() const { return host_num; }
+
+    std::size_t capacity() const { return sample_capacity; }
+
+  private:
+    static void clflush(const void* addr, uint64_t len) {
+        constexpr uint64_t cacheline_size = 64;
+        for (uint64_t ptr = reinterpret_cast<uint64_t>(addr) & ~(cacheline_size - 1);
+             ptr < reinterpret_cast<uint64_t>(addr) + len; ptr += cacheline_size) {
+            _mm_clflushopt(reinterpret_cast<void*>(ptr));
+        }
+        _mm_sfence();
+    }
+
+    std::size_t host_num;
+    std::size_t sample_capacity;
+    std::atomic<uint64_t> sample_offsets[MAX_HOSTS];
+    std::atomic<uint64_t> sample_counts[MAX_HOSTS];
+    std::atomic<uint64_t> barrier_epochs[MAX_HOSTS];
 };
 
 class GradusHotSet {
   public:
-    GradusHotSet() = default;
-    GradusHotSet(const std::size_t size) {
-        hot_set.reserve(size);
+    GradusHotSet() : GradusHotSet(0) {}
+
+    explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {
+        const auto total_capacity = next_power_of_two(std::max(kShardCount, std::max(1ul, capacity_hint) * 2));
+        const auto shard_capacity = std::max(1ul, total_capacity / kShardCount);
+        for (auto& shard : shards) {
+            shard.init(shard_capacity);
+        }
     }
 
-    GradusHotEntry* find(const GradusHotKey& key) {
-        auto it = hot_set.find(key);
-        if (it != hot_set.end()) {
-            return &it->second;
+    ~GradusHotSet() {
+        for (auto& shard : shards) {
+            shard.destroy();
         }
-        return nullptr;
     }
+
+    GradusHotEntry* find(const GradusHotKey& key) { return shard_for(key).find(key); }
 
     bool insert(const GradusHotKey& key, const GradusHotEntry& entry) {
-        auto [it, inserted] = hot_set.emplace(key, entry);
-        return inserted;
+        return shard_for(key).insert(key, entry, size_, max_size_);
     }
+
+    [[nodiscard]] std::size_t size() const { return size_.load(std::memory_order_acquire); }
+
   private:
-    using hmap_t = phmap::flat_hash_map<GradusHotKey, GradusHotEntry, GradusHotKeyHash, std::equal_to<GradusHotKey>,
-                                        CXLHWccAllocator<std::pair<GradusHotKey, GradusHotEntry>>>;
-    hmap_t hot_set;
+    static constexpr std::size_t kShardCount = 64;
+    static constexpr std::uint8_t kEmpty = 0;
+    static constexpr std::uint8_t kFull = 1;
+
+    struct Bucket {
+        std::atomic<std::uint8_t> state{kEmpty};
+        GradusHotKey key;
+        GradusHotEntry entry;
+    };
+
+    class Shard {
+      public:
+        Shard() = default;
+        Shard(const Shard&) = delete;
+        Shard& operator=(const Shard&) = delete;
+
+        void init(const std::size_t capacity) {
+            CHECK(capacity > 0);
+            CHECK((capacity & (capacity - 1)) == 0); // capacity must be a power of two
+            capacity_ = capacity;
+            buckets = CXLHWccAllocator<Bucket>::allocate(capacity).get();
+            for (std::size_t i = 0; i < capacity_; ++i) {
+                new (&buckets[i]) Bucket();
+            }
+        }
+
+        void destroy() {
+            if (buckets == nullptr) {
+                return;
+            }
+            for (std::size_t i = 0; i < capacity_; ++i) {
+                buckets[i].~Bucket();
+            }
+            CXLHWccAllocator<Bucket>::deallocate(buckets, capacity_);
+            buckets = nullptr;
+            capacity_ = 0;
+            size_.store(0, std::memory_order_relaxed);
+        }
+
+        GradusHotEntry* find(const GradusHotKey& key) {
+            if (buckets == nullptr) {
+                return nullptr;
+            }
+
+            const auto start = bucket_index(key);
+            for (std::size_t probe = 0; probe < capacity_; ++probe) {
+                auto& bucket = buckets[(start + probe) & (capacity_ - 1)];
+                const auto state = bucket.state.load(std::memory_order_acquire);
+                if (state == kEmpty) {
+                    return nullptr;
+                }
+                if (state == kFull && bucket.key == key) {
+                    return &bucket.entry;
+                }
+            }
+            return nullptr;
+        }
+
+        bool insert(const GradusHotKey& key, const GradusHotEntry& entry, std::atomic<std::size_t>& total_size,
+                    const std::size_t max_size) {
+            std::lock_guard<SpinLock> guard(lock);
+            if (buckets == nullptr || max_size == 0 || size_.load(std::memory_order_relaxed) == capacity_) {
+                return false;
+            }
+
+            const auto start = bucket_index(key);
+            for (std::size_t probe = 0; probe < capacity_; ++probe) {
+                auto& bucket = buckets[(start + probe) & (capacity_ - 1)];
+                const auto state = bucket.state.load(std::memory_order_acquire);
+                if (state == kFull) {
+                    if (bucket.key == key) {
+                        return false;
+                    }
+                    continue;
+                }
+
+                auto current_size = total_size.load(std::memory_order_relaxed);
+                while (true) {
+                    if (current_size >= max_size) {
+                        return false;
+                    }
+                    if (total_size.compare_exchange_weak(current_size, current_size + 1, std::memory_order_acq_rel,
+                                                         std::memory_order_relaxed)) {
+                        break;
+                    }
+                }
+
+                bucket.key = key;
+                bucket.entry = entry;
+                bucket.state.store(kFull, std::memory_order_release);
+                size_.fetch_add(1, std::memory_order_relaxed);
+                return true;
+            }
+            return false;
+        }
+
+        [[nodiscard]] std::size_t size() const { return size_.load(std::memory_order_acquire); }
+
+      private:
+        [[nodiscard]] std::size_t bucket_index(const GradusHotKey& key) const {
+            return GradusHotKeyHash{}(key) & (capacity_ - 1);
+        }
+
+      private:
+        CXLOffsetPtr<Bucket> buckets{nullptr};
+        std::size_t capacity_{0};
+        std::atomic<std::size_t> size_{0};
+        SpinLock lock;
+    };
+
+    static std::size_t next_power_of_two(std::size_t value) {
+        CHECK(value > 0);
+        value--;
+        for (std::size_t shift = 1; shift < sizeof(std::size_t) * 8; shift <<= 1) {
+            value |= value >> shift;
+        }
+        return value + 1;
+    }
+
+    Shard& shard_for(const GradusHotKey& key) { return shards[GradusHotKeyHash{}(key) & (kShardCount - 1)]; }
+
+    const Shard& shard_for(const GradusHotKey& key) const {
+        return shards[GradusHotKeyHash{}(key) & (kShardCount - 1)];
+    }
+
+    std::array<Shard, kShardCount> shards;
+    std::size_t max_size_{0};
+    std::atomic<std::size_t> size_{0};
+};
+
+class GradusHotRuntime {
+  public:
+    GradusHotRuntime(std::size_t worker_num, std::size_t sample_capacity, std::size_t sketch_width,
+                     std::size_t sketch_depth, GradusHotSharedState* gradus_hot_shared_state)
+        : worker_num(worker_num), sampler(sample_capacity, sketch_width, sketch_depth),
+          last_rebuild_time(std::chrono::steady_clock::now()), gradus_hot_shared_state(gradus_hot_shared_state) {
+        CHECK(worker_num <= MAX_WORKERS);
+    }
+
+    void record_sample(const GradusHotKey& key, uint64_t partition_id) { sampler.record_sample(key, partition_id); }
+
+    template <typename ContextType, typename WaitCallback>
+    void maybe_rebuild_hotset(const ContextType& context, WaitCallback&& while_waiting) {
+        if (gradus_hot_shared_state == nullptr || context.gradus_hotset_window_ms == 0) {
+            return;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if (last_rebuild_time.time_since_epoch().count() != 0
+            && std::chrono::duration_cast<std::chrono::milliseconds>(now - last_rebuild_time).count()
+                   < static_cast<int64_t>(context.gradus_hotset_window_ms)) {
+            return;
+        }
+        last_rebuild_time = now;
+
+        // stage1: all samplers publish their samples and wait for each other
+        auto samples = sampler.snapshot_and_clear();
+        auto* shared_state = gradus_hot_shared_state;
+        shared_state->publish_samples(context.coordinator_id, samples);
+
+        const auto barrier_epoch_1 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, barrier_epoch_1, while_waiting);
+
+        // stage2: all samplers construct their local hotset and wait for each other
+        std::unordered_set<GradusHotKey, GradusHotKeyHash> union_keys;
+        for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
+            auto* buffer = shared_state->sample_buffer(host);
+            const auto count = std::min(shared_state->sample_count(host), shared_state->capacity());
+            for (std::size_t i = 0; i < count; ++i) {
+                union_keys.insert(buffer[i].key);
+            }
+        }
+
+        const auto barrier_epoch_2 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, barrier_epoch_2, while_waiting);
+
+        // stage3: allocate a new global hotset, then all samplers insert hot keys into the new global hotset and wait
+        // for each other
+        GradusHotSet* new_hotset = nullptr;
+        const auto hotset_capacity = shared_state->hosts() * shared_state->capacity();
+        if (context.coordinator_id == 0) {
+            new_hotset = CXLHWccAllocator<GradusHotSet>::allocate(1).get();
+            new (new_hotset) GradusHotSet(hotset_capacity);
+            std::atomic<uint64_t>* global_hotset_offset_ptr = context.gradus_global_hotset_offset_ptr;
+            global_hotset_offset_ptr->store(cxl_pointer_to_offset(new_hotset), std::memory_order_release);
+        } else {
+            GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
+            while (true) {
+                new_hotset = reinterpret_cast<GradusHotSet*>(
+                    cxl_offset_to_pointer(context.gradus_global_hotset_offset_ptr->load(std::memory_order_acquire)));
+                if (new_hotset != old_hotset && cxl_pointer_to_offset(new_hotset) != 0) {
+                    break;
+                }
+            }
+        }
+
+        for (const auto& key : union_keys) {
+            new_hotset->insert(key, GradusHotEntry());
+        }
+
+        const auto barrier_epoch_3 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, barrier_epoch_3, while_waiting);
+
+        // stage4: all sampler block workers at before the new transaction is started
+        block_epoch.store(barrier_epoch_3, std::memory_order_release);
+        blocked_workers.store(0, std::memory_order_release);
+        blocking.store(true, std::memory_order_release);
+        while (blocked_workers.load(std::memory_order_acquire) < worker_num - 1) {
+            while_waiting();
+            std::this_thread::yield();
+        }
+
+        const auto barrier_epoch_4 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, barrier_epoch_4, while_waiting);
+
+        if (context.coordinator_id == 0) {
+            auto* old_hotset = current_hotset.load(std::memory_order_acquire);
+            if (old_hotset != nullptr) {
+                old_hotset->~GradusHotSet();
+                CXLHWccAllocator<GradusHotSet>::deallocate(old_hotset);
+            }
+        }
+        // stage5: the new hotset is published and workers are unblocked
+        current_hotset.store(new_hotset, std::memory_order_release);
+        blocking.store(false, std::memory_order_release);
+        return;
+    }
+
+    template <typename WaitCallback> void wait_if_rebuilding(std::size_t worker_id, WaitCallback&& while_waiting) {
+        CHECK(worker_id < MAX_WORKERS);
+        if (worker_id == 0 || !blocking.load(std::memory_order_acquire)) {
+            return;
+        }
+        const auto epoch = block_epoch.load(std::memory_order_acquire);
+        auto seen = worker_block_epochs[worker_id].load(std::memory_order_acquire);
+        if (seen < epoch) {
+            worker_block_epochs[worker_id].store(epoch, std::memory_order_release);
+            blocked_workers.fetch_add(1, std::memory_order_acq_rel);
+        }
+        while (blocking.load(std::memory_order_acquire)) {
+            while_waiting();
+            std::this_thread::yield();
+        }
+    }
+
+    GradusHotSet* hotset() const { return current_hotset.load(std::memory_order_acquire); }
+
+  private:
+    static constexpr std::size_t MAX_WORKERS = 256;
+
+    std::size_t worker_num;
+    GradusHotSampler sampler;
+    std::chrono::steady_clock::time_point last_rebuild_time{};
+    std::atomic<uint64_t> current_epoch{0};
+    std::atomic<bool> blocking{false};
+    std::atomic<uint64_t> block_epoch{0};
+    std::atomic<std::size_t> blocked_workers{0};
+    std::atomic<GradusHotSet*> current_hotset{nullptr};
+    std::array<std::atomic<uint64_t>, MAX_WORKERS> worker_block_epochs{};
+    GradusHotSharedState* gradus_hot_shared_state = nullptr;
 };
 
 } // namespace star

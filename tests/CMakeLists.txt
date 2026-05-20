@@ -1,0 +1,3 @@
+add_executable(gradus_hot_test gradus/gradus_hot_test.cpp)
+target_link_libraries(gradus_hot_test PRIVATE tigon_build_options)
+add_test(NAME gradus_hot_test COMMAND gradus_hot_test)

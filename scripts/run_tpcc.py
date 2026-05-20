@@ -19,6 +19,11 @@ def run_tpcc(
     query_type: str,
     neworder_remote_ratio: int,
     payment_remote_ratio: int,
+    gradus_hotset_sample_probability: float = 0.0,
+    gradus_hotset_window_ms: int = 1000,
+    gradus_hotset_heap_capacity: int = 1024,
+    gradus_hotset_sketch_width: int = 2048,
+    gradus_hotset_sketch_depth: int = 4,
     debug: bool = False,
     extra_args: list[str] | None = None,
 ):
@@ -43,6 +48,11 @@ def run_tpcc(
         f"--query={query_type}",
         f"--neworder_dist={neworder_remote_ratio}",
         f"--payment_dist={payment_remote_ratio}",
+        f"--gradus_hotset_sample_probability={gradus_hotset_sample_probability}",
+        f"--gradus_hotset_window_ms={gradus_hotset_window_ms}",
+        f"--gradus_hotset_heap_capacity={gradus_hotset_heap_capacity}",
+        f"--gradus_hotset_sketch_width={gradus_hotset_sketch_width}",
+        f"--gradus_hotset_sketch_depth={gradus_hotset_sketch_depth}",
     ]
     cmd.extend(extra_args or [])
     print("Running tpcc...")
@@ -79,8 +89,8 @@ if __name__ == "__main__":
     kill_exps()
     clear_cxl_memory()
     run_tpcc(
-        host_num=1,
-        worker_num=16,
+        host_num=4,
+        worker_num=4,
         partition_num=16,
         log_path="",
         wal_group_commit_time=0,
@@ -95,6 +105,38 @@ if __name__ == "__main__":
         query_type="mixed",
         neworder_remote_ratio=0,
         payment_remote_ratio=0,
+        gradus_hotset_sample_probability=0.1,
+        gradus_hotset_window_ms=1000,
+        gradus_hotset_heap_capacity=1024,
+        gradus_hotset_sketch_width=2048,
+        gradus_hotset_sketch_depth=4,
+        debug=debug,
+        extra_args=passthrough_args,
+    )
+    kill_exps()
+    clear_cxl_memory()
+    run_tpcc(
+        host_num=4,
+        worker_num=4,
+        partition_num=16,
+        log_path="",
+        wal_group_commit_time=0,
+        wal_group_commit_size=0,
+        time_to_run=10,
+        time_to_warmup=3,
+        time_to_cooldown=0,
+        use_cxl_transport=True,
+        cxl_trans_entry_size=2048,
+        cxl_trans_entry_num=8192,
+        protocol="Gradus",
+        query_type="mixed",
+        neworder_remote_ratio=0,
+        payment_remote_ratio=0,
+        gradus_hotset_sample_probability=0.0,
+        gradus_hotset_window_ms=1000,
+        gradus_hotset_heap_capacity=1024,
+        gradus_hotset_sketch_width=2048,
+        gradus_hotset_sketch_depth=4,
         debug=debug,
         extra_args=passthrough_args,
     )

@@ -14,6 +14,11 @@ cxl_trans_entry_num = 8192
 query_type="mixed"
 neworder_remote_ratio=10
 payment_remote_ratio=15
+gradus_hotset_sample_probability=0.1
+gradus_hotset_window_ms=1000
+gradus_hotset_heap_capacity=1024
+gradus_hotset_sketch_width=2048
+gradus_hotset_sketch_depth=4
 
 def run(host_num: int, worker_num: int, partition_num: int, protocol: str,neworder_remote_ratio: int, payment_remote_ratio: int):
     kill_exps()
@@ -38,6 +43,11 @@ def run(host_num: int, worker_num: int, partition_num: int, protocol: str,neword
         query_type=query_type,
         neworder_remote_ratio=neworder_remote_ratio,
         payment_remote_ratio=payment_remote_ratio,
+        gradus_hotset_sample_probability=gradus_hotset_sample_probability,
+        gradus_hotset_window_ms=gradus_hotset_window_ms,
+        gradus_hotset_heap_capacity=gradus_hotset_heap_capacity,
+        gradus_hotset_sketch_width=gradus_hotset_sketch_width,
+        gradus_hotset_sketch_depth=gradus_hotset_sketch_depth,
         debug=False,
     )
 

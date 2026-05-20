@@ -530,6 +530,9 @@ class TableBTreeOLC : public ITable {
         const auto& min_k = *static_cast<const KeyType*>(min_key);
 
         auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool is_last_tuple) -> bool {
+            if (KeyComparator()(key, min_k) < 0) {
+                return false;
+            }
             MetaDataType* meta_ptr = &value.row->meta;
             ValueType* data_ptr = &value.row->data;
 
@@ -926,6 +929,9 @@ class GradusBTreeOLCTable : public ITable {
         const auto& min_k = *static_cast<const KeyType*>(min_key);
 
         auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool is_last_tuple) -> bool {
+            if (KeyComparator()(key, min_k) < 0) {
+                return false;
+            }
             MetaDataType* meta_ptr = value.row->meta;
             ValueType* data_ptr = value.row->data;
 

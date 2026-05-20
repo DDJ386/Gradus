@@ -7,6 +7,7 @@
 #include "core/Worker.h"
 #include "protocol/Gradus/Gradus.h"
 #include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusHot.h"
 #include "protocol/Gradus/GradusMessage.h"
 #include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Gradus/GradusRWKey.h"
@@ -460,8 +461,11 @@ template <class Workload> class GradusExecutor : public Worker {
                     }
                     retry_transaction = false;
                     auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
-                                       std::chrono::steady_clock::now() - transaction->startTime)
-                                       .count();
+                        std::chrono::steady_clock::now() - transaction->startTime)
+                        .count();
+                    
+                    // sample committed transaction for hotset
+                    sample_committed_transaction(*transaction);
                 } else {
                     if (transaction->abort_lock) {
                         n_abort_lock.fetch_add(1);
@@ -522,6 +526,10 @@ template <class Workload> class GradusExecutor : public Worker {
             commit_work_time.add(transaction->get_commit_work_time());
             commit_write_back_time.add(transaction->get_commit_write_back_time());
             commit_unlock_time.add(transaction->get_commit_unlock_time());
+            
+
+            handle_hotset_rebuild_if_needed();
+
         } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
 
         LOG(INFO) << "Executor " << id << " receives stop signal.";
@@ -529,6 +537,7 @@ template <class Workload> class GradusExecutor : public Worker {
         n_complete_workers.fetch_add(1);
 
         while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::CLEANUP) {
+            handle_hotset_rebuild_if_needed();
             process_request();
         }
 
@@ -563,6 +572,48 @@ template <class Workload> class GradusExecutor : public Worker {
         }
         CHECK(partitioner->has_master_partition(partition_id));
         return partition_id;
+    }
+
+    void handle_hotset_rebuild_if_needed() {
+        auto* runtime = context.gradus_hot_runtime;
+        if (runtime == nullptr) {
+            return;
+        }
+        if (id == 0) {
+            runtime->maybe_rebuild_hotset(context, [this]() { this->process_request(); });
+        } else {
+            runtime->wait_if_rebuilding(id, [this]() { this->process_request(); });
+        }
+    }
+
+    void sample_committed_transaction(TransactionType& txn) {
+        auto* runtime = context.gradus_hot_runtime;
+        if (runtime == nullptr || context.gradus_hotset_sample_probability <= 0) {
+            return;
+        }
+        if (random.next_double() >= context.gradus_hotset_sample_probability) {
+            return;
+        }
+
+        auto sample_key = [this, runtime, &txn](const GradusRWKey& rw_key) {
+            auto* table = txn.get_table(rw_key.get_table_id(), rw_key.get_partition_id());
+            CHECK(table != nullptr);
+            GradusHotKey hot_key(rw_key.get_key(), table->key_size(), rw_key.get_table_id());
+            runtime->record_sample(hot_key, rw_key.get_partition_id());
+        };
+
+        for (const auto& read_key : txn.readSet) {
+            sample_key(read_key);
+        }
+        for (const auto& write_key : txn.writeSet) {
+            sample_key(write_key);
+        }
+        for (const auto& delete_key : txn.deleteSet) {
+            sample_key(delete_key);
+        }
+        for (const auto& insert_key : txn.insertSet) {
+            sample_key(insert_key);
+        }
     }
 
     void push_message(Message* message) override { in_queue.push(message); }

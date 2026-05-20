@@ -17,10 +17,12 @@
 #include "core/Executor.h"
 #include "core/Worker.h"
 #include "core/factory/WorkerFactory.h"
+#include "protocol/Gradus/GradusHot.h"
 
 #include <atomic>
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
+#include <cstdint>
 #include <glog/logging.h>
 
 #include <chrono>
@@ -45,6 +47,9 @@ class Coordinator {
 
         // init CXL EBR
         initCXLEBR(context);
+
+        // init Hotset
+        initHotsetRuntime(context);
 
         // init logger
         initLogger(context);
@@ -436,6 +441,51 @@ class Coordinator {
             
             LOG(INFO) << "retrieved global CXL EBR metadata";
         }
+    }
+
+    template <class Context> void initHotsetRuntime(Context& context) {
+        if (context.protocol != "Gradus") {
+            return;
+        }
+        if (id == 0) {
+            context.gradus_global_hotset_offset_ptr = CXLHWccAllocator<std::atomic<uint64_t>>::allocate(1).get();
+            context.gradus_global_hotset_offset_ptr->store(0, std::memory_order_relaxed);
+            commit_shared_data_initialization(cxl_global_hotset_offset_root_index,
+                                              context.gradus_global_hotset_offset_ptr);
+            LOG(INFO) << "created global Gradus hotset offset";
+        } else {
+            context.gradus_global_hotset_offset_ptr = reinterpret_cast<std::atomic<uint64_t>*>(
+                wait_and_retrieve_cxl_shared_data(cxl_global_hotset_offset_root_index));
+            LOG(INFO) << "retrieved global Gradus hotset offset";
+        }
+
+        if (context.gradus_hotset_sample_probability <= 0 || context.gradus_hotset_size == 0) {
+            return;
+        }
+
+        if (context.coordinator_id == 0) {
+            auto* state = CXLHWccAllocator<GradusHotSharedState>::allocate(1).get();
+            new (state) GradusHotSharedState(context.coordinator_num, context.gradus_hotset_size);
+            for (std::size_t host = 0; host < context.coordinator_num; ++host) {
+                auto* samples = CXLSWccAllocator<GradusHotSample>::allocate(context.gradus_hotset_size).get();
+                for (std::size_t i = 0; i < context.gradus_hotset_size; ++i) {
+                    new (&samples[i]) GradusHotSample();
+                }
+                state->set_sample_buffer(host, samples);
+            }
+            commit_shared_data_initialization(cxl_gradus_hot_state_root_index, state);
+            context.gradus_hot_runtime =
+                new GradusHotRuntime(context.worker_num, context.gradus_hotset_size, context.gradus_hotset_sketch_width,
+                                     context.gradus_hotset_sketch_depth, state);
+        } else {
+            auto* state = reinterpret_cast<GradusHotSharedState*>(
+                wait_and_retrieve_cxl_shared_data(cxl_gradus_hot_state_root_index));
+            context.gradus_hot_runtime =
+                new GradusHotRuntime(context.worker_num, context.gradus_hotset_size, context.gradus_hotset_sketch_width,
+                                     context.gradus_hotset_sketch_depth, state);
+        }
+
+        LOG(INFO) << "Hotset in Coordinator " << id << " initialized.";
     }
 
     template<class Context>
