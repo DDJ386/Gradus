@@ -323,7 +323,7 @@ class GradusTransaction {
 
             const GradusRWKey& readKey = readSet[i];
             bool success = readRequestHandler(readKey.get_table_id(), readKey.get_partition_id(), i, readKey.get_key(),
-                                              readKey.get_value(), readKey.get_local_index_read_bit());
+                                              readKey.get_value());
 
             DLOG(INFO) << "Finished processing read request for table_id: " << readKey.get_table_id()
                        << ", partition_id: " << readKey.get_partition_id() << ", key_offset: " << i
@@ -449,7 +449,7 @@ class GradusTransaction {
     WALLogger* logger = nullptr;
 
     std::function<bool(std::size_t table_id, std::size_t partition_id, uint32_t key_offset, const void* key,
-                       void* value, bool local_index_read)>
+                       void* value)>
         readRequestHandler;
     std::function<bool(std::size_t, std::size_t table_id, uint32_t partition_id, const void* min_key,
                        const void* max_key, uint64_t key_offset, void* results)>

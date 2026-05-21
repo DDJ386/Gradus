@@ -852,8 +852,7 @@ class GradusMessageHandler {
             DLOG(INFO) << "Trying to read for scan result, key: " << table.get_plain_key(scan_result.key);
             auto offset = txn->add_to_read_set(readKey);
 
-            bool success =
-                txn->readRequestHandler(table_id, partition_id, offset, scan_result.key, scan_result.value, false);
+            bool success = txn->readRequestHandler(table_id, partition_id, offset, scan_result.key, scan_result.value);
 
             if (!success) {
                 DLOG(INFO) << "Failed to read scan value for table_id: " << table.tableID()

@@ -73,16 +73,17 @@ template <class Workload> class GradusExecutor : public Worker {
 
     void setupHandlers(TransactionType& txn) {
         txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
-                                              const void* key, void* value, bool local_index_read) -> bool {
+                                              const void* key, void* value) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
             auto value_size = table->value_size();
+            const bool local_index_read = txn.readSet[key_offset].get_local_index_read_bit();
 
             DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
                        << ", key ptr: " << key;
 
             bool hotset_handled = false;
-            if (try_read_hotset_row(txn, key_offset, table, key, value, value_size, local_index_read, hotset_handled)) {
+            if (try_read_hotset_row(txn, key_offset, table, key, value, value_size, hotset_handled)) {
                 return true;
             }
             if (hotset_handled) {
@@ -232,7 +233,7 @@ template <class Workload> class GradusExecutor : public Worker {
             DLOG(INFO) << "Handling insert request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
 
-            if (!try_lock_hotset_insert(txn, key_offset, table, key)) {
+            if (!try_lock_hotset_for_insert(txn, key_offset, table, key)) {
                 return false;
             }
 
@@ -287,8 +288,9 @@ template <class Workload> class GradusExecutor : public Worker {
     }
 
     bool try_read_hotset_row(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key, void* value,
-                             std::size_t value_size, bool local_index_read, bool& handled) {
+                             std::size_t value_size, bool& handled) {
         handled = false;
+        const bool local_index_read = txn.readSet[key_offset].get_local_index_read_bit();
         if (local_index_read || context.gradus_hot_runtime == nullptr) {
             return false;
         }
@@ -351,7 +353,7 @@ template <class Workload> class GradusExecutor : public Worker {
         return true;
     }
 
-    bool try_lock_hotset_insert(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key) {
+    bool try_lock_hotset_for_insert(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key) {
         if (context.gradus_hot_runtime == nullptr) {
             return true;
         }
