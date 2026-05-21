@@ -842,6 +842,12 @@ class GradusMessageHandler {
             const auto& scan_result = scan_results.back();
             readKey.set_key(scan_result.key);
             readKey.set_value(scan_result.value);
+            if (scan_key.get_write_request_bit()) {
+                readKey.set_write_request_bit();
+            }
+            if (scan_key.get_delete_request_bit()) {
+                readKey.set_delete_request_bit();
+            }
 
             DLOG(INFO) << "Trying to read for scan result, key: " << table.get_plain_key(scan_result.key);
             auto offset = txn->add_to_read_set(readKey);

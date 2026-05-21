@@ -1,5 +1,6 @@
 #include "protocol/Gradus/GradusHot.h"
 
+#include <atomic>
 #include <cstdint>
 #include <thread>
 #include <vector>
@@ -106,6 +107,45 @@ void test_hotset_deduplicates_concurrent_inserts() {
     CHECK(entry->cxl_value_offset == 99);
 }
 
+void test_hot_metadata_uses_no_wait_2pl() {
+    star::GradusHotMetadata metadata;
+
+    CHECK(metadata.try_lock_shared());
+    CHECK(metadata.try_lock_shared());
+    CHECK(!metadata.try_lock());
+    metadata.unlock_shared();
+    CHECK(!metadata.try_lock());
+    metadata.unlock_shared();
+
+    CHECK(metadata.try_lock());
+    CHECK(!metadata.try_lock_shared());
+    CHECK(!metadata.try_lock());
+    metadata.unlock();
+
+    CHECK(metadata.try_lock_shared());
+    metadata.unlock_shared();
+}
+
+void test_hot_metadata_tracks_valid_and_ownership_bits() {
+    star::GradusHotMetadata metadata;
+
+    CHECK(!metadata.is_valid());
+    metadata.set_valid(true);
+    CHECK(metadata.is_valid());
+    metadata.set_valid(false);
+    CHECK(!metadata.is_valid());
+
+    CHECK(!metadata.has_ownership(2));
+    metadata.set_ownership(2);
+    CHECK(metadata.has_ownership(2));
+    metadata.set_ownership(5);
+    CHECK(metadata.has_ownership(2));
+    CHECK(metadata.has_ownership(5));
+    metadata.clear_ownership();
+    CHECK(!metadata.has_ownership(2));
+    CHECK(!metadata.has_ownership(5));
+}
+
 } // namespace
 
 int main() {
@@ -113,6 +153,8 @@ int main() {
     test_hotset_supports_parallel_insert_and_readback();
     test_hotset_does_not_grow_past_declared_capacity();
     test_hotset_deduplicates_concurrent_inserts();
+    test_hot_metadata_uses_no_wait_2pl();
+    test_hot_metadata_tracks_valid_and_ownership_bits();
 
     return 0;
 }

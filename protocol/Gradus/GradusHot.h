@@ -2,6 +2,8 @@
 
 #include "common/CXLMemory.h"
 #include "common/SpinLock.h"
+#include "common/Time.h"
+#include "protocol/Gradus/GradusMetadata.h"
 
 #include <glog/logging.h>
 
@@ -17,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string_view>
 #include <thread>
 #include <unordered_map>
@@ -118,20 +121,29 @@ class GradusHotMetadata {
                 // already latched
                 return false;
             }
+            if ((expected & (READER_MASK << LOCK_OFFSET)) != 0) {
+                // no-wait 2PL: do not wait for existing readers
+                return false;
+            }
 
-            // we acquire the write lock first and wait for all readers to exit the critical section.
             const auto desired = expected | (WRITTER_BIT << LOCK_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                while ((atomic_word.load(acquire) & (READER_MASK << LOCK_OFFSET)) != 0) {
-                    __builtin_ia32_pause();
-                }
                 return true;
             }
         }
     }
 
+    void unlock_shared() { atomic_word.fetch_sub(1U << LOCK_OFFSET, release); }
+
+    void unlock() { atomic_word.fetch_and(~(WRITTER_BIT << LOCK_OFFSET), release); }
+
     bool has_ownership(std::size_t node) const {
         return atomic_word.load(relaxed) & (1U << (OWNERSHIP_BITS_OFFSET + node));
+    }
+
+    void set_ownership(std::size_t node) {
+        CHECK(node < 16);
+        atomic_word.fetch_or(1U << (OWNERSHIP_BITS_OFFSET + node), acq_rel);
     }
 
     void clear_ownership() { atomic_word.fetch_and(~(OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET), acq_rel); }
@@ -601,6 +613,15 @@ class GradusHotSet {
 
 class GradusHotRuntime {
   public:
+    static void clflush(const void* addr, uint64_t len) {
+        constexpr uint64_t cacheline_size = 64;
+        for (uint64_t ptr = reinterpret_cast<uint64_t>(addr) & ~(cacheline_size - 1);
+             ptr < reinterpret_cast<uint64_t>(addr) + len; ptr += cacheline_size) {
+            _mm_clflushopt(reinterpret_cast<void*>(ptr));
+        }
+        _mm_sfence();
+    }
+
     GradusHotRuntime(std::size_t worker_num, std::size_t sample_capacity, std::size_t sketch_width,
                      std::size_t sketch_depth, GradusHotSharedState* gradus_hot_shared_state)
         : worker_num(worker_num), sampler(sample_capacity, sketch_width, sketch_depth),
@@ -610,8 +631,9 @@ class GradusHotRuntime {
 
     void record_sample(const GradusHotKey& key, uint64_t partition_id) { sampler.record_sample(key, partition_id); }
 
-    template <typename ContextType, typename WaitCallback>
-    void maybe_rebuild_hotset(const ContextType& context, WaitCallback&& while_waiting) {
+    template <typename ContextType, typename DatabaseType, typename PartitionerType, typename WaitCallback>
+    void maybe_rebuild_hotset(const ContextType& context, const DatabaseType& db, const PartitionerType& partitioner,
+                              WaitCallback&& while_waiting) {
         if (gradus_hot_shared_state == nullptr || context.gradus_hotset_window_ms == 0) {
             return;
         }
@@ -633,12 +655,12 @@ class GradusHotRuntime {
         shared_state->barrier(context.coordinator_id, barrier_epoch_1, while_waiting);
 
         // stage2: all samplers construct their local hotset and wait for each other
-        std::unordered_set<GradusHotKey, GradusHotKeyHash> union_keys;
+        std::unordered_map<GradusHotKey, uint64_t, GradusHotKeyHash> key_partitions;
         for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
-            auto* buffer = shared_state->sample_buffer(host);
+            const GradusHotSample* buffer = shared_state->sample_buffer(host);
             const auto count = std::min(shared_state->sample_count(host), shared_state->capacity());
             for (std::size_t i = 0; i < count; ++i) {
-                union_keys.insert(buffer[i].key);
+                key_partitions.emplace(buffer[i].key, buffer[i].partition_id);
             }
         }
 
@@ -665,8 +687,44 @@ class GradusHotRuntime {
             }
         }
 
-        for (const auto& key : union_keys) {
-            new_hotset->insert(key, GradusHotEntry());
+        auto make_hot_entry = [&](const GradusHotKey& key, uint64_t partition_id) {
+            GradusHotEntry entry;
+            auto* table = db.find_table(key.table_id, partition_id);
+            CHECK(table != nullptr);
+            auto [meta, data] = table->search(key.key_buffer.data());
+            if (meta == nullptr || data == nullptr) {
+                entry.metadata.set_valid(false);
+                entry.metadata.clear_ownership();
+                entry.cxl_value_offset = 0;
+                return entry;
+            }
+
+            auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+            std::shared_lock lg(lmeta);
+            if (!lmeta.is_valid()) {
+                entry.metadata.set_valid(false);
+                entry.metadata.clear_ownership();
+                entry.cxl_value_offset = 0;
+                return entry;
+            }
+
+            entry.cxl_value_offset = cxl_pointer_to_offset(data);
+            entry.metadata.clear_ownership();
+            for (std::size_t node_id = 0; node_id < context.coordinator_num && node_id < 16; ++node_id) {
+                if (lmeta.has_ownership(node_id)) {
+                    entry.metadata.set_ownership(node_id);
+                }
+            }
+            entry.metadata.set_valid(true);
+            clflush(data, table->value_size());
+            return entry;
+        };
+
+        for (const auto& [key, partition_id] : key_partitions) {
+            if (!partitioner.has_master_partition(partition_id)) {
+                continue;
+            }
+            new_hotset->insert(key, make_hot_entry(key, partition_id));
         }
 
         const auto barrier_epoch_3 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -691,7 +749,7 @@ class GradusHotRuntime {
                 CXLHWccAllocator<GradusHotSet>::deallocate(old_hotset);
             }
         }
-        // stage5: the new hotset is published and workers are unblocked
+        // stage5: the initialized new hotset is published and workers are unblocked
         current_hotset.store(new_hotset, std::memory_order_release);
         blocking.store(false, std::memory_order_release);
         return;

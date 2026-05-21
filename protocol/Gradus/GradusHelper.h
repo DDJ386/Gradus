@@ -75,6 +75,14 @@ class GradusHelper {
         _mm_sfence();
     }
 
+    static void clwb(const void* addr, uint64_t len) {
+        constexpr uint64_t cacheline_size = 64;
+        for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1); ptr < (uint64_t)addr + len; ptr += cacheline_size) {
+            _mm_clwb((void*)ptr);
+        }
+        _mm_sfence();
+    }
+
   public:
     static constexpr int LOCK_BIT_OFFSET = 63;
     static constexpr uint64_t LOCK_BIT_MASK = 0x1ull;

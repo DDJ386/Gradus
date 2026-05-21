@@ -76,12 +76,21 @@ template <class Workload> class GradusExecutor : public Worker {
                                               const void* key, void* value, bool local_index_read) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
             auto value_size = table->value_size();
-            auto row = table->search(key);
-            auto [meta, data] = row;
 
             DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
                        << ", key ptr: " << key;
+
+            bool hotset_handled = false;
+            if (try_read_hotset_row(txn, key_offset, table, key, value, value_size, local_index_read, hotset_handled)) {
+                return true;
+            }
+            if (hotset_handled) {
+                return false;
+            }
+
+            auto row = table->search(key);
+            auto [meta, data] = row;
 
             if (local_index_read || this->partitioner->has_master_partition(partition_id)) {
                 return read_local_row(txn, key_offset, table, key, meta, data, value, value_size);
@@ -162,6 +171,9 @@ template <class Workload> class GradusExecutor : public Worker {
                     if (txn.scanSet[key_offset].get_write_request_bit()) {
                         readKey.set_write_request_bit();
                     }
+                    if (txn.scanSet[key_offset].get_delete_request_bit()) {
+                        readKey.set_delete_request_bit();
+                    }
 
                     auto offset = txn.add_to_read_set(readKey);
 
@@ -220,6 +232,10 @@ template <class Workload> class GradusExecutor : public Worker {
             DLOG(INFO) << "Handling insert request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
 
+            if (!try_lock_hotset_insert(txn, key_offset, table, key)) {
+                return false;
+            }
+
             bool local_insert = [this, partition_id]() {
                 return this->partitioner->has_master_partition(partition_id);
             }();
@@ -268,6 +284,103 @@ template <class Workload> class GradusExecutor : public Worker {
             this->context.global_ebr_meta->add_retired_object(ptr, size, cc_type);
         };
         txn.set_logger(this->logger);
+    }
+
+    bool try_read_hotset_row(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key, void* value,
+                             std::size_t value_size, bool local_index_read, bool& handled) {
+        handled = false;
+        if (local_index_read || context.gradus_hot_runtime == nullptr) {
+            return false;
+        }
+        auto* hotset = context.gradus_hot_runtime->hotset();
+        if (hotset == nullptr) {
+            return false;
+        }
+
+        GradusHotKey hot_key(key, table->key_size(), table->tableID());
+        auto* hot_entry = hotset->find(hot_key);
+        if (hot_entry == nullptr) {
+            return false;
+        }
+        handled = true;
+
+        auto& read_key = txn.readSet[key_offset];
+        auto& hot_meta = hot_entry->metadata;
+        const bool needs_write_lock = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
+
+        if (needs_write_lock) {
+            if (!hot_meta.try_lock()) {
+                txn.abort_lock = true;
+                return false;
+            }
+            if (!hot_meta.is_valid() || hot_entry->cxl_value_offset == 0) {
+                hot_meta.unlock();
+                txn.abort_read_validation = true;
+                return false;
+            }
+            auto* data = cxl_offset_to_pointer(hot_entry->cxl_value_offset);
+            if (!hot_meta.has_ownership(this->coordinator_id)) {
+                GradusHelper::clflush(data, value_size);
+            }
+            hot_meta.clear_ownership();
+            std::memcpy(value, data, value_size);
+            read_key.set_hot_entry(hot_entry);
+            read_key.set_hot_lock_mode(GradusRWKey::HotLockMode::WRITE);
+            read_key.set_read_request_bit();
+            return true;
+        }
+
+        if (!hot_meta.try_lock_shared()) {
+            txn.abort_lock = true;
+            return false;
+        }
+        if (!hot_meta.is_valid() || hot_entry->cxl_value_offset == 0) {
+            hot_meta.unlock_shared();
+            txn.abort_read_validation = true;
+            return false;
+        }
+        auto* data = cxl_offset_to_pointer(hot_entry->cxl_value_offset);
+        if (!hot_meta.has_ownership(this->coordinator_id)) {
+            GradusHelper::clflush(data, value_size);
+            hot_meta.set_ownership(this->coordinator_id);
+        }
+        std::memcpy(value, data, value_size);
+        read_key.set_hot_entry(hot_entry);
+        read_key.set_hot_lock_mode(GradusRWKey::HotLockMode::READ);
+        read_key.set_read_request_bit();
+        return true;
+    }
+
+    bool try_lock_hotset_insert(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key) {
+        if (context.gradus_hot_runtime == nullptr) {
+            return true;
+        }
+        auto* hotset = context.gradus_hot_runtime->hotset();
+        if (hotset == nullptr) {
+            return true;
+        }
+
+        GradusHotKey hot_key(key, table->key_size(), table->tableID());
+        auto* hot_entry = hotset->find(hot_key);
+        if (hot_entry == nullptr) {
+            return true;
+        }
+
+        auto& hot_meta = hot_entry->metadata;
+        if (!hot_meta.try_lock()) {
+            txn.abort_lock = true;
+            return false;
+        }
+        if (hot_meta.is_valid()) {
+            hot_meta.unlock();
+            txn.abort_insert = true;
+            return false;
+        }
+
+        auto& insert_key = txn.insertSet[key_offset];
+        insert_key.set_hot_entry(hot_entry);
+        insert_key.set_hot_lock_mode(GradusRWKey::HotLockMode::WRITE);
+        return true;
     }
 
     bool read_local_row(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key, void* meta,
@@ -580,7 +693,7 @@ template <class Workload> class GradusExecutor : public Worker {
             return;
         }
         if (id == 0) {
-            runtime->maybe_rebuild_hotset(context, [this]() { this->process_request(); });
+            runtime->maybe_rebuild_hotset(context, db, *partitioner, [this]() { this->process_request(); });
         } else {
             runtime->wait_if_rebuilding(id, [this]() { this->process_request(); });
         }
