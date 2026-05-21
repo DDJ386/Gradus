@@ -1,9 +1,9 @@
 import math
-import sys
 
 from dataclasses import dataclass
 from pathlib import Path
-from .common import LOG_FILE_RE, THROUGHPUT_RE, ABORT_RATE_RE
+from scripts.common import TPCC_LOG_FILE_RE
+from .common import THROUGHPUT_RE, ABORT_RATE_RE
 
 
 @dataclass(frozen=True)
@@ -20,7 +20,7 @@ class TPCCRecord:
 
 
 def parse_log_file(log_file: Path) -> TPCCRecord | None:
-    match = LOG_FILE_RE.match(log_file.name)
+    match = TPCC_LOG_FILE_RE.match(log_file.name)
     if match is None:
         return None
 

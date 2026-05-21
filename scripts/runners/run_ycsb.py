@@ -1,5 +1,7 @@
+import sys
 from string import Template
-from utilities import kill_exps, clear_cxl_memory, launch_processes
+
+from .utilities import launch_processes
 
 
 def run_ycsb(
@@ -50,10 +52,12 @@ def run_ycsb(
     ]
     cmd.extend(extra_args or [])
     print("Running ycsb...")
-    
+
     logfile_dir = "results/logs/tpcc/"
 
-    logfile_name = Template(f"{protocol}_hn{host_num}_w{worker_num}_h${{host_id}}_{query_type}_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}.log")
+    logfile_name = Template(
+        f"{protocol}_hn{host_num}_w{worker_num}_h${{host_id}}_{query_type}_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}.log"
+    )
 
     launch_processes(
         cmd,
@@ -61,7 +65,7 @@ def run_ycsb(
         logfile_dir,
         logfile_name,
         time_to_run,
-        extra_timeout=60 * 5,
+        extra_timeout=time_to_run + 60,
         debug=debug,
     )
 
@@ -69,6 +73,7 @@ def run_ycsb(
 if __name__ == "__main__":
     import sys
     import argparse
+    from .utilities import kill_exps, clear_cxl_memory
 
     passthrough_args = []
     if "--" in sys.argv:

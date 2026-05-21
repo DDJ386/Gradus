@@ -1,6 +1,5 @@
 import os
 import glob
-import resource
 import subprocess as sp
 import time
 import signal
@@ -60,7 +59,7 @@ def launch_processes(
             p.wait(timeout=remaining)
             if p.returncode is not None and p.returncode < 0:
                 print(f"Process with PID {p.pid} exited by signal {-p.returncode}")
-            else:
+            elif p.returncode > 0:
                 print(f"Process with PID {p.pid} exited with code {p.returncode}")
         except sp.TimeoutExpired:
             print(f"Process with PID {p.pid} timed out. Killing it.")

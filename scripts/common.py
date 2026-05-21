@@ -1,0 +1,39 @@
+import re
+from string import Template
+
+
+TPCC_LOG_FILE_RE = re.compile(
+    r"^(?P<protocol>.+)_hn(?P<host_num>\d+)_pn(?P<partition_num>\d+)_w(?P<worker_num>\d+)"
+    r"_h(?P<host_id>\d+)_(?P<query_type>.+)_n(?P<neworder_ratio>\d+)_p(?P<payment_ratio>\d+)"
+    r"_ghsp(?P<gradus_hotset_sample_probability>\d+(?:\.\d+)?)"
+    r"_ghwm(?P<gradus_hotset_window_ms>\d+)"
+    r"_ghhc(?P<gradus_hotset_heap_capacity>\d+)"
+    r"_ghsw(?P<gradus_hotset_sketch_width>\d+)"
+    r"_ghsd(?P<gradus_hotset_sketch_depth>\d+)\.log$"
+)
+
+
+def make_tpcc_logfile_name_template(
+    *,
+    protocol: str,
+    host_num: int,
+    partition_num: int,
+    worker_num: int,
+    query_type: str,
+    neworder_remote_ratio: int,
+    payment_remote_ratio: int,
+    gradus_hotset_sample_probability: float,
+    gradus_hotset_window_ms: int,
+    gradus_hotset_heap_capacity: int,
+    gradus_hotset_sketch_width: int,
+    gradus_hotset_sketch_depth: int,
+) -> Template:
+    return Template(
+        f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
+        f"_n{neworder_remote_ratio}_p{payment_remote_ratio}"
+        f"_ghsp{gradus_hotset_sample_probability}"
+        f"_ghwm{gradus_hotset_window_ms}"
+        f"_ghhc{gradus_hotset_heap_capacity}"
+        f"_ghsw{gradus_hotset_sketch_width}"
+        f"_ghsd{gradus_hotset_sketch_depth}.log"
+    )

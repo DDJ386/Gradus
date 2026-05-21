@@ -1,5 +1,7 @@
-from string import Template
-from utilities import kill_exps, clear_cxl_memory, launch_processes
+import sys
+
+from ..common import make_tpcc_logfile_name_template
+from .utilities import launch_processes
 
 
 def run_tpcc(
@@ -59,15 +61,28 @@ def run_tpcc(
 
     logfile_dir = "results/logs/tpcc/"
 
-    logfile_name = Template(f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}_n{neworder_remote_ratio}_p{payment_remote_ratio}.log")
-    
+    logfile_name = make_tpcc_logfile_name_template(
+        protocol=protocol,
+        host_num=host_num,
+        partition_num=partition_num,
+        worker_num=worker_num,
+        query_type=query_type,
+        neworder_remote_ratio=neworder_remote_ratio,
+        payment_remote_ratio=payment_remote_ratio,
+        gradus_hotset_sample_probability=gradus_hotset_sample_probability,
+        gradus_hotset_window_ms=gradus_hotset_window_ms,
+        gradus_hotset_heap_capacity=gradus_hotset_heap_capacity,
+        gradus_hotset_sketch_width=gradus_hotset_sketch_width,
+        gradus_hotset_sketch_depth=gradus_hotset_sketch_depth,
+    )
+
     launch_processes(
         cmd,
         host_num,
         logfile_dir,
         logfile_name,
         time_to_run,
-        extra_timeout=60 * 5,
+        extra_timeout= time_to_run + 60,
         debug=debug,
     )
 
@@ -75,6 +90,7 @@ def run_tpcc(
 if __name__ == "__main__":
     import sys
     import argparse
+    from .utilities import kill_exps, clear_cxl_memory
 
     passthrough_args = []
     if "--" in sys.argv:
