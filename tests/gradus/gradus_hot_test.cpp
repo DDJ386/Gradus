@@ -1,11 +1,29 @@
+#include "common/CXLTransport.h"
+#include "common/CXL_EBR.h"
+#include "common/Random.h"
+#include "core/Context.h"
+#include "protocol/Gradus/GradusExecutor.h"
 #include "protocol/Gradus/GradusHot.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
 #include <thread>
 #include <vector>
 
+namespace star {
+bool warmed_up = true;
+}
+
 namespace {
+
+void ensure_cxlalloc_initialized() {
+    static std::once_flag once;
+    std::call_once(once, [] { star::init_cxlalloc_for_given_thread(1, 0, 1, 0); });
+}
 
 star::GradusHotKey make_hot_key(std::uint64_t key, std::size_t table_id = 7) {
     return star::GradusHotKey(&key, sizeof(key), table_id);
@@ -39,7 +57,7 @@ void test_sampler_tracks_top_keys() {
 }
 
 void test_hotset_supports_parallel_insert_and_readback() {
-    star::init_cxlalloc_for_given_thread(1, 0, 1, 0);
+    ensure_cxlalloc_initialized();
 
     constexpr std::size_t thread_count = 8;
     constexpr std::size_t keys_per_thread = 128;
@@ -146,6 +164,265 @@ void test_hot_metadata_tracks_valid_and_ownership_bits() {
     CHECK(!metadata.has_ownership(5));
 }
 
+class GradusHotScanTestTable : public star::ITable {
+  public:
+    static constexpr std::size_t kTableId = 7;
+    static constexpr std::size_t kPartitionId = 0;
+
+    GradusHotScanTestTable() : value(star::CXLHWccAllocator<std::uint64_t>::allocate(1)) {
+        *value = kBottomValue;
+        std::unique_lock lock(metadata);
+        metadata.set_ownership(0);
+    }
+
+    ~GradusHotScanTestTable() override { star::CXLHWccAllocator<std::uint64_t>::deallocate(value); }
+
+    uint64_t get_plain_key(const void* key) override { return *static_cast<const std::uint64_t*>(key); }
+
+    int compare_key(const void* a, const void* b) override {
+        const auto lhs = *static_cast<const std::uint64_t*>(a);
+        const auto rhs = *static_cast<const std::uint64_t*>(b);
+        if (lhs < rhs) {
+            return -1;
+        }
+        if (lhs > rhs) {
+            return 1;
+        }
+        return 0;
+    }
+
+    std::tuple<void*, void*> search(const void* key) override {
+        search_count += 1;
+        if (!has_row || compare_key(key, &row_key) != 0) {
+            return {nullptr, nullptr};
+        }
+        return {&metadata, value.get()};
+    }
+
+    void* search_value(const void* key) override { return std::get<1>(search(key)); }
+
+    void* search_metadata(const void* key) override { return std::get<0>(search(key)); }
+
+    void scan(const void* min_key, std::function<bool(const void*, void*, void*, bool)> scan_processor) override {
+        if (has_row && compare_key(&row_key, min_key) >= 0) {
+            scan_processor(&row_key, &metadata, value.get(), true);
+        }
+    }
+
+    bool insert(const void*, const void*, bool = false) override { return false; }
+
+    bool remove(const void*) override {
+        has_row = false;
+        return true;
+    }
+
+    void update(
+        const void* key, const void* new_value,
+        std::function<void(const void*, const void*)> on_update = [](const void*, const void*) {}) override {
+        CHECK(compare_key(key, &row_key) == 0);
+        std::memcpy(value.get(), new_value, sizeof(std::uint64_t));
+        on_update(key, new_value);
+    }
+
+    void deserialize_value(const void*, star::StringPiece) override {}
+
+    void serialize_value(star::Encoder&, const void*) override {}
+
+    std::size_t key_size() const override { return sizeof(std::uint64_t); }
+
+    std::size_t value_size() const override { return sizeof(std::uint64_t); }
+
+    std::size_t field_size() const override { return 1; }
+
+    std::size_t tableID() const override { return kTableId; }
+
+    std::size_t partitionID() const override { return kPartitionId; }
+
+    int tableType() const override { return star::ITable::BTREE; }
+
+    void reset_search_count() { search_count = 0; }
+
+    std::size_t get_search_count() const { return search_count; }
+
+    static constexpr std::uint64_t kKey = 42;
+    static constexpr std::uint64_t kBottomValue = 111;
+
+  private:
+    std::uint64_t row_key{kKey};
+    star::GradusMetadataLocal metadata{true};
+    star::CXLOffsetPtr<std::uint64_t> value;
+    bool has_row{true};
+    std::size_t search_count{0};
+};
+
+class GradusHotScanTestDatabase {
+  public:
+    using ContextType = star::Context;
+    using RandomType = star::Random;
+
+    star::ITable* find_table(std::size_t table_id, std::size_t partition_id) const {
+        CHECK(table_id == GradusHotScanTestTable::kTableId);
+        CHECK(partition_id == GradusHotScanTestTable::kPartitionId);
+        return const_cast<GradusHotScanTestTable*>(&table);
+    }
+
+    mutable GradusHotScanTestTable table;
+    std::atomic<std::uint64_t> global_total_commit{0};
+};
+
+class GradusHotScanTestWorkload {
+  public:
+    using DatabaseType = GradusHotScanTestDatabase;
+    using TransactionType = star::GradusTransaction;
+    using StorageType = int;
+
+    GradusHotScanTestWorkload(std::size_t, DatabaseType&, star::Random&, star::Partitioner&) {}
+
+    std::unique_ptr<TransactionType> next_transaction(const star::Context&, std::size_t, std::size_t) {
+        return nullptr;
+    }
+};
+
+class GradusHotScanTestTransaction : public star::GradusTransaction {
+  public:
+    GradusHotScanTestTransaction(std::size_t coordinator_id, std::size_t partition_id, star::Partitioner& partitioner)
+        : GradusTransaction(coordinator_id, partition_id, partitioner, 0) {
+        transaction_id = 1;
+        network_size.store(0);
+    }
+
+    size_t get_txn_type() override { return 0; }
+
+    int32_t get_partition_count() override { return 1; }
+
+    int32_t get_partition(int) override { return static_cast<int32_t>(partition_id); }
+
+    int32_t get_partition_granule_count(int) override { return 1; }
+
+    int32_t get_granule(int, int) override { return 0; }
+
+    bool is_single_partition() override { return true; }
+
+    const std::string serialize(std::size_t = 0) override { return {}; }
+
+    void reset_query() override {}
+
+    star::TransactionResult execute(std::size_t) override { return star::TransactionResult::READY_TO_COMMIT; }
+};
+
+void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+
+    std::atomic<std::uint64_t> global_hotset_offset{0};
+    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
+
+    star::GradusHotSharedState shared_state(1, 1);
+    auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
+    new (sample_buffer.get()) star::GradusHotSample();
+    shared_state.set_sample_buffer(0, sample_buffer.get());
+
+    star::GradusHotRuntime runtime(1, 1, 16, 2, &shared_state);
+    context.gradus_hot_runtime = &runtime;
+
+    const auto hot_key = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
+    runtime.record_sample(hot_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+    star::HashPartitioner hotset_partitioner(0, 1);
+    runtime.maybe_rebuild_hotset(context, db, hotset_partitioner, [] {});
+    auto* hotset = runtime.hotset();
+    CHECK(hotset != nullptr);
+    auto* hot_entry = hotset->find(hot_key);
+    CHECK(hot_entry != nullptr);
+
+    auto hot_value = star::CXLHWccAllocator<std::uint64_t>::allocate(1);
+    *hot_value = 222;
+    hot_entry->cxl_value_offset = star::cxl_pointer_to_offset(hot_value.get());
+    db.table.reset_search_count();
+
+    std::atomic<std::uint32_t> worker_status{0};
+    std::atomic<std::uint32_t> n_complete_workers{0};
+    std::atomic<std::uint32_t> n_started_workers{0};
+    star::GradusExecutor<GradusHotScanTestWorkload> executor(0, 0, db, context, worker_status, n_complete_workers,
+                                                             n_started_workers);
+
+    GradusHotScanTestTransaction txn(0, GradusHotScanTestTable::kPartitionId, *executor.partitioner);
+    executor.setupHandlers(txn);
+
+    std::vector<star::Row> scan_results;
+    std::uint64_t min_key = GradusHotScanTestTable::kKey;
+    std::uint64_t max_key = GradusHotScanTestTable::kKey;
+    txn.scan_for_read(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, min_key, max_key, 1,
+                      &scan_results);
+
+    CHECK(!txn.process_requests(0));
+    CHECK(scan_results.size() == 1);
+    CHECK(txn.readSet.size() == 1);
+    CHECK(txn.readSet[0].get_hot_entry() == hot_entry);
+    CHECK(txn.readSet[0].get_hot_lock_mode() == star::GradusRWKey::HotLockMode::READ);
+    CHECK(*static_cast<std::uint64_t*>(scan_results[0].value) == *hot_value);
+    CHECK(db.table.get_search_count() == 0);
+
+    txn.readSet[0].get_hot_entry()->metadata.unlock_shared();
+    txn.readSet[0].clear_hot_lock();
+
+    hotset->~GradusHotSet();
+    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    sample_buffer->~GradusHotSample();
+    star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
+    star::CXLHWccAllocator<std::uint64_t>::deallocate(hot_value);
+}
+
+void test_local_scan_fallback_reuses_scan_metadata_without_index_search() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+
+    std::atomic<std::uint32_t> worker_status{0};
+    std::atomic<std::uint32_t> n_complete_workers{0};
+    std::atomic<std::uint32_t> n_started_workers{0};
+    star::GradusExecutor<GradusHotScanTestWorkload> executor(0, 0, db, context, worker_status, n_complete_workers,
+                                                             n_started_workers);
+
+    GradusHotScanTestTransaction txn(0, GradusHotScanTestTable::kPartitionId, *executor.partitioner);
+    executor.setupHandlers(txn);
+
+    std::vector<star::Row> scan_results;
+    std::uint64_t min_key = GradusHotScanTestTable::kKey;
+    std::uint64_t max_key = GradusHotScanTestTable::kKey;
+    db.table.reset_search_count();
+    txn.scan_for_read(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, min_key, max_key, 1,
+                      &scan_results);
+
+    CHECK(!txn.process_requests(0));
+    CHECK(scan_results.size() == 1);
+    CHECK(txn.readSet.size() == 1);
+    CHECK(txn.readSet[0].get_hot_entry() == nullptr);
+    CHECK(*static_cast<std::uint64_t*>(scan_results[0].value) == GradusHotScanTestTable::kBottomValue);
+    CHECK(db.table.get_search_count() == 0);
+}
+
 } // namespace
 
 int main() {
@@ -155,6 +432,8 @@ int main() {
     test_hotset_deduplicates_concurrent_inserts();
     test_hot_metadata_uses_no_wait_2pl();
     test_hot_metadata_tracks_valid_and_ownership_bits();
+    test_local_scan_routes_materialized_keys_through_hotset_read_path();
+    test_local_scan_fallback_reuses_scan_metadata_without_index_search();
 
     return 0;
 }

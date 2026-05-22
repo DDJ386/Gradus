@@ -192,11 +192,10 @@ template <class Workload> class GradusExecutor : public Worker {
 
                 table->scan(min_key, local_scan_processor);
                 for (auto [offset, key, meta, data, value] : local_scan_results) {
-                    bool read_success = true;
-                    if (this->partitioner->has_master_partition(partition_id)) {
+                    bool hotset_handled = false;
+                    bool read_success = try_read_hotset_row(txn, offset, table, key, value, value_size, hotset_handled);
+                    if (!read_success && !hotset_handled) {
                         read_success = read_local_row(txn, offset, table, key, meta, data, value, value_size);
-                    } else {
-                        read_success = read_remote_row(txn, offset, table, key, meta, data, value, value_size);
                     }
                     if (read_success == false) {
                         return false;
@@ -578,7 +577,7 @@ template <class Workload> class GradusExecutor : public Worker {
                     auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
                         std::chrono::steady_clock::now() - transaction->startTime)
                         .count();
-                    
+
                     // sample committed transaction for hotset
                     sample_committed_transaction(*transaction);
                 } else {
@@ -641,7 +640,6 @@ template <class Workload> class GradusExecutor : public Worker {
             commit_work_time.add(transaction->get_commit_work_time());
             commit_write_back_time.add(transaction->get_commit_write_back_time());
             commit_unlock_time.add(transaction->get_commit_unlock_time());
-            
 
             handle_hotset_rebuild_if_needed();
 
