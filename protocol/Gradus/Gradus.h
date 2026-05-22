@@ -49,19 +49,8 @@ template <class Database> class Gradus {
 
         sync_messages(txn);
 
-        if (txn.abort_insert) {
-            DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to insert failure.";
-        } else if (txn.abort_lock) {
-            DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to lock acquisition failure.";
-        } else if (txn.abort_read_validation) {
-            DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to read validation failure.";
-        } else if (txn.abort_ownership) {
-            DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to ownership failure.";
-        } else if (txn.abort_delete) {
-            DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to delete failure.";
-        } else {
-            DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to unknown reason.";
-        }
+        DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to abort source "
+                   << static_cast<uint32_t>(txn.get_abort_source()) << ".";
 
         auto& writeSet = txn.writeSet;
         auto& readSet = txn.readSet;
@@ -305,13 +294,15 @@ template <class Database> class Gradus {
         auto& deleteSet = txn.deleteSet;
 
         if (lock_set(txn, writeSet, messages) || lock_set(txn, deleteSet, messages)) {
-            txn.abort_lock = true;
+            if (!txn.has_abort_source()) {
+                txn.set_abort_source(GradusAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+            }
             return true;
         }
 
         sync_messages(txn);
 
-        if (txn.abort_lock || txn.abort_ownership) {
+        if (txn.has_abort_source()) {
             return true;
         }
 
@@ -339,38 +330,38 @@ template <class Database> class Gradus {
                 auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
                 std::shared_lock lg(lmeta);
                 if (!lmeta.is_valid()) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
                 if (!lmeta.has_ownership(this->context.coordinator_id)) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
                 if (lmeta.load_tid() != readKey.get_tid()) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
                 if (lmeta.is_row_locked() && !readKey.get_write_lock_bit()) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
                 std::shared_lock lg(rmeta);
                 if (!rmeta.is_valid()) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
                 if (rmeta.get_ownership() < GradusMetadataRemote::Ownership::SHARED) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
                 if (rmeta.load_tid() != readKey.get_tid()) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
                 if (rmeta.is_row_locked() && !readKey.get_write_lock_bit()) {
-                    txn.abort_read_validation = true;
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
             }
@@ -398,7 +389,7 @@ template <class Database> class Gradus {
                 continue;
             }
             sync_messages(txn);
-            if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+            if (txn.has_abort_source()) {
                 return true;
             }
 
@@ -406,7 +397,7 @@ template <class Database> class Gradus {
             auto value = insertKey.get_value();
             bool success = table->insert(key, value, true);
             if (!success) {
-                txn.abort_insert = true;
+                txn.set_abort_source(GradusAbortSource::INSERT);
                 return true;
             }
 
@@ -418,7 +409,7 @@ template <class Database> class Gradus {
             insertKey.set_materialized();
         }
         sync_messages(txn);
-        if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+        if (txn.has_abort_source()) {
             return true;
         }
         insert_prepare_timer.end();
@@ -428,7 +419,7 @@ template <class Database> class Gradus {
 
     bool lock_set(TransactionType& txn, std::vector<GradusRWKey>& set,
                   std::vector<std::unique_ptr<Message>>& messages) {
-        if (txn.abort_lock || txn.abort_ownership) {
+        if (txn.has_abort_source()) {
             return true;
         }
         DLOG(INFO) << "Locking set for transaction: " << txn.transaction_id << ", set size: " << set.size();
@@ -483,7 +474,7 @@ template <class Database> class Gradus {
                 lock_success = rmeta.try_lock_row();
             } else {
                 sync_messages(txn);
-                if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+                if (txn.has_abort_source()) {
                     return true;
                 }
 
@@ -524,7 +515,7 @@ template <class Database> class Gradus {
                                    << " because there is already a pending conflicting request for table_id: "
                                    << table_id << ", partition_id: " << partition_id
                                    << ", key: " << table->get_plain_key(key);
-                        txn.abort_ownership = true;
+                        txn.set_abort_source(GradusAbortSource::OWNERSHIP);
                         return true;
                     }
                     if (lmeta.is_exclusive()) {
@@ -576,10 +567,11 @@ template <class Database> class Gradus {
             }
 
             if (!lock_success) {
+                txn.set_abort_source(has_master_partition ? GradusAbortSource::LOCK_COMMIT_LOCAL
+                                                          : GradusAbortSource::LOCK_COMMIT_REMOTE);
                 DLOG(INFO) << "Abort transaction " << txn.transaction_id
                            << " because failed to acquire write lock for table_id: " << table_id
                            << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
-                txn.abort_lock = true;
                 return true;
             }
 
@@ -596,7 +588,7 @@ template <class Database> class Gradus {
             rw_key.set_write_lock_bit();
         }
         sync_messages(txn);
-        if (txn.abort_insert || txn.abort_lock || txn.abort_ownership) {
+        if (txn.has_abort_source()) {
             return true;
         }
         return false;

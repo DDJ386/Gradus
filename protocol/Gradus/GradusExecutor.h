@@ -311,12 +311,12 @@ template <class Workload> class GradusExecutor : public Worker {
 
         if (needs_write_lock) {
             if (!hot_meta.try_lock()) {
-                txn.abort_lock = true;
+                txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_WRITE);
                 return false;
             }
             if (!hot_meta.is_valid() || hot_entry->cxl_value_offset == 0) {
                 hot_meta.unlock();
-                txn.abort_read_validation = true;
+                txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                 return false;
             }
             auto* data = cxl_offset_to_pointer(hot_entry->cxl_value_offset);
@@ -332,12 +332,12 @@ template <class Workload> class GradusExecutor : public Worker {
         }
 
         if (!hot_meta.try_lock_shared()) {
-            txn.abort_lock = true;
+            txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_READ);
             return false;
         }
         if (!hot_meta.is_valid() || hot_entry->cxl_value_offset == 0) {
             hot_meta.unlock_shared();
-            txn.abort_read_validation = true;
+            txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
             return false;
         }
         auto* data = cxl_offset_to_pointer(hot_entry->cxl_value_offset);
@@ -369,12 +369,12 @@ template <class Workload> class GradusExecutor : public Worker {
 
         auto& hot_meta = hot_entry->metadata;
         if (!hot_meta.try_lock()) {
-            txn.abort_lock = true;
+            txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_INSERT);
             return false;
         }
         if (hot_meta.is_valid()) {
             hot_meta.unlock();
-            txn.abort_insert = true;
+            txn.set_abort_source(GradusAbortSource::INSERT);
             return false;
         }
 
@@ -394,7 +394,7 @@ template <class Workload> class GradusExecutor : public Worker {
         if (meta == nullptr || src == nullptr) {
             // The record has been deleted by other transaction, so we return false to indicate the read
             // failure.
-            txn.abort_read_validation = true;
+            txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
             return false;
         }
         auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
@@ -406,12 +406,12 @@ template <class Workload> class GradusExecutor : public Worker {
             lg.lock();
         }
         if (!lmeta.is_valid()) {
-            txn.abort_read_validation = true;
+            txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
             return false;
         }
 
         if (lmeta.get_pending() != 0) {
-            txn.abort_ownership = true;
+            txn.set_abort_source(GradusAbortSource::OWNERSHIP);
             return false;
         }
         if (lmeta.has_ownership(this->coordinator_id) || lmeta.is_shared()) {
@@ -427,12 +427,12 @@ template <class Workload> class GradusExecutor : public Worker {
             return true;
         } else {
             if (!lmeta.is_valid()) {
-                txn.abort_read_validation = true;
+                txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                 return false;
             }
 
             if (lmeta.get_pending() != 0) {
-                txn.abort_ownership = true;
+                txn.set_abort_source(GradusAbortSource::OWNERSHIP);
                 return false;
             }
             // Otherwise, we need to send a invalidate request to the owner node
@@ -471,10 +471,9 @@ template <class Workload> class GradusExecutor : public Worker {
             }
 
             if (!rmeta.is_valid()) {
-                txn.abort_read_validation = true;
+                txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                 return false;
             }
-
 
             if (rmeta.get_ownership() >= GradusMetadataRemote::Ownership::SHARED) {
                 // if we have the ownership, and the ownership is at
@@ -575,25 +574,13 @@ template <class Workload> class GradusExecutor : public Worker {
                     }
                     retry_transaction = false;
                     auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
-                        std::chrono::steady_clock::now() - transaction->startTime)
-                        .count();
+                                       std::chrono::steady_clock::now() - transaction->startTime)
+                                       .count();
 
                     // sample committed transaction for hotset
                     sample_committed_transaction(*transaction);
                 } else {
-                    if (transaction->abort_lock) {
-                        n_abort_lock.fetch_add(1);
-                    } else if (transaction->abort_read_validation) {
-                        n_abort_read_validation.fetch_add(1);
-                    } else if (transaction->abort_insert) {
-                        n_abort_insert.fetch_add(1);
-                    } else if (transaction->abort_delete) {
-                        n_abort_delete.fetch_add(1);
-                    } else if (transaction->abort_ownership) {
-                        n_abort_ownership.fetch_add(1);
-                    } else {
-                        CHECK(false) << "Unknown abort reason.";
-                    }
+                    record_abort(*transaction);
 
                     if (context.sleep_on_retry) {
                         std::this_thread::sleep_for(
@@ -609,19 +596,7 @@ template <class Workload> class GradusExecutor : public Worker {
             } else {
                 CHECK(result == TransactionResult::ABORT);
                 protocol.abort(*transaction, messages);
-                if (transaction->abort_lock) {
-                    n_abort_lock.fetch_add(1);
-                } else if (transaction->abort_read_validation) {
-                    n_abort_read_validation.fetch_add(1);
-                } else if (transaction->abort_insert) {
-                    n_abort_insert.fetch_add(1);
-                } else if (transaction->abort_delete) {
-                    n_abort_delete.fetch_add(1);
-                } else if (transaction->abort_ownership) {
-                    n_abort_ownership.fetch_add(1);
-                } else {
-                    CHECK(false) << "Unknown abort reason.";
-                }
+                record_abort(*transaction);
 
                 if (context.sleep_on_retry) {
                     std::this_thread::sleep_for(std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
@@ -672,6 +647,71 @@ template <class Workload> class GradusExecutor : public Worker {
     }
 
     void onExit() override {}
+
+    void record_abort(const TransactionType& txn) {
+        if (txn.is_abort_lock()) {
+            n_abort_lock.fetch_add(1);
+            record_abort_lock_detail(txn.get_abort_source());
+            return;
+        }
+        if (txn.is_abort_read_validation()) {
+            n_abort_read_validation.fetch_add(1);
+            return;
+        }
+        if (txn.is_abort_insert()) {
+            n_abort_insert.fetch_add(1);
+            return;
+        }
+        if (txn.is_abort_delete()) {
+            n_abort_delete.fetch_add(1);
+            return;
+        }
+        if (txn.is_abort_ownership()) {
+            n_abort_ownership.fetch_add(1);
+            return;
+        }
+        CHECK(false) << "Unknown abort reason.";
+    }
+
+    void record_abort_lock_detail(GradusAbortSource source) {
+        switch (source) {
+        case GradusAbortSource::LOCK_HOTSET_READ:
+            n_gradus_abort_lock_hotset_read.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_HOTSET_WRITE:
+            n_gradus_abort_lock_hotset_write.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_HOTSET_INSERT:
+            n_gradus_abort_lock_hotset_insert.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_COMMIT_LOCAL:
+            n_gradus_abort_lock_commit_local.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_COMMIT_REMOTE:
+            n_gradus_abort_lock_commit_remote.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_WRITE_RESPONSE:
+            n_gradus_abort_lock_write_response.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_DELETE_RESPONSE:
+            n_gradus_abort_lock_delete_response.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_INVALIDATE_RESPONSE:
+            n_gradus_abort_lock_invalidate_response.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_OWNERSHIP:
+            n_gradus_abort_lock_acquire_ownership.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN:
+            n_gradus_abort_lock_acquire_unknown.fetch_add(1);
+            break;
+        case GradusAbortSource::LOCK_UNKNOWN:
+            n_gradus_abort_lock_unknown.fetch_add(1);
+            break;
+        default:
+            CHECK(false) << "Non-lock abort source reached lock-source profiler.";
+        }
+    }
 
     std::size_t get_partition_id() {
         std::size_t partition_id;

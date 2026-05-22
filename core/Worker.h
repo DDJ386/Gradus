@@ -50,8 +50,13 @@ class Worker {
     std::atomic<uint64_t> n_commit, n_abort_no_retry, n_abort_lock, n_abort_read_validation, n_abort_insert,
         n_abort_delete, n_abort_ownership, n_local, n_si_in_serializable, n_network_size;
 
-    std::atomic<uint64_t> n_failed_write_lock{0}, n_failed_read_lock{0}, n_failed_no_cmd{0},
-        n_failed_cmd_not_ready{0};
+    std::atomic<uint64_t> n_failed_write_lock{0}, n_failed_read_lock{0}, n_failed_no_cmd{0}, n_failed_cmd_not_ready{0};
+
+    std::atomic<uint64_t> n_gradus_abort_lock_hotset_read{0}, n_gradus_abort_lock_hotset_write{0},
+        n_gradus_abort_lock_hotset_insert{0}, n_gradus_abort_lock_commit_local{0}, n_gradus_abort_lock_commit_remote{0},
+        n_gradus_abort_lock_write_response{0}, n_gradus_abort_lock_delete_response{0},
+        n_gradus_abort_lock_invalidate_response{0}, n_gradus_abort_lock_acquire_ownership{0},
+        n_gradus_abort_lock_acquire_unknown{0}, n_gradus_abort_lock_unknown{0};
 
     std::atomic<uint64_t> last_window_persistence_latency{0};
     std::atomic<uint64_t> last_window_txn_latency{0};
@@ -60,8 +65,7 @@ class Worker {
     std::atomic<uint64_t> last_window_active_txns{0};
 
     // Pasha statistics
-    std::atomic<uint64_t> n_local_access{0}, n_local_cxl_access{0}, n_remote_access{0},
-        n_remote_access_with_req{0};
+    std::atomic<uint64_t> n_local_access{0}, n_local_cxl_access{0}, n_remote_access{0}, n_remote_access_with_req{0};
 };
 
 } // namespace star

@@ -16,6 +16,27 @@
 #include <thread>
 namespace star {
 
+enum class GradusAbortSource : uint8_t {
+    NONE = 0,
+
+    LOCK_HOTSET_READ,
+    LOCK_HOTSET_WRITE,
+    LOCK_HOTSET_INSERT,
+    LOCK_COMMIT_LOCAL,
+    LOCK_COMMIT_REMOTE,
+    LOCK_WRITE_RESPONSE,
+    LOCK_DELETE_RESPONSE,
+    LOCK_INVALIDATE_RESPONSE,
+    LOCK_ACQUIRE_WRITE_LOCKS_OWNERSHIP,
+    LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN,
+    LOCK_UNKNOWN,
+
+    READ_VALIDATION,
+    INSERT,
+    DELETE,
+    OWNERSHIP,
+};
+
 class GradusTransaction {
   public:
     using MetaDataType = std::atomic<uint64_t>;
@@ -107,11 +128,7 @@ class GradusTransaction {
     void reset() {
         pendingResponses = 0;
         network_size = 0;
-        abort_lock = false;
-        abort_read_validation = false;
-        abort_insert = false;
-        abort_delete = false;
-        abort_ownership = false;
+        abort_source = GradusAbortSource::NONE;
         local_validated = false;
         si_in_serializable = false;
         distributed_transaction = false;
@@ -141,6 +158,45 @@ class GradusTransaction {
     virtual void reset_query() = 0;
 
     virtual TransactionResult execute(std::size_t worker_id) = 0;
+
+    void set_abort_source(GradusAbortSource source) {
+        if (abort_source == GradusAbortSource::NONE) {
+            abort_source = source;
+        }
+    }
+
+    void clear_abort_source() { abort_source = GradusAbortSource::NONE; }
+
+    GradusAbortSource get_abort_source() const { return abort_source; }
+
+    bool has_abort_source() const { return abort_source != GradusAbortSource::NONE; }
+
+    bool is_abort_lock() const {
+        switch (abort_source) {
+        case GradusAbortSource::LOCK_HOTSET_READ:
+        case GradusAbortSource::LOCK_HOTSET_WRITE:
+        case GradusAbortSource::LOCK_HOTSET_INSERT:
+        case GradusAbortSource::LOCK_COMMIT_LOCAL:
+        case GradusAbortSource::LOCK_COMMIT_REMOTE:
+        case GradusAbortSource::LOCK_WRITE_RESPONSE:
+        case GradusAbortSource::LOCK_DELETE_RESPONSE:
+        case GradusAbortSource::LOCK_INVALIDATE_RESPONSE:
+        case GradusAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_OWNERSHIP:
+        case GradusAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN:
+        case GradusAbortSource::LOCK_UNKNOWN:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    bool is_abort_read_validation() const { return abort_source == GradusAbortSource::READ_VALIDATION; }
+
+    bool is_abort_insert() const { return abort_source == GradusAbortSource::INSERT; }
+
+    bool is_abort_delete() const { return abort_source == GradusAbortSource::DELETE; }
+
+    bool is_abort_ownership() const { return abort_source == GradusAbortSource::OWNERSHIP; }
 
     template <class KeyType, class ValueType>
     void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
@@ -365,7 +421,7 @@ class GradusTransaction {
             bool success = insertRequestHandler(insertKey.get_table_id(), insertKey.get_partition_id(), i,
                                                 insertKey.get_key(), insertKey.get_value());
             if (success == false) {
-                this->abort_insert = true;
+                this->set_abort_source(GradusAbortSource::INSERT);
                 process_net_request();
                 return true;
             }
@@ -383,7 +439,7 @@ class GradusTransaction {
             bool success =
                 deleteRequestHandler(deleteKey.get_table_id(), deleteKey.get_partition_id(), i, deleteKey.get_key());
             if (success == false) {
-                this->abort_delete = true;
+                this->set_abort_source(GradusAbortSource::DELETE);
                 process_net_request();
                 return true;
             }
@@ -439,8 +495,8 @@ class GradusTransaction {
     uint64_t transaction_id;
     Partitioner& partitioner;
     std::size_t pendingResponses{0};
-    bool abort_lock{false}, abort_read_validation{false}, abort_insert{false}, abort_delete{false},
-        local_validated{false}, abort_ownership{false} /* , si_in_serializable */;
+    GradusAbortSource abort_source{GradusAbortSource::NONE};
+    bool local_validated{false};
     bool distributed_transaction{false};
 
     std::vector<GradusRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;

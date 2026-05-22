@@ -37,8 +37,8 @@ MATRIX = {
     ],
     ("host_num", "worker_num"): [
         # (1, 16),
-        (2, 8),
-        (4, 4),
+        # (2, 8),
+        # (4, 4),
         (8, 2),
     ],
     "gradus_hotset_sample_probability": [

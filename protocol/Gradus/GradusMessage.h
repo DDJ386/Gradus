@@ -52,8 +52,8 @@ enum class RequestType : uint8_t {
 
 class GradusMessageFactory {
   public:
-    [[nodiscard]]
-    static std::size_t new_read_request_message(Message& message, ITable& table, const void* key, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_read_request_message(Message& message, ITable& table, const void* key,
+                                                              uint32_t key_offset) {
         /*
          * The structure of a read request: (primary key, key_offset)
          */
@@ -79,9 +79,9 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_read_response_message(Message& message, ITable& table, bool success, uint64_t tid,
-                                                 uint64_t cxl_value_offset, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_read_response_message(Message& message, ITable& table, bool success,
+                                                               uint64_t tid, uint64_t cxl_value_offset,
+                                                               uint32_t key_offset) {
         /*
          * The structure of a read response: (success, tid, value pointer, key_offset)
          */
@@ -106,9 +106,8 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_write_request_message(Message& message, ITable& table, const void* key,
-                                                 uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_write_request_message(Message& message, ITable& table, const void* key,
+                                                               uint32_t key_offset) {
         /*
          * The structure of a write request: (primary key, key_offset)
          */
@@ -131,9 +130,9 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_write_response_message(Message& message, ITable& table, bool success, uint64_t tid,
-                                                  uint64_t cxl_value_offset, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_write_response_message(Message& message, ITable& table, bool success,
+                                                                uint64_t tid, uint64_t cxl_value_offset,
+                                                                uint32_t key_offset) {
         /*
          * The structure of a write response: (success, tid, value pointer, key_offset)
          */
@@ -153,9 +152,9 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_scan_request_message(Message& message, ITable& table, const void* min_key,
-                                                const void* max_key, uint64_t limit, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_scan_request_message(Message& message, ITable& table, const void* min_key,
+                                                              const void* max_key, uint64_t limit,
+                                                              uint32_t key_offset) {
         /*
          * The structure of a scan request: (min_key, max_key, limit, key_offset)
          */
@@ -179,9 +178,9 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_scan_response_message(Message& message, ITable& table, bool success,
-                                                 std::vector<const void*>& key_list, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_scan_response_message(Message& message, ITable& table, bool success,
+                                                               std::vector<const void*>& key_list,
+                                                               uint32_t key_offset) {
         /*
          * The structure of a scan response: (success, number, key * number, key_offset)
          */
@@ -209,9 +208,8 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_delete_request_message(Message& message, ITable& table, const void* key,
-                                                  uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_delete_request_message(Message& message, ITable& table, const void* key,
+                                                                uint32_t key_offset) {
         DLOG(INFO) << "Creating delete request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
                    << ", to: " << message.get_dest_node_id();
@@ -231,9 +229,8 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_insert_request_message(Message& message, ITable& table, const void* key,
-                                                  uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_insert_request_message(Message& message, ITable& table, const void* key,
+                                                                uint32_t key_offset) {
         DLOG(INFO) << "Creating insert request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
                    << ", to: " << message.get_dest_node_id();
@@ -253,9 +250,9 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_insert_response_message(Message& message, ITable& table, bool success, uint64_t tid,
-                                                   uint64_t cxl_value_offset, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_insert_response_message(Message& message, ITable& table, bool success,
+                                                                 uint64_t tid, uint64_t cxl_value_offset,
+                                                                 uint32_t key_offset) {
         DLOG(INFO) << "Creating insert response message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", success: " << success;
         auto table_id = table.tableID();
@@ -272,9 +269,9 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_delete_response_message(Message& message, ITable& table, bool success, uint64_t tid,
-                                                   uint64_t cxl_value_offset, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_delete_response_message(Message& message, ITable& table, bool success,
+                                                                 uint64_t tid, uint64_t cxl_value_offset,
+                                                                 uint32_t key_offset) {
         DLOG(INFO) << "Creating delete response message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", success: " << success;
         auto table_id = table.tableID();
@@ -291,8 +288,7 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_remove_request_message(Message& message, ITable& table, const void* key) {
+    [[nodiscard]] static std::size_t new_remove_request_message(Message& message, ITable& table, const void* key) {
         DLOG(INFO) << "Creating remove request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
                    << ", to: " << message.get_dest_node_id();
@@ -311,10 +307,9 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_invalidate_request_message(Message& message, ITable& table, const void* key,
-                                                      RequestType req_type, GradusMetadataLocal* meta_ptr,
-                                                      uint32_t origin_node_id, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_invalidate_request_message(Message& message, ITable& table, const void* key,
+                                                                    RequestType req_type, GradusMetadataLocal* meta_ptr,
+                                                                    uint32_t origin_node_id, uint32_t key_offset) {
         DLOG(INFO) << "Creating invalidate request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
                    << ", to: " << message.get_dest_node_id() << ", req_type: " << static_cast<int>(req_type)
@@ -339,11 +334,11 @@ class GradusMessageFactory {
         return message_size;
     }
 
-    [[nodiscard]]
-    static std::size_t new_invalidate_response_message(Message& message, ITable& table, bool success, uint64_t tid,
-                                                       uint64_t value_offset, RequestType req_type,
-                                                       GradusMetadataLocal* meta_ptr, uint32_t origin_node_id,
-                                                       uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_invalidate_response_message(Message& message, ITable& table, bool success,
+                                                                     uint64_t tid, uint64_t value_offset,
+                                                                     RequestType req_type,
+                                                                     GradusMetadataLocal* meta_ptr,
+                                                                     uint32_t origin_node_id, uint32_t key_offset) {
         DLOG(INFO) << "Creating invalidate response message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", to: " << message.get_dest_node_id()
                    << ", success: " << success << ", req_type: " << static_cast<int>(req_type);
@@ -406,7 +401,7 @@ class GradusMessageHandler {
             txn->network_size +=
                 GradusMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
             DLOG(ERROR) << "Failed to find the key for read request for table_id: " << table.tableID()
-                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
         }
 
@@ -427,8 +422,8 @@ class GradusMessageHandler {
             Message& responseMessage = *(messages[source_node_id]);
             lmeta.set_ownership(source_node_id);
             CHECK(lmeta.has_ownership(source_node_id));
-            txn->network_size += GradusMessageFactory::new_read_response_message(
-                responseMessage, table, true, tid, cxl_value_offset, key_offset);
+            txn->network_size += GradusMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                 cxl_value_offset, key_offset);
             return;
         }
 
@@ -437,8 +432,8 @@ class GradusMessageHandler {
             // If the requester is the owner, we can directly respond without sending an invalidate request to itself
             CHECK(lmeta.has_ownership(source_node_id));
             Message& responseMessage = *(messages[source_node_id]);
-            txn->network_size += GradusMessageFactory::new_read_response_message(
-                responseMessage, table, true, tid, cxl_value_offset, key_offset);
+            txn->network_size += GradusMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                 cxl_value_offset, key_offset);
             return;
         }
 
@@ -462,8 +457,8 @@ class GradusMessageHandler {
         lmeta.set_ownership(source_node_id);
         CHECK(lmeta.has_ownership(source_node_id));
         GradusHelper::clflush(ldata, value_size);
-        txn->network_size += GradusMessageFactory::new_read_response_message(
-            responseMessage, table, true, tid, cxl_value_offset, key_offset);
+        txn->network_size += GradusMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                             cxl_value_offset, key_offset);
     }
 
     static void read_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -500,7 +495,7 @@ class GradusMessageHandler {
         if (!success) {
             DLOG(INFO) << "Failed to read value for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-            txn->abort_ownership = true;
+            txn->set_abort_source(GradusAbortSource::OWNERSHIP);
             return;
         }
 
@@ -529,7 +524,7 @@ class GradusMessageHandler {
         if (!rmeta.is_valid() || rmeta.is_row_locked()) {
             DLOG(INFO) << "Failed to set ownership for read response for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-            txn->abort_ownership = true;
+            txn->set_abort_source(GradusAbortSource::OWNERSHIP);
             return;
         }
         rmeta.set_ownership(GradusMetadataRemote::Ownership::SHARED);
@@ -612,16 +607,16 @@ class GradusMessageHandler {
                 lmeta.set_ownership(source_node_id);
                 lmeta.set_exclusive();
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
-                txn->network_size += GradusMessageFactory::new_write_response_message(
-                    responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                txn->network_size += GradusMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                                                                                      cxl_value_offset, key_offset);
             }
         } else {
             std::size_t owner = lmeta.get_owner();
             if (owner == source_node_id) {
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
                 Message& responseMessage = *(messages[source_node_id]);
-                txn->network_size += GradusMessageFactory::new_write_response_message(
-                    responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                txn->network_size += GradusMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                                                                                      cxl_value_offset, key_offset);
                 return;
             }
             CHECK(lmeta.ownership_count() == 1);
@@ -644,8 +639,8 @@ class GradusMessageHandler {
             lmeta.set_exclusive();
             CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
             GradusHelper::clflush(ldata, value_size);
-            txn->network_size += GradusMessageFactory::new_write_response_message(
-                responseMessage, table, true, tid, cxl_value_offset, key_offset);
+            txn->network_size += GradusMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                                                                                  cxl_value_offset, key_offset);
         }
     }
 
@@ -683,7 +678,7 @@ class GradusMessageHandler {
         if (!success) {
             DLOG(INFO) << "Failed to write value for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-            txn->abort_ownership = true;
+            txn->set_abort_source(GradusAbortSource::OWNERSHIP);
             return;
         }
 
@@ -711,7 +706,7 @@ class GradusMessageHandler {
             DLOG(INFO) << "Aborting txn: " << txn->transaction_id
                        << " due to lock failure in write response handler for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(wkey);
-            txn->abort_lock = true;
+            txn->set_abort_source(GradusAbortSource::LOCK_WRITE_RESPONSE);
             return;
         }
         rmeta.set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE);
@@ -924,8 +919,8 @@ class GradusMessageHandler {
         uint64_t cxl_value_offset = cxl_pointer_to_offset(data_ptr);
         GradusHelper::clflush(data_ptr, value_size);
         Message& responseMessage = *(messages[source_node_id]);
-        txn->network_size += GradusMessageFactory::new_insert_response_message(
-            responseMessage, table, true, tid, cxl_value_offset, key_offset);
+        txn->network_size += GradusMessageFactory::new_insert_response_message(responseMessage, table, true, tid,
+                                                                               cxl_value_offset, key_offset);
     }
 
     static void insert_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -958,7 +953,7 @@ class GradusMessageHandler {
         DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
                    << ", pendingResponses: " << txn->pendingResponses;
         if (!success) {
-            txn->abort_insert = true;
+            txn->set_abort_source(GradusAbortSource::INSERT);
             return;
         }
 
@@ -1088,8 +1083,8 @@ class GradusMessageHandler {
             lmeta.set_exclusive();
             CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
             GradusHelper::clflush(ldata, value_size);
-            txn->network_size += GradusMessageFactory::new_delete_response_message(
-                responseMessage, table, true, tid, cxl_value_offset, key_offset);
+            txn->network_size += GradusMessageFactory::new_delete_response_message(responseMessage, table, true, tid,
+                                                                                   cxl_value_offset, key_offset);
         }
         DLOG(INFO) << "Finished handling delete request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
@@ -1130,7 +1125,7 @@ class GradusMessageHandler {
         if (!success) {
             DLOG(INFO) << "Failed to delete value for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-            txn->abort_ownership = true;
+            txn->set_abort_source(GradusAbortSource::OWNERSHIP);
             return;
         }
 
@@ -1157,7 +1152,7 @@ class GradusMessageHandler {
             DLOG(INFO) << "Aborting txn: " << txn->transaction_id
                        << " due to lock failure in delete response handler for table_id: " << table.tableID()
                        << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(wkey);
-            txn->abort_lock = true;
+            txn->set_abort_source(GradusAbortSource::LOCK_DELETE_RESPONSE);
             return;
         }
         rmeta.set_ownership(GradusMetadataRemote::Ownership::EXCLUSIVE);
@@ -1363,8 +1358,8 @@ class GradusMessageHandler {
                                << ", txn_id: " << txn->transaction_id;
                 }
                 Message& responseMessage = *(messages[origin_node_id]);
-                txn->network_size += GradusMessageFactory::new_read_response_message(
-                    responseMessage, table, success, tid, value_offset, key_offset);
+                txn->network_size += GradusMessageFactory::new_read_response_message(responseMessage, table, success,
+                                                                                     tid, value_offset, key_offset);
                 return;
             }
 
@@ -1374,7 +1369,7 @@ class GradusMessageHandler {
             if (!success) {
                 DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
                            << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-                txn->abort_ownership = true;
+                txn->set_abort_source(GradusAbortSource::OWNERSHIP);
                 return;
             }
 
@@ -1426,7 +1421,7 @@ class GradusMessageHandler {
             if (!success) {
                 DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
                            << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
-                txn->abort_ownership = true;
+                txn->set_abort_source(GradusAbortSource::OWNERSHIP);
                 return;
             }
             CHECK(lmeta.ownership_count() == 1);
@@ -1440,7 +1435,7 @@ class GradusMessageHandler {
                            << (req_type == RequestType::DELETE ? "delete" : "write")
                            << " response handler for table_id: " << table.tableID()
                            << ", partition_id: " << table.partitionID();
-                txn->abort_lock = true;
+                txn->set_abort_source(GradusAbortSource::LOCK_INVALIDATE_RESPONSE);
                 return;
             }
             rw_key.set_write_lock_bit();

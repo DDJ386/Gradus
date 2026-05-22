@@ -59,7 +59,7 @@ class Coordinator {
 
         // init sockets vector
         initSockets(context);
-        
+
         // init dispatchers
         initDispatchers(context);
     }
@@ -74,12 +74,11 @@ class Coordinator {
     }
 
     void measure_round_trip() {
-        auto init_message =
-            [](Message* message, std::size_t coordinator_id, std::size_t dest_node_id) {
-                message->set_source_node_id(coordinator_id);
-                message->set_dest_node_id(dest_node_id);
-                message->set_worker_id(0);
-            };
+        auto init_message = [](Message* message, std::size_t coordinator_id, std::size_t dest_node_id) {
+            message->set_source_node_id(coordinator_id);
+            message->set_dest_node_id(dest_node_id);
+            message->set_worker_id(0);
+        };
         Percentile<uint64_t> round_trip_latency;
         if (id == 0) {
             int i = 0;
@@ -100,15 +99,15 @@ class Coordinator {
                     }
                     break;
                 }
-                auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
-                               std::chrono::steady_clock::now() - r_start)
-                               .count();
+                auto ltc =
+                    std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - r_start)
+                        .count();
                 round_trip_latency.add(ltc);
                 // LOG(INFO) << "Message " << i << " back";
             }
-            LOG(INFO) << "round_trip_latency " << round_trip_latency.nth(50) << " (50th) "
-                      << round_trip_latency.nth(75) << " (75th) " << round_trip_latency.nth(95)
-                      << " (95th) " << round_trip_latency.nth(95) << " (99th) ";
+            LOG(INFO) << "round_trip_latency " << round_trip_latency.nth(50) << " (50th) " << round_trip_latency.nth(75)
+                      << " (75th) " << round_trip_latency.nth(95) << " (95th) " << round_trip_latency.nth(95)
+                      << " (99th) ";
         } else if (id == 1) {
             BufferedReader reader(inSockets[0][0]);
             int i = 0;
@@ -129,7 +128,7 @@ class Coordinator {
             }
         }
     }
-    
+
     void start() {
 
         // start dispatcher threads
@@ -152,11 +151,9 @@ class Coordinator {
 
         std::vector<std::thread> logger_threads;
         if (context.log_path != "" && context.wal_group_commit_time != 0
-            && context.lotus_checkpoint
-                   != static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
-            logger_threads.emplace_back(
-                &PashaGroupCommitLogger::start,
-                reinterpret_cast<PashaGroupCommitLogger*>(context.master_logger));
+            && context.lotus_checkpoint != static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
+            logger_threads.emplace_back(&PashaGroupCommitLogger::start,
+                                        reinterpret_cast<PashaGroupCommitLogger*>(context.master_logger));
             pin_thread_to_core(logger_threads[0]);
         }
 
@@ -201,11 +198,15 @@ class Coordinator {
             uint64_t total_queued_lock_latency = 0;
             uint64_t total_active_txns = 0;
             uint64_t total_lock_latency = 0;
-            uint64_t n_failed_read_lock = 0, n_failed_write_lock = 0, n_failed_no_cmd = 0,
-                     n_failed_cmd_not_ready = 0;
-            uint64_t n_local_access = 0, n_local_cxl_access = 0, n_remote_access = 0,
-                     n_remote_access_with_req = 0;
+            uint64_t n_failed_read_lock = 0, n_failed_write_lock = 0, n_failed_no_cmd = 0, n_failed_cmd_not_ready = 0;
+            uint64_t n_local_access = 0, n_local_cxl_access = 0, n_remote_access = 0, n_remote_access_with_req = 0;
             uint64_t n_data_move_in = 0, n_data_move_out = 0;
+            uint64_t n_gradus_abort_lock_hotset_read = 0, n_gradus_abort_lock_hotset_write = 0,
+                     n_gradus_abort_lock_hotset_insert = 0, n_gradus_abort_lock_commit_local = 0,
+                     n_gradus_abort_lock_commit_remote = 0, n_gradus_abort_lock_write_response = 0,
+                     n_gradus_abort_lock_delete_response = 0, n_gradus_abort_lock_invalidate_response = 0,
+                     n_gradus_abort_lock_acquire_ownership = 0, n_gradus_abort_lock_acquire_unknown = 0,
+                     n_gradus_abort_lock_unknown = 0;
             for (auto i = 0u; i < workers.size(); i++) {
                 n_failed_read_lock += workers[i]->n_failed_read_lock;
                 workers[i]->n_failed_read_lock.store(0);
@@ -227,6 +228,39 @@ class Coordinator {
 
                 n_abort_lock += workers[i]->n_abort_lock.load();
                 workers[i]->n_abort_lock.store(0);
+
+                n_gradus_abort_lock_hotset_read += workers[i]->n_gradus_abort_lock_hotset_read.load();
+                workers[i]->n_gradus_abort_lock_hotset_read.store(0);
+
+                n_gradus_abort_lock_hotset_write += workers[i]->n_gradus_abort_lock_hotset_write.load();
+                workers[i]->n_gradus_abort_lock_hotset_write.store(0);
+
+                n_gradus_abort_lock_hotset_insert += workers[i]->n_gradus_abort_lock_hotset_insert.load();
+                workers[i]->n_gradus_abort_lock_hotset_insert.store(0);
+
+                n_gradus_abort_lock_commit_local += workers[i]->n_gradus_abort_lock_commit_local.load();
+                workers[i]->n_gradus_abort_lock_commit_local.store(0);
+
+                n_gradus_abort_lock_commit_remote += workers[i]->n_gradus_abort_lock_commit_remote.load();
+                workers[i]->n_gradus_abort_lock_commit_remote.store(0);
+
+                n_gradus_abort_lock_write_response += workers[i]->n_gradus_abort_lock_write_response.load();
+                workers[i]->n_gradus_abort_lock_write_response.store(0);
+
+                n_gradus_abort_lock_delete_response += workers[i]->n_gradus_abort_lock_delete_response.load();
+                workers[i]->n_gradus_abort_lock_delete_response.store(0);
+
+                n_gradus_abort_lock_invalidate_response += workers[i]->n_gradus_abort_lock_invalidate_response.load();
+                workers[i]->n_gradus_abort_lock_invalidate_response.store(0);
+
+                n_gradus_abort_lock_acquire_ownership += workers[i]->n_gradus_abort_lock_acquire_ownership.load();
+                workers[i]->n_gradus_abort_lock_acquire_ownership.store(0);
+
+                n_gradus_abort_lock_acquire_unknown += workers[i]->n_gradus_abort_lock_acquire_unknown.load();
+                workers[i]->n_gradus_abort_lock_acquire_unknown.store(0);
+
+                n_gradus_abort_lock_unknown += workers[i]->n_gradus_abort_lock_unknown.load();
+                workers[i]->n_gradus_abort_lock_unknown.store(0);
 
                 n_abort_read_validation += workers[i]->n_abort_read_validation.load();
                 workers[i]->n_abort_read_validation.store(0);
@@ -273,31 +307,37 @@ class Coordinator {
             num_data_move_out.store(0);
             num_data_move_in.store(0);
 
-            LOG(INFO) << "commit: " << n_commit
-                      << " abort: " << n_abort_no_retry + n_abort_lock + n_abort_read_validation + n_abort_insert + n_abort_delete + n_abort_ownership
-                      << " (" << n_abort_no_retry << "/" << n_abort_lock << "/"
-                      << n_abort_read_validation << "/" << n_abort_insert << "/" << n_abort_delete << "/" << n_abort_ownership << "), persistence latency "
-                      << total_persistence_latency / (workers.size() - 1) << ", txn latency "
-                      << total_txn_latency / (workers.size() - 1) << ", queued lock latency "
+            LOG(INFO) << "commit: " << n_commit << " abort: "
+                      << n_abort_no_retry + n_abort_lock + n_abort_read_validation + n_abort_insert + n_abort_delete
+                             + n_abort_ownership
+                      << " (" << n_abort_no_retry << "/" << n_abort_lock << "/" << n_abort_read_validation << "/"
+                      << n_abort_insert << "/" << n_abort_delete << "/" << n_abort_ownership
+                      << "), persistence latency " << total_persistence_latency / (workers.size() - 1)
+                      << ", txn latency " << total_txn_latency / (workers.size() - 1) << ", queued lock latency "
                       << total_queued_lock_latency / (workers.size() - 1) << ", lock latency "
                       << total_lock_latency / (workers.size() - 1) << ", active_txns "
-                      << total_active_txns / (workers.size() - 1) << ", n_failed_read_lock "
-                      << n_failed_read_lock << ", n_failed_write_lock " << n_failed_write_lock
-                      << ", n_failed_cmd_not_ready " << n_failed_cmd_not_ready
-                      << ", n_failed_no_cmd " << n_failed_no_cmd
+                      << total_active_txns / (workers.size() - 1) << ", n_failed_read_lock " << n_failed_read_lock
+                      << ", n_failed_write_lock " << n_failed_write_lock << ", n_failed_cmd_not_ready "
+                      << n_failed_cmd_not_ready << ", n_failed_no_cmd " << n_failed_no_cmd
                       << ", network size: " << n_network_size
                       << ", avg network size: " << 1.0 * n_network_size / n_commit
                       << ", si_in_serializable: " << n_si_in_serializable << " "
                       << 100.0 * n_si_in_serializable / n_commit << " %"
                       << ", local: " << 100.0 * n_local / n_commit << " %"
-                      << ", local_access: " << n_local_access
-                      << ", local_cxl_access: " << n_local_cxl_access << " ("
+                      << ", local_access: " << n_local_access << ", local_cxl_access: " << n_local_cxl_access << " ("
                       << 100.0 * n_local_cxl_access / n_local_access << "%)"
                       << ", remote_access: " << n_remote_access
                       << ", remote_access_with_req: " << n_remote_access_with_req << " ("
                       << 100.0 * n_remote_access_with_req / n_remote_access << "%)"
-                      << ", data_move_in: " << n_data_move_in
-                      << ", data_move_out: " << n_data_move_out;
+                      << ", data_move_in: " << n_data_move_in << ", data_move_out: " << n_data_move_out
+                      << ", gradus_abort_lock_sources hot_read/hot_write/hot_insert/commit_local/commit_remote/"
+                         "write_resp/delete_resp/inval_resp/acquire_ownership/acquire_unknown/unknown: "
+                      << n_gradus_abort_lock_hotset_read << "/" << n_gradus_abort_lock_hotset_write << "/"
+                      << n_gradus_abort_lock_hotset_insert << "/" << n_gradus_abort_lock_commit_local << "/"
+                      << n_gradus_abort_lock_commit_remote << "/" << n_gradus_abort_lock_write_response << "/"
+                      << n_gradus_abort_lock_delete_response << "/" << n_gradus_abort_lock_invalidate_response << "/"
+                      << n_gradus_abort_lock_acquire_ownership << "/" << n_gradus_abort_lock_acquire_unknown << "/"
+                      << n_gradus_abort_lock_unknown;
             count++;
             if (count > warmup && count <= timeToRun - cooldown) {
                 warmed_up = true;
@@ -319,19 +359,17 @@ class Coordinator {
                 total_data_move_out += n_data_move_out;
             }
 
-        } while (std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now()
-                                                                  - startTime)
-                     .count()
+        } while (std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - startTime).count()
                  < timeToRun);
 
         count = timeToRun - warmup - cooldown;
         double total_abort = total_abort_no_retry + total_abort_lock + total_abort_read_validation + total_abort_insert
-                           + total_abort_delete + total_abort_ownership;
+                             + total_abort_delete + total_abort_ownership;
         double abort_rate = (total_abort) / (total_commit + total_abort + 0.0);
         LOG(INFO) << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
                   << 1.0 * total_abort_no_retry / count << "/" << 1.0 * total_abort_lock / count << "/"
-                  << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_delete / count << "/"
-                  << 1.0 * total_abort_insert / count << "/" << 1.0 * total_abort_ownership / count
+                  << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_insert / count << "/"
+                  << 1.0 * total_abort_delete / count << "/" << 1.0 * total_abort_ownership / count
                   << "), abort_rate: " << abort_rate << ", network size: " << total_network_size
                   << ", avg network size: " << 1.0 * total_network_size / total_commit
                   << ", si_in_serializable: " << total_si_in_serializable << " "
@@ -384,8 +422,7 @@ class Coordinator {
         }
 
         if (context.log_path != "" && context.wal_group_commit_time != 0
-            && context.lotus_checkpoint
-                   != static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
+            && context.lotus_checkpoint != static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
             logger_threads[0].join();
         }
 
@@ -399,8 +436,7 @@ class Coordinator {
         LOG(INFO) << "Coordinator exits.";
     }
 
-    template<class Context>
-    void initCXLTransport(Context& context) {
+    template <class Context> void initCXLTransport(Context& context) {
         if (id == 0) {
             cxl_ringbuffers = CXLHWccAllocator<MPSCRingBuffer>::allocate(coordinator_num).get();
 
@@ -412,7 +448,7 @@ class Coordinator {
 
             context.cxl_transport = new CXLTransport(cxl_ringbuffers);
             commit_shared_data_initialization(cxl_transport_root_index, cxl_ringbuffers);
-            
+
             LOG(INFO) << "Coordinator " << id << " initializes CXL transport metadata (" << coordinator_num
                       << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
                       << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
@@ -420,25 +456,24 @@ class Coordinator {
             cxl_ringbuffers =
                 reinterpret_cast<MPSCRingBuffer*>(wait_and_retrieve_cxl_shared_data(cxl_transport_root_index));
             context.cxl_transport = new CXLTransport(cxl_ringbuffers);
-            
+
             LOG(INFO) << "Coordinator " << id << " retrieves CXL transport metadata (" << coordinator_num
                       << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
                       << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
         }
     }
 
-    template<class Context>
-    void initCXLEBR(Context& context) {
+    template <class Context> void initCXLEBR(Context& context) {
         if (id == 0) {
             context.global_ebr_meta = CXLHWccAllocator<CXL_EBR>::allocate(1).get();
             new (context.global_ebr_meta) CXL_EBR(context.coordinator_num, context.worker_num);
             commit_shared_data_initialization(cxl_global_ebr_meta_root_index, context.global_ebr_meta);
-            
+
             LOG(INFO) << "created global CXL EBR metadata";
         } else {
             context.global_ebr_meta =
                 reinterpret_cast<CXL_EBR*>(wait_and_retrieve_cxl_shared_data(cxl_global_ebr_meta_root_index));
-            
+
             LOG(INFO) << "retrieved global CXL EBR metadata";
         }
     }
@@ -488,18 +523,15 @@ class Coordinator {
         LOG(INFO) << "Hotset in Coordinator " << id << " initialized.";
     }
 
-    template<class Context>
-    void initLogger(Context& context) {
+    template <class Context> void initLogger(Context& context) {
         if (context.log_path != "" && context.wal_group_commit_time != 0) {
             std::string redo_filename = context.log_path + "_group_commit.txt";
             std::string logger_type;
-            if (context.lotus_checkpoint
-                == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
+            if (context.lotus_checkpoint == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
                 // Logging is off so that logging and checkpoint threads will not compete for
                 // bandwidth.
                 logger_type = "Blackhole Logger";
-                context.master_logger =
-                    new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
+                context.master_logger = new star::BlackholeLogger(redo_filename, context.emulated_persist_latency);
             } else {
                 logger_type = "GroupCommit Logger";
 
@@ -534,26 +566,21 @@ class Coordinator {
             if (context.lotus_checkpoint
                 == static_cast<int>(LotusCheckpointScheme::COW_OFF_CHECKPOINT_OFF_LOGGING_OFF)) {
                 logger_type = "Blackhole Logger";
-                context.master_logger =
-                    new BlackholeLogger(redo_filename, context.emulated_persist_latency);
+                context.master_logger = new BlackholeLogger(redo_filename, context.emulated_persist_latency);
             } else {
                 logger_type = "SimpleWAL Logger";
-                context.master_logger =
-                    new SimpleWALLogger(redo_filename, context.emulated_persist_latency);
+                context.master_logger = new SimpleWALLogger(redo_filename, context.emulated_persist_latency);
             }
-            LOG(INFO) << "WAL Group Commiting off. Log to file " << redo_filename << " using "
-                      << logger_type;
+            LOG(INFO) << "WAL Group Commiting off. Log to file " << redo_filename << " using " << logger_type;
         }
     }
 
-    template <class Database, class Context>
-    void initWorkers(Database& db, Context& context) {
+    template <class Database, class Context> void initWorkers(Database& db, Context& context) {
         LOG(INFO) << "Coordinator initializes " << context.worker_num << " workers.";
         workers = WorkerFactory::create_workers(context.coordinator_id, db, context, workerStopFlag);
     }
 
-    template<class Context>
-    void initSockets(Context& context) {
+    template <class Context> void initSockets(Context& context) {
         inSockets.resize(context.io_thread_num);
         outSockets.resize(context.io_thread_num);
 
@@ -563,8 +590,7 @@ class Coordinator {
         }
     }
 
-    template<class Context>
-    void initDispatchers(Context& context) {
+    template <class Context> void initDispatchers(Context& context) {
         connectToPeers();
         // init dispatcher vector
         iDispatchers.resize(context.io_thread_num);
@@ -578,7 +604,7 @@ class Coordinator {
                                                                    out_queue, out_to_in_queue, ioStopFlag, context);
         }
     }
-            
+
     void connectToPeers() {
         // single node test mode
         if (peers.size() == 1) {
@@ -597,19 +623,13 @@ class Coordinator {
 
         for (auto i = 0u; i < context.io_thread_num; i++) {
             listenerThreads.emplace_back(
-                [id = this->id,
-                 peers = this->peers,
-                 &inSockets = this->inSockets[i],
-                 &getAddressPort,
-                 tcp_quick_ack = context.tcp_quick_ack,
-                 tcp_no_delay = context.tcp_no_delay](std::size_t listener_id) {
+                [id = this->id, peers = this->peers, &inSockets = this->inSockets[i], &getAddressPort,
+                 tcp_quick_ack = context.tcp_quick_ack, tcp_no_delay = context.tcp_no_delay](std::size_t listener_id) {
                     std::vector<std::string> addressPort = getAddressPort(peers[id]);
 
-                    Listener l(
-                        addressPort[0].c_str(), atoi(addressPort[1].c_str()) + listener_id, 100);
-                    LOG(INFO) << "Listener " << listener_id << " on coordinator " << id
-                              << " listening on " << peers[id] << " tcp_no_delay " << tcp_no_delay
-                              << " tcp_quick_ack " << tcp_quick_ack;
+                    Listener l(addressPort[0].c_str(), atoi(addressPort[1].c_str()) + listener_id, 100);
+                    LOG(INFO) << "Listener " << listener_id << " on coordinator " << id << " listening on " << peers[id]
+                              << " tcp_no_delay " << tcp_no_delay << " tcp_quick_ack " << tcp_quick_ack;
 
                     auto n = peers.size();
 
@@ -626,8 +646,7 @@ class Coordinator {
                         LOG(INFO) << "Listener accepted connection from coordinator " << c_id;
                     }
 
-                    LOG(INFO) << "Listener " << listener_id << " on coordinator " << id
-                              << " exits.";
+                    LOG(INFO) << "Listener " << listener_id << " on coordinator " << id << " exits.";
                 },
                 i);
         }
@@ -646,8 +665,7 @@ class Coordinator {
                 for (auto k = 0u; k < retryLimit; k++) {
                     Socket socket;
 
-                    int ret = socket.connect(addressPort[0].c_str(),
-                                             atoi(addressPort[1].c_str()) + listener_id);
+                    int ret = socket.connect(addressPort[0].c_str(), atoi(addressPort[1].c_str()) + listener_id);
                     if (ret == -1) {
                         socket.close();
                         if (k == retryLimit - 1) {
@@ -656,9 +674,8 @@ class Coordinator {
                         }
 
                         // listener on the other side has not been set up.
-                        LOG(INFO) << "Coordinator " << id << " failed to connect " << i << "("
-                                  << peers[i] << ")'s listener " << listener_id
-                                  << ", retry in 5 seconds.";
+                        LOG(INFO) << "Coordinator " << id << " failed to connect " << i << "(" << peers[i]
+                                  << ")'s listener " << listener_id << ", retry in 5 seconds.";
                         std::this_thread::sleep_for(std::chrono::seconds(5));
                         continue;
                     }
@@ -681,25 +698,19 @@ class Coordinator {
         LOG(INFO) << "Coordinator " << id << " connected to all peers.";
     }
 
-    void gather_and_print(double commit,
-                          uint64_t size_index_usage,
-                          uint64_t size_metadata_usage,
-                          uint64_t size_data_usage,
-                          uint64_t size_transport_usage,
-                          uint64_t size_misc_usage,
+    void gather_and_print(double commit, uint64_t size_index_usage, uint64_t size_metadata_usage,
+                          uint64_t size_data_usage, uint64_t size_transport_usage, uint64_t size_misc_usage,
                           uint64_t size_hwcc_usage) {
-        auto init_message =
-            [](Message* message, std::size_t coordinator_id, std::size_t dest_node_id) {
-                message->set_source_node_id(coordinator_id);
-                message->set_dest_node_id(dest_node_id);
-                message->set_worker_id(0);
-            };
+        auto init_message = [](Message* message, std::size_t coordinator_id, std::size_t dest_node_id) {
+            message->set_source_node_id(coordinator_id);
+            message->set_dest_node_id(dest_node_id);
+            message->set_worker_id(0);
+        };
 
         double replica_sum = 0;
 
         if (id == 0) {
-            auto partitioner = PartitionerFactory::create_partitioner(
-                context.partitioner, id, context.coordinator_num);
+            auto partitioner = PartitionerFactory::create_partitioner(context.partitioner, id, context.coordinator_num);
             for (std::size_t i = 0; i < coordinator_num - 1; i++) {
                 in_queue.wait_till_non_empty();
                 std::unique_ptr<Message> message(in_queue.front());
@@ -709,19 +720,16 @@ class Coordinator {
 
                 MessagePiece messagePiece = *(message->begin());
 
-                CHECK(messagePiece.get_message_type()
-                      == static_cast<uint32_t>(ControlMessage::STATISTICS));
+                CHECK(messagePiece.get_message_type() == static_cast<uint32_t>(ControlMessage::STATISTICS));
                 CHECK(messagePiece.get_message_length()
-                      == MessagePiece::get_header_size() + sizeof(int) + sizeof(double)
-                             + 6 * sizeof(uint64_t));
+                      == MessagePiece::get_header_size() + sizeof(int) + sizeof(double) + 6 * sizeof(uint64_t));
                 Decoder dec(messagePiece.toStringPiece());
                 int coordinator_id;
                 double r_commit;
-                uint64_t r_size_index_usage, r_size_metadata_usage, r_size_data_usage,
-                    r_size_transport_usage, r_size_misc_usage, r_size_hwcc_usage;
-                dec >> coordinator_id >> r_commit >> r_size_index_usage >> r_size_metadata_usage
-                    >> r_size_data_usage >> r_size_transport_usage >> r_size_misc_usage
-                    >> r_size_hwcc_usage;
+                uint64_t r_size_index_usage, r_size_metadata_usage, r_size_data_usage, r_size_transport_usage,
+                    r_size_misc_usage, r_size_hwcc_usage;
+                dec >> coordinator_id >> r_commit >> r_size_index_usage >> r_size_metadata_usage >> r_size_data_usage
+                    >> r_size_transport_usage >> r_size_misc_usage >> r_size_hwcc_usage;
                 if (context.partitioner == "hpb") {
                     if (coordinator_id < (int)partitioner->num_coordinator_for_one_replica()) {
                         commit += r_commit;
@@ -742,14 +750,8 @@ class Coordinator {
         } else {
             auto message = std::make_unique<Message>();
             init_message(message.get(), id, 0);
-            ControlMessageFactory::new_statistics_message(*message,
-                                                          id,
-                                                          commit,
-                                                          size_index_usage,
-                                                          size_metadata_usage,
-                                                          size_data_usage,
-                                                          size_transport_usage,
-                                                          size_misc_usage,
+            ControlMessageFactory::new_statistics_message(*message, id, commit, size_index_usage, size_metadata_usage,
+                                                          size_data_usage, size_transport_usage, size_misc_usage,
                                                           size_hwcc_usage);
             if (context.use_output_thread == true) {
                 out_queue.push(message.release());
@@ -767,15 +769,14 @@ class Coordinator {
         // print stats
         if (id == 0) {
             LOG(INFO) << "Global Stats:"
-                      << " total_commit: " << commit
-                      << " total_size_index_usage: " << size_index_usage
+                      << " total_commit: " << commit << " total_size_index_usage: " << size_index_usage
                       << " total_size_metadata_usage: " << size_metadata_usage
                       << " total_size_data_usage: " << size_data_usage
                       << " total_size_transport_usage: " << size_transport_usage
-                      << " total_size_misc_usage: " << size_misc_usage
-                      << " total_hw_cc_usage: " << size_hwcc_usage << " total_usage: "
-                      << size_index_usage + size_metadata_usage + size_data_usage
-                             + size_transport_usage + size_misc_usage;
+                      << " total_size_misc_usage: " << size_misc_usage << " total_hw_cc_usage: " << size_hwcc_usage
+                      << " total_usage: "
+                      << size_index_usage + size_metadata_usage + size_data_usage + size_transport_usage
+                             + size_misc_usage;
         }
     }
 

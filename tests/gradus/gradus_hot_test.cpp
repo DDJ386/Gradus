@@ -4,6 +4,7 @@
 #include "core/Context.h"
 #include "protocol/Gradus/GradusExecutor.h"
 #include "protocol/Gradus/GradusHot.h"
+#include "protocol/Gradus/GradusTransaction.h"
 
 #include <atomic>
 #include <chrono>
@@ -310,6 +311,72 @@ class GradusHotScanTestTransaction : public star::GradusTransaction {
     star::TransactionResult execute(std::size_t) override { return star::TransactionResult::READY_TO_COMMIT; }
 };
 
+class TestGradusAbortTransaction : public star::GradusTransaction {
+  public:
+    TestGradusAbortTransaction(star::Partitioner& partitioner) : star::GradusTransaction(0, 0, partitioner, 0) {}
+
+    size_t get_txn_type() override { return 0; }
+
+    int32_t get_partition_count() override { return 0; }
+
+    int32_t get_partition(int) override { return 0; }
+
+    int32_t get_partition_granule_count(int) override { return 0; }
+
+    int32_t get_granule(int, int) override { return 0; }
+
+    bool is_single_partition() override { return true; }
+
+    const std::string serialize(std::size_t = 0) override { return {}; }
+
+    void reset_query() override {}
+
+    star::TransactionResult execute(std::size_t) override { return star::TransactionResult::READY_TO_COMMIT; }
+};
+
+void test_abort_source_first_wins_and_bucket_helpers() {
+    star::HashPartitioner partitioner(0, 1);
+    TestGradusAbortTransaction txn(partitioner);
+
+    CHECK(txn.get_abort_source() == star::GradusAbortSource::NONE);
+    CHECK(!txn.has_abort_source());
+
+    txn.set_abort_source(star::GradusAbortSource::LOCK_HOTSET_WRITE);
+    txn.set_abort_source(star::GradusAbortSource::READ_VALIDATION);
+
+    CHECK(txn.get_abort_source() == star::GradusAbortSource::LOCK_HOTSET_WRITE);
+    CHECK(txn.has_abort_source());
+    CHECK(txn.is_abort_lock());
+    CHECK(!txn.is_abort_read_validation());
+    CHECK(!txn.is_abort_insert());
+    CHECK(!txn.is_abort_delete());
+    CHECK(!txn.is_abort_ownership());
+
+    txn.clear_abort_source();
+    CHECK(txn.get_abort_source() == star::GradusAbortSource::NONE);
+
+    txn.set_abort_source(star::GradusAbortSource::READ_VALIDATION);
+    CHECK(txn.is_abort_read_validation());
+    CHECK(!txn.is_abort_lock());
+}
+
+void test_commit_stops_on_any_existing_abort_source() {
+    GradusHotScanTestDatabase db;
+    star::Context context;
+    context.coordinator_id = 0;
+
+    star::HashPartitioner partitioner(0, 1);
+    star::Gradus<GradusHotScanTestDatabase> protocol(db, context, partitioner);
+    TestGradusAbortTransaction txn(partitioner);
+    txn.message_flusher = [] {};
+    txn.remote_request_handler = [](std::size_t) { return 0; };
+
+    std::vector<std::unique_ptr<star::Message>> messages;
+    txn.set_abort_source(star::GradusAbortSource::READ_VALIDATION);
+
+    CHECK(!protocol.commit(txn, messages));
+}
+
 void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
     ensure_cxlalloc_initialized();
 
@@ -432,6 +499,8 @@ int main() {
     test_hotset_deduplicates_concurrent_inserts();
     test_hot_metadata_uses_no_wait_2pl();
     test_hot_metadata_tracks_valid_and_ownership_bits();
+    test_abort_source_first_wins_and_bucket_helpers();
+    test_commit_stops_on_any_existing_abort_source();
     test_local_scan_routes_materialized_keys_through_hotset_read_path();
     test_local_scan_fallback_reuses_scan_metadata_without_index_search();
 
