@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -96,67 +97,213 @@ class GradusHotMetadata {
         return *this;
     }
 
-    [[nodiscard]] bool try_lock_shared() {
+    ///////////////////////////////////////////////////////////////////////////////
+    // Row lock
+    ///////////////////////////////////////////////////////////////////////////////
+
+    [[nodiscard]] bool try_lock_row() {
+        assert_write_latched();
         auto expected = atomic_word.load(relaxed);
         while (true) {
-            if ((expected & (WRITTER_BIT << LOCK_OFFSET)) != 0) {
-                // already exclusive locked, cannot acquire shared latch
+            if (is_locked_word(expected)) {
+                // already locked
                 return false;
             }
-            if ((expected & (READER_MASK << LOCK_OFFSET)) == (READER_MASK << LOCK_OFFSET)) {
-                // already has max shared latch, cannot acquire shared latch
-                return false;
-            }
-            const auto desired = expected + (1U << LOCK_OFFSET);
+
+            const auto desired = expected | LOCK_BIT;
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
                 return true;
             }
         }
     }
+
+    void lock_row() {
+        while (!try_lock_row()) {
+            while (is_locked_word(atomic_word.load(relaxed))) {
+                __builtin_ia32_pause();
+            }
+        }
+    }
+
+    void unlock_row() { atomic_word.fetch_and(~LOCK_BIT, release); }
+
+    [[nodiscard]] bool is_row_locked() const { return is_locked_word(atomic_word.load(relaxed)); }
+
+    ///////////////////////////////////////////////////////////////////////////////
+    // Latch
+    ///////////////////////////////////////////////////////////////////////////////
 
     [[nodiscard]] bool try_lock() {
         auto expected = atomic_word.load(relaxed);
         while (true) {
-            if ((expected & (WRITTER_BIT << LOCK_OFFSET)) != 0) {
-                // already latched
-                return false;
-            }
-            if ((expected & (READER_MASK << LOCK_OFFSET)) != 0) {
-                // no-wait 2PL: do not wait for existing readers
+            if ((expected & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0) {
                 return false;
             }
 
-            const auto desired = expected | (WRITTER_BIT << LOCK_OFFSET);
+            const auto desired = expected | (WRITTER_BIT << LATCH_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
                 return true;
             }
         }
     }
 
-    void unlock_shared() { atomic_word.fetch_sub(1U << LOCK_OFFSET, release); }
+    void lock() {
+        while (true) {
+            auto expected = atomic_word.load(relaxed);
+            if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+                while ((atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+                    __builtin_ia32_pause();
+                }
+                continue;
+            }
 
-    void unlock() { atomic_word.fetch_and(~(WRITTER_BIT << LOCK_OFFSET), release); }
+            const auto desired = expected | (WRITTER_BIT << LATCH_OFFSET);
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                while ((atomic_word.load(acquire) & (READER_MASK << LATCH_OFFSET)) != 0) {
+                    __builtin_ia32_pause();
+                }
+                return;
+            }
+        }
+    }
+
+    void unlock() { atomic_word.fetch_and(~(WRITTER_BIT << LATCH_OFFSET), release); }
+
+    [[nodiscard]] bool try_lock_shared() {
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+                return false;
+            }
+            if ((expected & (READER_MASK << LATCH_OFFSET)) == (READER_MASK << LATCH_OFFSET)) {
+                return false;
+            }
+
+            const auto desired = expected + (1ULL << LATCH_OFFSET);
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                return true;
+            }
+        }
+    }
+
+    void lock_shared() {
+        while (!try_lock_shared()) {
+            while ((atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+                __builtin_ia32_pause();
+            }
+        }
+    }
+
+    void unlock_shared() { atomic_word.fetch_sub(1ULL << LATCH_OFFSET, release); }
+
+    [[nodiscard]] bool is_exclusive_locked() const {
+        return (atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0;
+    }
+
+    [[nodiscard]] bool is_shared_locked() const {
+        return (atomic_word.load(relaxed) & (READER_MASK << LATCH_OFFSET)) != 0;
+    }
+
+    [[nodiscard]] bool is_locked() const {
+        return (atomic_word.load(relaxed) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0;
+    }
+
+    void unlock_after_write(std::size_t node, bool valid, uint64_t tid) {
+        CHECK(node < ownership_capacity);
+        CHECK(tid <= TID_MASK);
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            CHECK(is_locked_word(expected));
+            CHECK(tid > tid_from_word(expected));
+
+            auto desired =
+                expected
+                & ~(LOCK_BIT | VALID_BIT | (TID_MASK << TID_OFFSET) | (OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET));
+            desired |= tid << TID_OFFSET;
+            if (valid) {
+                desired |= VALID_BIT;
+                desired |= 1ULL << (OWNERSHIP_BITS_OFFSET + node);
+            }
+            if (atomic_word.compare_exchange_strong(expected, desired, release, relaxed)) {
+                return;
+            }
+        }
+    }
 
     bool has_ownership(std::size_t node) const {
-        return atomic_word.load(relaxed) & (1U << (OWNERSHIP_BITS_OFFSET + node));
+        CHECK(node < ownership_capacity);
+        assert_read_latched();
+        return get_ownership() & (1ULL << node);
     }
 
     void set_ownership(std::size_t node) {
-        CHECK(node < 16);
-        atomic_word.fetch_or(1U << (OWNERSHIP_BITS_OFFSET + node), acq_rel);
+        CHECK(node < ownership_capacity);
+        assert_write_latched();
+
+        auto expected = atomic_word.load(acquire);
+        while (true) {
+            assert_valid();
+            assert_unlocked();
+            if (expected & (1ULL << (OWNERSHIP_BITS_OFFSET + node))) {
+                return;
+            }
+            const auto desired = expected | (1ULL << (OWNERSHIP_BITS_OFFSET + node));
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                return;
+            }
+        }
     }
 
-    void clear_ownership() { atomic_word.fetch_and(~(OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET), acq_rel); }
+    void clear_ownership() {
+        assert_write_latched();
+        atomic_word.fetch_and(~(OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET), acq_rel);
+    }
 
-    bool is_valid() const { return (atomic_word.load(relaxed) >> VALID_BIT_OFFSET) & VALID_BIT_MASK; }
+    bool is_valid() const { return is_valid_word(atomic_word.load(acquire)); }
 
     void set_valid(bool valid) {
         if (valid) {
-            atomic_word.fetch_or(VALID_BIT_MASK << VALID_BIT_OFFSET, acq_rel);
+            atomic_word.fetch_or(VALID_BIT, acq_rel);
         } else {
-            atomic_word.fetch_and(~(VALID_BIT_MASK << VALID_BIT_OFFSET), acq_rel);
+            atomic_word.fetch_and(~VALID_BIT, acq_rel);
         }
     }
+
+    [[nodiscard]] uint64_t load_word() const { return atomic_word.load(acquire); }
+
+    [[nodiscard]] uint64_t load_tid() const { return tid_from_word(load_word()); }
+
+    uint16_t get_ownership() const {
+        assert_read_latched();
+        return (atomic_word.load(acquire) >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK;
+    }
+
+    [[nodiscard]] bool validate_read(uint64_t observed_tid) const {
+        const auto word = load_word();
+        return is_readable_word(word) && tid_from_word(word) == observed_tid;
+    }
+
+    [[nodiscard]] bool validate_read_word(uint64_t begin_word, uint64_t end_word) const {
+        return is_readable_word(end_word) && tid_from_word(begin_word) == tid_from_word(end_word);
+    }
+
+    [[nodiscard]] bool validate_locked_write(uint64_t observed_tid) const {
+        const auto word = load_word();
+        return is_locked_word(word) && is_valid_word(word) && tid_from_word(word) == observed_tid;
+    }
+
+    static bool has_ownership(uint64_t word, std::size_t node) {
+        CHECK(node < ownership_capacity);
+        return word & (1ULL << (OWNERSHIP_BITS_OFFSET + node));
+    }
+
+    static bool is_locked_word(uint64_t word) { return (word & LOCK_BIT) != 0; }
+
+    static bool is_valid_word(uint64_t word) { return (word & VALID_BIT) != 0; }
+
+    static bool is_readable_word(uint64_t word) { return !is_locked_word(word) && is_valid_word(word); }
+
+    static uint64_t tid_from_word(uint64_t word) { return (word >> TID_OFFSET) & TID_MASK; }
 
   private:
     static constexpr auto& acquire = std::memory_order_acquire;
@@ -164,28 +311,64 @@ class GradusHotMetadata {
     static constexpr auto& acq_rel = std::memory_order_acq_rel;
     static constexpr auto& relaxed = std::memory_order_relaxed;
 
-    // bit 24 - 24: valid bit
-    // bit 23 - 16: RWLock
+    // bit 63 - 26: hot OCC tid
+    // bit 25 - 25: valid bit
+    // bit 24 - 24: row lock
+    // bit 23 - 16: RWLock-like latch
     // bit 15 - 0: ownership of up to 16 nodes
-    std::atomic_uint32_t atomic_word{0};
+    std::atomic_uint64_t atomic_word{0};
 
-    static constexpr std::uint32_t VALID_BIT_OFFSET = 24;
-    static constexpr std::uint32_t VALID_BIT_MASK = 0x01;
-    static constexpr std::uint32_t LOCK_OFFSET = 16;
-    static constexpr std::uint32_t LOCK_MASK = 0xff;
-    static constexpr std::uint32_t OWNERSHIP_BITS_OFFSET = 0;
-    static constexpr std::uint32_t OWNERSHIP_BITS_MASK = 0xffff;
+    static constexpr uint64_t TID_OFFSET = 26;
+    static constexpr uint64_t TID_MASK = (1ULL << (64 - TID_OFFSET)) - 1;
+    static constexpr uint64_t VALID_BIT_OFFSET = 25;
+    static constexpr uint64_t VALID_BIT = 1ULL << VALID_BIT_OFFSET;
+    static constexpr uint64_t LOCK_BIT_OFFSET = 24;
+    static constexpr uint64_t LOCK_BIT = 1ULL << LOCK_BIT_OFFSET;
+    static constexpr uint64_t LATCH_OFFSET = 16;
+    static constexpr uint64_t LATCH_MASK = 0xff;
+    static constexpr uint64_t VERSION_BITS_MASK = LOCK_BIT | VALID_BIT | (TID_MASK << TID_OFFSET);
+    static constexpr uint64_t OWNERSHIP_BITS_OFFSET = 0;
+    static constexpr uint64_t OWNERSHIP_BITS_MASK = 0xffff;
 
-    static constexpr uint32_t WRITTER_BIT = 0x80;
-    static constexpr uint32_t READER_MASK = 0x7f;
+    static constexpr uint64_t WRITTER_BIT = 0x80;
+    static constexpr uint64_t READER_MASK = 0x7f;
+
+    static constexpr std::size_t ownership_capacity = 16;
+    static_assert(ownership_capacity == std::popcount(OWNERSHIP_BITS_MASK));
+
+    void assert_write_latched() const {
+        CHECK((atomic_word.load(acquire) & (WRITTER_BIT << LATCH_OFFSET)) != 0)
+            << "hot metadata update requires write latch";
+    }
+
+    void assert_read_latched() const {
+        CHECK((atomic_word.load(acquire) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0)
+            << "hot metadata read requires latch";
+    }
+
+    void assert_valid() const {
+        CHECK((atomic_word.load(acquire) & VALID_BIT) != 0) << "cannot edit ownership of invalid hot metadata";
+    }
+
+    void assert_unlocked() const {
+        CHECK((atomic_word.load(acquire) & LOCK_BIT) == 0) << "cannot edit ownership of locked hot metadata";
+    }
 };
 
 struct GradusHotEntry {
     GradusHotEntry() = default;
     explicit GradusHotEntry(uint64_t cxl_value_offset) : cxl_value_offset(cxl_value_offset) {}
+    GradusHotEntry(const GradusHotEntry& other)
+        : metadata(other.metadata), cxl_value_offset(other.cxl_value_offset.load(std::memory_order_relaxed)) {}
+
+    GradusHotEntry& operator=(const GradusHotEntry& other) {
+        metadata = other.metadata;
+        cxl_value_offset.store(other.cxl_value_offset.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        return *this;
+    }
 
     GradusHotMetadata metadata;
-    uint64_t cxl_value_offset{0};
+    std::atomic_uint64_t cxl_value_offset{0};
 };
 
 class GradusCountMinSketch {
@@ -693,6 +876,7 @@ class GradusHotRuntime {
             CHECK(table != nullptr);
             auto [meta, data] = table->search(key.key_buffer.data());
             if (meta == nullptr || data == nullptr) {
+                std::unique_lock hot_latch(entry.metadata);
                 entry.metadata.set_valid(false);
                 entry.metadata.clear_ownership();
                 entry.cxl_value_offset = 0;
@@ -702,6 +886,7 @@ class GradusHotRuntime {
             auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
             std::shared_lock lg(lmeta);
             if (!lmeta.is_valid()) {
+                std::unique_lock hot_latch(entry.metadata);
                 entry.metadata.set_valid(false);
                 entry.metadata.clear_ownership();
                 entry.cxl_value_offset = 0;
@@ -709,13 +894,16 @@ class GradusHotRuntime {
             }
 
             entry.cxl_value_offset = cxl_pointer_to_offset(data);
-            entry.metadata.clear_ownership();
-            for (std::size_t node_id = 0; node_id < context.coordinator_num && node_id < 16; ++node_id) {
-                if (lmeta.has_ownership(node_id)) {
-                    entry.metadata.set_ownership(node_id);
+            {
+                std::unique_lock hot_latch(entry.metadata);
+                entry.metadata.set_valid(true);
+                entry.metadata.clear_ownership();
+                for (std::size_t node_id = 0; node_id < context.coordinator_num && node_id < 16; ++node_id) {
+                    if (lmeta.has_ownership(node_id)) {
+                        entry.metadata.set_ownership(node_id);
+                    }
                 }
             }
-            entry.metadata.set_valid(true);
             clflush(data, table->value_size());
             return entry;
         };

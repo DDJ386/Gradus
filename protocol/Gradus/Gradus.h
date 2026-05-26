@@ -57,24 +57,21 @@ template <class Database> class Gradus {
         auto& insertSet = txn.insertSet;
         auto& deleteSet = txn.deleteSet;
 
-        auto release_hot_lock = [](GradusRWKey& rw_key) {
+        auto release_hot_write_lock = [](GradusRWKey& rw_key) {
             auto* hot_entry = rw_key.get_hot_entry();
             if (hot_entry == nullptr) {
                 return;
             }
-            if (rw_key.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE) {
-                hot_entry->metadata.unlock();
-            } else if (rw_key.get_hot_lock_mode() == GradusRWKey::HotLockMode::READ) {
-                hot_entry->metadata.unlock_shared();
+            if (rw_key.get_write_lock_bit()) {
+                hot_entry->metadata.unlock_row();
             }
-            rw_key.clear_hot_lock();
         };
 
         // rollback inserts
         for (auto i = 0u; i < insertSet.size(); i++) {
             auto& insertKey = insertSet[i];
-            if (insertKey.get_hot_entry() != nullptr) {
-                release_hot_lock(insertKey);
+            if (insertKey.get_hot_entry() != nullptr && insertKey.get_write_lock_bit()) {
+                insertKey.get_hot_entry()->metadata.unlock_row();
             }
 
             if (!insertKey.get_materialized())
@@ -115,7 +112,7 @@ template <class Database> class Gradus {
         for (auto i = 0u; i < writeSet.size(); i++) {
             auto& writeKey = writeSet[i];
             if (writeKey.get_hot_entry() != nullptr) {
-                release_hot_lock(writeKey);
+                release_hot_write_lock(writeKey);
                 continue;
             }
             // only unlock locked records
@@ -144,7 +141,7 @@ template <class Database> class Gradus {
         for (auto i = 0u; i < deleteSet.size(); i++) {
             auto& deleteKey = deleteSet[i];
             if (deleteKey.get_hot_entry() != nullptr) {
-                release_hot_lock(deleteKey);
+                release_hot_write_lock(deleteKey);
                 continue;
             }
             // only unlock locked records
@@ -169,10 +166,6 @@ template <class Database> class Gradus {
             DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted delete for table_id: " << tableId
                        << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(deleteKey.get_key());
         }
-        for (auto& readKey : readSet) {
-            release_hot_lock(readKey);
-        }
-
         sync_messages(txn, false);
     }
 
@@ -217,10 +210,10 @@ template <class Database> class Gradus {
                 CHECK(read_set_pos < readSet.size());
                 auto& readKey = readSet[read_set_pos];
                 if (readKey.get_hot_entry() != nullptr) {
-                    CHECK(readKey.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE);
+                    CHECK(!readKey.get_write_lock_bit());
                     writeKey.set_hot_entry(readKey.get_hot_entry());
-                    writeKey.set_hot_lock_mode(readKey.get_hot_lock_mode());
-                    readKey.clear_hot_lock();
+                    writeKey.set_tid(readKey.get_tid());
+                    readKey.set_write_lock_bit();
                     continue;
                 }
                 writeKey.set_meta(readKey.get_meta());
@@ -246,11 +239,11 @@ template <class Database> class Gradus {
                 CHECK(read_set_pos < readSet.size());
                 auto& readKey = readSet[read_set_pos];
                 if (readKey.get_hot_entry() != nullptr) {
-                    CHECK(readKey.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE);
+                    CHECK(!readKey.get_write_lock_bit());
                     deleteKey.set_hot_entry(readKey.get_hot_entry());
-                    deleteKey.set_hot_lock_mode(readKey.get_hot_lock_mode());
+                    deleteKey.set_tid(readKey.get_tid());
                     deleteKey.set_value(readKey.get_value());
-                    readKey.clear_hot_lock();
+                    readKey.set_write_lock_bit();
                     continue;
                 }
                 deleteKey.set_meta(readKey.get_meta());
@@ -315,10 +308,28 @@ template <class Database> class Gradus {
 
         ScopedTimer read_validation_timer([&](uint64_t us) { txn.record_read_validation_time(us); });
         for (auto& readKey : readSet) {
-            if (readKey.get_hot_entry() != nullptr) {
+            if (readKey.get_local_index_read_bit()) {
                 continue;
             }
-            if (readKey.get_local_index_read_bit()) {
+            if (readKey.get_hot_entry() != nullptr) {
+                auto* hot_entry = readKey.get_hot_entry();
+                std::shared_lock lg(hot_entry->metadata);
+                if (!hot_entry->metadata.is_valid()) {
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
+                    return true;
+                }
+                if (!hot_entry->metadata.has_ownership(this->context.coordinator_id)) {
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
+                    return true;
+                }
+                if (hot_entry->metadata.load_tid() != readKey.get_tid()) {
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
+                    return true;
+                }
+                if (hot_entry->metadata.is_row_locked() && !readKey.get_write_lock_bit()) {
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
+                    return true;
+                }
                 continue;
             }
 
@@ -372,7 +383,19 @@ template <class Database> class Gradus {
         for (auto i = 0u; i < insertSet.size(); ++i) {
             auto& insertKey = insertSet[i];
             if (insertKey.get_hot_entry() != nullptr) {
-                CHECK(insertKey.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE);
+                auto* hot_entry = insertKey.get_hot_entry();
+                std::unique_lock hot_latch(hot_entry->metadata);
+                if (!hot_entry->metadata.try_lock_row()) {
+                    txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_INSERT);
+                    return true;
+                }
+                if (hot_entry->metadata.is_valid()) {
+                    hot_entry->metadata.unlock_row();
+                    txn.set_abort_source(GradusAbortSource::INSERT);
+                    return true;
+                }
+                insertKey.set_tid(hot_entry->metadata.load_tid());
+                insertKey.set_write_lock_bit();
             }
             auto tableId = insertKey.get_table_id();
             auto partitionId = insertKey.get_partition_id();
@@ -426,10 +449,24 @@ template <class Database> class Gradus {
         for (auto i = 0; i < set.size(); ++i) {
             auto& rw_key = set[i];
             if (rw_key.get_hot_entry() != nullptr) {
-                CHECK(rw_key.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE);
+                auto* hot_entry = rw_key.get_hot_entry();
+                std::unique_lock hot_latch(hot_entry->metadata);
+                if (!hot_entry->metadata.try_lock_row()) {
+                    txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_WRITE);
+                    return true;
+                }
+                if (!hot_entry->metadata.validate_locked_write(rw_key.get_tid())
+                    || hot_entry->cxl_value_offset.load(std::memory_order_acquire) == 0) {
+                    hot_entry->metadata.unlock_row();
+                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
+                    return true;
+                }
                 rw_key.set_write_lock_bit();
                 continue;
             }
+
+            // TODO: if read_set_pos is not -1, try to get lock in hotset first.
+
             auto table_id = rw_key.get_table_id();
             auto partition_id = rw_key.get_partition_id();
             auto table = db.find_table(table_id, partition_id);
@@ -601,25 +638,22 @@ template <class Database> class Gradus {
 
         uint64_t next_tid = 0;
         for (auto& readKey : readSet) {
-            if (readKey.get_hot_entry() != nullptr) {
-                continue;
-            }
             if (readKey.get_local_index_read_bit()) {
                 continue;
             }
             next_tid = std::max(next_tid, readKey.get_tid());
         }
         for (auto& writeKey : writeSet) {
-            if (writeKey.get_hot_entry() != nullptr) {
-                continue;
-            }
             next_tid = std::max(next_tid, writeKey.get_tid());
         }
         for (auto& deleteKey : deleteSet) {
-            if (deleteKey.get_hot_entry() != nullptr) {
+            next_tid = std::max(next_tid, deleteKey.get_tid());
+        }
+        for (auto& insertKey : txn.insertSet) {
+            if (insertKey.get_hot_entry() == nullptr) {
                 continue;
             }
-            next_tid = std::max(next_tid, deleteKey.get_tid());
+            next_tid = std::max(next_tid, insertKey.get_tid());
         }
 
         next_tid = std::max(next_tid, max_tid) + 1;
@@ -661,6 +695,7 @@ template <class Database> class Gradus {
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 table->update(key, value);
+                GradusHelper::clwb(value, table->value_size());
                 write_back_timer.end();
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
@@ -678,6 +713,7 @@ template <class Database> class Gradus {
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 table->update(key, value);
+                GradusHelper::clwb(value, table->value_size());
                 write_back_timer.end();
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
@@ -783,14 +819,7 @@ template <class Database> class Gradus {
             }
 
             if (insertKey.get_hot_entry() != nullptr) {
-                commit_hot_insert(insertKey, table);
-            }
-        }
-
-        for (auto& readKey : txn.readSet) {
-            if (readKey.get_hot_entry() != nullptr && readKey.get_hot_lock_mode() == GradusRWKey::HotLockMode::READ) {
-                readKey.get_hot_entry()->metadata.unlock_shared();
-                readKey.clear_hot_lock();
+                commit_hot_insert(txn, insertKey, table);
             }
         }
 
@@ -802,11 +831,12 @@ template <class Database> class Gradus {
     void commit_hot_write(TransactionType& txn, GradusRWKey& writeKey, ITable* table) {
         auto* hot_entry = writeKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
-        CHECK(writeKey.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE);
-        CHECK(hot_entry->metadata.is_valid());
-        CHECK(hot_entry->cxl_value_offset != 0);
+        CHECK(writeKey.get_write_lock_bit());
+        CHECK(hot_entry->metadata.validate_locked_write(writeKey.get_tid()));
+        const auto value_offset = hot_entry->cxl_value_offset.load(std::memory_order_acquire);
+        CHECK(value_offset != 0);
 
-        auto* data = cxl_offset_to_pointer(hot_entry->cxl_value_offset);
+        auto* data = cxl_offset_to_pointer(value_offset);
         {
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
             std::memcpy(data, writeKey.get_value(), table->value_size());
@@ -814,10 +844,7 @@ template <class Database> class Gradus {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->metadata.clear_ownership();
-            hot_entry->metadata.set_ownership(context.coordinator_id);
-            hot_entry->metadata.unlock();
-            writeKey.clear_hot_lock();
+            hot_entry->metadata.unlock_after_write(context.coordinator_id, true, txn.commit_tid);
         }
     }
 
@@ -825,13 +852,12 @@ template <class Database> class Gradus {
                            std::vector<std::unique_ptr<Message>>& messages) {
         auto* hot_entry = deleteKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
-        CHECK(deleteKey.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE);
+        CHECK(deleteKey.get_write_lock_bit());
+        CHECK(hot_entry->metadata.validate_locked_write(deleteKey.get_tid()));
 
         {
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-            hot_entry->metadata.set_valid(false);
-            hot_entry->metadata.clear_ownership();
-            hot_entry->cxl_value_offset = 0;
+            hot_entry->cxl_value_offset.store(0, std::memory_order_release);
 
             auto key = deleteKey.get_key();
             auto [meta, data] = table->search(key);
@@ -856,25 +882,20 @@ template <class Database> class Gradus {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->metadata.unlock();
-            deleteKey.clear_hot_lock();
+            hot_entry->metadata.unlock_after_write(context.coordinator_id, false, txn.commit_tid);
         }
     }
 
-    void commit_hot_insert(GradusRWKey& insertKey, ITable* table) {
+    void commit_hot_insert(TransactionType& txn, GradusRWKey& insertKey, ITable* table) {
         auto* hot_entry = insertKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
-        CHECK(insertKey.get_hot_lock_mode() == GradusRWKey::HotLockMode::WRITE);
+        CHECK(insertKey.get_write_lock_bit());
 
         auto [meta, data] = table->search(insertKey.get_key());
         CHECK(meta != nullptr && data != nullptr);
-        hot_entry->cxl_value_offset = cxl_pointer_to_offset(data);
-        hot_entry->metadata.clear_ownership();
-        hot_entry->metadata.set_ownership(context.coordinator_id);
-        hot_entry->metadata.set_valid(true);
+        hot_entry->cxl_value_offset.store(cxl_pointer_to_offset(data), std::memory_order_release);
         GradusHelper::clwb(data, table->value_size());
-        hot_entry->metadata.unlock();
-        insertKey.clear_hot_lock();
+        hot_entry->metadata.unlock_after_write(context.coordinator_id, true, txn.commit_tid);
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {
@@ -882,7 +903,7 @@ template <class Database> class Gradus {
 
         DLOG(INFO) << "Flushing messages for transaction " << txn.transaction_id;
         txn.message_flusher();
-        if (wait_response) {
+        if (wait_response && txn.pendingResponses > 0) {
             DLOG(INFO) << "Transaction " << txn.transaction_id
                        << " start waiting for responses. Pending responses: " << txn.pendingResponses;
             while (txn.pendingResponses > 0) {

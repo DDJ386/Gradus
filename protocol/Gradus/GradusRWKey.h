@@ -9,8 +9,6 @@ struct GradusHotEntry;
 
 class GradusRWKey {
   public:
-    enum class HotLockMode : uint8_t { NONE, READ, WRITE };
-
     void set_local_index_read_bit() {
         clear_local_index_read_bit();
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
@@ -111,12 +109,6 @@ class GradusRWKey {
 
     bool is_hotset_key() const { return hot_entry != nullptr; }
 
-    void set_hot_lock_mode(HotLockMode mode) { this->hot_lock_mode = mode; }
-
-    HotLockMode get_hot_lock_mode() const { return hot_lock_mode; }
-
-    void clear_hot_lock() { this->hot_lock_mode = HotLockMode::NONE; }
-
     int get_read_set_pos() { return read_set_pos; }
 
     void set_read_set_pos(int32_t pos) { this->read_set_pos = pos; }
@@ -168,7 +160,6 @@ class GradusRWKey {
     void* meta = nullptr;
     uint64_t tid = 0;
     GradusHotEntry* hot_entry = nullptr;
-    HotLockMode hot_lock_mode = HotLockMode::NONE;
 
     int32_t read_set_pos = -1;
 

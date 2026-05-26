@@ -232,7 +232,7 @@ template <class Workload> class GradusExecutor : public Worker {
             DLOG(INFO) << "Handling insert request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key);
 
-            if (!try_lock_hotset_for_insert(txn, key_offset, table, key)) {
+            if (!try_track_hotset_for_insert(txn, key_offset, table, key)) {
                 return false;
             }
 
@@ -307,52 +307,39 @@ template <class Workload> class GradusExecutor : public Worker {
 
         auto& read_key = txn.readSet[key_offset];
         auto& hot_meta = hot_entry->metadata;
-        const bool needs_write_lock = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
 
-        if (needs_write_lock) {
-            if (!hot_meta.try_lock()) {
-                txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_WRITE);
-                return false;
-            }
-            if (!hot_meta.is_valid() || hot_entry->cxl_value_offset == 0) {
-                hot_meta.unlock();
-                txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
-                return false;
-            }
-            auto* data = cxl_offset_to_pointer(hot_entry->cxl_value_offset);
-            if (!hot_meta.has_ownership(this->coordinator_id)) {
-                GradusHelper::clflush(data, value_size);
-            }
-            hot_meta.clear_ownership();
-            std::memcpy(value, data, value_size);
-            read_key.set_hot_entry(hot_entry);
-            read_key.set_hot_lock_mode(GradusRWKey::HotLockMode::WRITE);
-            read_key.set_read_request_bit();
-            return true;
+        std::unique_lock hot_latch(hot_meta);
+        while (hot_meta.is_row_locked()) {
+            hot_latch.unlock();
+            process_request();
+            hot_latch.lock();
         }
 
-        if (!hot_meta.try_lock_shared()) {
-            txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_READ);
-            return false;
-        }
-        if (!hot_meta.is_valid() || hot_entry->cxl_value_offset == 0) {
-            hot_meta.unlock_shared();
+        if (!hot_meta.is_valid()) {
             txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
             return false;
         }
-        auto* data = cxl_offset_to_pointer(hot_entry->cxl_value_offset);
+
+        const auto value_offset = hot_entry->cxl_value_offset.load(std::memory_order_acquire);
+        if (value_offset == 0) {
+            txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
+            return false;
+        }
+
+        auto* data = cxl_offset_to_pointer(value_offset);
         if (!hot_meta.has_ownership(this->coordinator_id)) {
             GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
-        std::memcpy(value, data, value_size);
+        const auto tid = GradusHelper::read(hot_meta, value, data, value_size);
+
         read_key.set_hot_entry(hot_entry);
-        read_key.set_hot_lock_mode(GradusRWKey::HotLockMode::READ);
+        read_key.set_tid(tid);
         read_key.set_read_request_bit();
         return true;
     }
 
-    bool try_lock_hotset_for_insert(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key) {
+    bool try_track_hotset_for_insert(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key) {
         if (context.gradus_hot_runtime == nullptr) {
             return true;
         }
@@ -368,19 +355,9 @@ template <class Workload> class GradusExecutor : public Worker {
         }
 
         auto& hot_meta = hot_entry->metadata;
-        if (!hot_meta.try_lock()) {
-            txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_INSERT);
-            return false;
-        }
-        if (hot_meta.is_valid()) {
-            hot_meta.unlock();
-            txn.set_abort_source(GradusAbortSource::INSERT);
-            return false;
-        }
-
         auto& insert_key = txn.insertSet[key_offset];
         insert_key.set_hot_entry(hot_entry);
-        insert_key.set_hot_lock_mode(GradusRWKey::HotLockMode::WRITE);
+        insert_key.set_tid(hot_meta.load_tid());
         return true;
     }
 
