@@ -43,6 +43,7 @@ MATRIX = {
     ],
     "gradus_hotset_sample_probability": [
         # 0.0,
+        0.01,
         0.1,
     ],
 }

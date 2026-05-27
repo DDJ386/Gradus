@@ -69,6 +69,24 @@ void test_sampler_tracks_top_keys() {
     CHECK(next_snapshot.size() == 1);
     CHECK(next_snapshot[0].key == hot_b);
     CHECK(next_snapshot[0].partition_id == 12);
+    CHECK(next_snapshot[0].counter == 1);
+}
+
+void test_sampler_clear_resets_sketch_counts() {
+    star::GradusHotSampler sampler(2, 16, 2);
+
+    star::GradusHotKey hot_a = make_hot_key(1);
+
+    sampler.record_sample(hot_a, 11);
+    sampler.record_sample(hot_a, 11);
+    sampler.record_sample(hot_a, 11);
+    sampler.clear();
+
+    sampler.record_sample(hot_a, 11);
+    auto snapshot = sampler.snapshot();
+    CHECK(snapshot.size() == 1);
+    CHECK(snapshot[0].key == hot_a);
+    CHECK(snapshot[0].counter == 1);
 }
 
 void test_hotset_supports_parallel_insert_and_readback() {
@@ -876,6 +894,7 @@ void test_local_scan_fallback_reuses_scan_metadata_without_index_search() {
 
 int main() {
     test_sampler_tracks_top_keys();
+    test_sampler_clear_resets_sketch_counts();
     test_hotset_supports_parallel_insert_and_readback();
     test_hotset_does_not_grow_past_declared_capacity();
     test_hotset_deduplicates_concurrent_inserts();

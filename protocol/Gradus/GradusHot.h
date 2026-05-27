@@ -398,6 +398,12 @@ class GradusCountMinSketch {
         return min_counter == std::numeric_limits<uint64_t>::max() ? 0 : min_counter;
     }
 
+    void clear() {
+        for (std::size_t i = 0; i < width * depth; ++i) {
+            counters[i].store(0, std::memory_order_relaxed);
+        }
+    }
+
   private:
     [[nodiscard]] std::size_t bucket(const GradusHotKey& key, std::size_t row) const {
         std::size_t seed = GradusHotKeyHash{}(key);
@@ -472,6 +478,7 @@ class GradusHotSampler {
         auto copy = sorted_entries_locked();
         entries.clear();
         positions.clear();
+        sketch.clear();
         return copy;
     }
 
@@ -483,6 +490,7 @@ class GradusHotSampler {
         std::lock_guard lock(mtx);
         entries.clear();
         positions.clear();
+        sketch.clear();
     }
 
   private:
