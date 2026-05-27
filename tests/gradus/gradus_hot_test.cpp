@@ -241,6 +241,36 @@ void test_hot_metadata_tracks_valid_and_ownership_bits() {
     }
 }
 
+void test_hot_entry_constructs_initialized_metadata_without_latch_updates() {
+    star::GradusHotMetadata metadata(true, 1U << 3, 11);
+
+    CHECK(metadata.is_valid());
+    CHECK(metadata.load_tid() == 11);
+    {
+        std::shared_lock latch(metadata);
+        CHECK(metadata.has_ownership(3));
+    }
+
+    star::GradusHotEntry entry(12345, true, (1U << 2) | (1U << 5));
+
+    CHECK(entry.cxl_value_offset == 12345);
+    CHECK(entry.metadata.is_valid());
+    CHECK(entry.metadata.load_tid() == 0);
+    CHECK(!entry.metadata.is_locked());
+    CHECK(!entry.metadata.is_row_locked());
+
+    {
+        std::shared_lock latch(entry.metadata);
+        CHECK(entry.metadata.has_ownership(2));
+        CHECK(entry.metadata.has_ownership(5));
+        CHECK(!entry.metadata.has_ownership(1));
+    }
+
+    star::GradusHotEntry missing_entry(0, false, 0);
+    CHECK(!missing_entry.metadata.is_valid());
+    CHECK(missing_entry.cxl_value_offset == 0);
+}
+
 void test_hot_metadata_exposes_standard_latch_and_row_lock_interfaces() {
     star::GradusHotMetadata metadata;
     metadata.set_valid(true);
@@ -942,6 +972,7 @@ int main() {
     test_hotset_deduplicates_concurrent_inserts();
     test_hot_metadata_uses_occ_write_latch_and_versions();
     test_hot_metadata_tracks_valid_and_ownership_bits();
+    test_hot_entry_constructs_initialized_metadata_without_latch_updates();
     test_hot_metadata_exposes_standard_latch_and_row_lock_interfaces();
     test_abort_source_first_wins_and_bucket_helpers();
     test_commit_stops_on_any_existing_abort_source();
