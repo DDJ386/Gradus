@@ -694,8 +694,10 @@ template <class Database> class Gradus {
                 CHECK(lmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-                table->update(key, value);
-                GradusHelper::clwb(value, table->value_size());
+                const void* row_data = nullptr;
+                table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
+                CHECK(row_data != nullptr);
+                GradusHelper::clwb(row_data, table->value_size());
                 write_back_timer.end();
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
@@ -712,8 +714,10 @@ template <class Database> class Gradus {
                 CHECK(rmeta.is_row_locked());
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-                table->update(key, value);
-                GradusHelper::clwb(value, table->value_size());
+                const void* row_data = nullptr;
+                table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
+                CHECK(row_data != nullptr);
+                GradusHelper::clwb(row_data, table->value_size());
                 write_back_timer.end();
 
                 ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
@@ -807,12 +811,19 @@ template <class Database> class Gradus {
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 lmeta.store_tid(txn.commit_tid);
                 lmeta.set_valid(true);
+                auto row_data = table->search_value(key);
+                CHECK(row_data != nullptr);
+                GradusHelper::clwb(row_data, table->value_size());
                 write_back_timer.end();
             } else {
                 auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-                table->update(key, insertKey.get_value());
+                const void* row_data = nullptr;
+                table->update(key, insertKey.get_value(),
+                              [&](const void*, const void* current_value) { row_data = current_value; });
+                CHECK(row_data != nullptr);
+                GradusHelper::clwb(row_data, table->value_size());
                 rmeta.store_tid(txn.commit_tid);
                 rmeta.set_valid(true);
                 write_back_timer.end();
