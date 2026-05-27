@@ -278,20 +278,6 @@ class GradusHotMetadata {
         return (atomic_word.load(acquire) >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK;
     }
 
-    [[nodiscard]] bool validate_read(uint64_t observed_tid) const {
-        const auto word = load_word();
-        return is_readable_word(word) && tid_from_word(word) == observed_tid;
-    }
-
-    [[nodiscard]] bool validate_read_word(uint64_t begin_word, uint64_t end_word) const {
-        return is_readable_word(end_word) && tid_from_word(begin_word) == tid_from_word(end_word);
-    }
-
-    [[nodiscard]] bool validate_locked_write(uint64_t observed_tid) const {
-        const auto word = load_word();
-        return is_locked_word(word) && is_valid_word(word) && tid_from_word(word) == observed_tid;
-    }
-
     static bool has_ownership(uint64_t word, std::size_t node) {
         CHECK(node < ownership_capacity);
         return word & (1ULL << (OWNERSHIP_BITS_OFFSET + node));

@@ -32,8 +32,26 @@ concept HasHotLockAccessors = requires(T key) {
     key.clear_hot_lock();
 };
 
+template <typename T>
+concept HasHotMetadataValidateRead = requires(const T metadata, uint64_t tid) {
+    metadata.validate_read(tid);
+};
+
+template <typename T>
+concept HasHotMetadataValidateReadWord = requires(const T metadata, uint64_t begin_word, uint64_t end_word) {
+    metadata.validate_read_word(begin_word, end_word);
+};
+
+template <typename T>
+concept HasHotMetadataValidateLockedWrite = requires(const T metadata, uint64_t tid) {
+    metadata.validate_locked_write(tid);
+};
+
 static_assert(!HasHotLockMode<star::GradusRWKey>);
 static_assert(!HasHotLockAccessors<star::GradusRWKey>);
+static_assert(!HasHotMetadataValidateRead<star::GradusHotMetadata>);
+static_assert(!HasHotMetadataValidateReadWord<star::GradusHotMetadata>);
+static_assert(!HasHotMetadataValidateLockedWrite<star::GradusHotMetadata>);
 
 void ensure_cxlalloc_initialized() {
     static std::once_flag once;
@@ -162,16 +180,18 @@ void test_hot_metadata_uses_occ_write_latch_and_versions() {
     star::GradusHotMetadata metadata;
 
     CHECK(metadata.load_tid() == 0);
-    CHECK(!metadata.validate_read(0));
+    CHECK(!metadata.is_valid());
 
     metadata.set_valid(true);
-    CHECK(metadata.validate_read(0));
+    CHECK(metadata.is_valid());
+    CHECK(metadata.load_tid() == 0);
     {
         std::unique_lock latch(metadata);
         CHECK(metadata.try_lock_row());
         CHECK(!metadata.try_lock_row());
+        CHECK(metadata.is_row_locked());
     }
-    CHECK(!metadata.validate_read(0));
+    CHECK(metadata.is_row_locked());
     metadata.unlock_after_write(2, true, 17);
 
     CHECK(metadata.is_valid());
@@ -180,12 +200,13 @@ void test_hot_metadata_uses_occ_write_latch_and_versions() {
         std::shared_lock latch(metadata);
         CHECK(metadata.has_ownership(2));
     }
-    CHECK(!metadata.validate_read(0));
-    CHECK(metadata.validate_read(17));
+    CHECK(metadata.load_tid() != 0);
+    CHECK(metadata.load_tid() == 17);
 
     {
         std::unique_lock latch(metadata);
         CHECK(metadata.try_lock_row());
+        CHECK(metadata.is_row_locked());
     }
     metadata.unlock_after_write(0, false, 25);
     CHECK(!metadata.is_valid());
@@ -194,7 +215,6 @@ void test_hot_metadata_uses_occ_write_latch_and_versions() {
         std::shared_lock latch(metadata);
         CHECK(!metadata.has_ownership(2));
     }
-    CHECK(!metadata.validate_read(17));
 }
 
 void test_hot_metadata_tracks_valid_and_ownership_bits() {

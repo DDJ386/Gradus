@@ -851,7 +851,7 @@ template <class Database> class Gradus {
         auto* hot_entry = writeKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
         CHECK(writeKey.get_write_lock_bit());
-        CHECK(hot_entry->metadata.validate_locked_write(writeKey.get_tid()));
+        CHECK(hot_entry->metadata.is_row_locked());
         const auto value_offset = hot_entry->cxl_value_offset.load(std::memory_order_acquire);
         CHECK(value_offset != 0);
 
@@ -872,7 +872,7 @@ template <class Database> class Gradus {
         auto* hot_entry = deleteKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
         CHECK(deleteKey.get_write_lock_bit());
-        CHECK(hot_entry->metadata.validate_locked_write(deleteKey.get_tid()));
+        CHECK(hot_entry->metadata.is_row_locked());
 
         {
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
