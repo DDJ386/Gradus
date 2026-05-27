@@ -221,9 +221,17 @@ template <class Database> class Gradus {
                 readKey.set_write_lock_bit();
                 continue;
             }
+            auto* hotset = context.gradus_hot_runtime->hotset();
+            if (hotset == nullptr) {
+                continue;
+            }
             auto table_id = writeKey.get_table_id();
             auto partition_id = writeKey.get_partition_id();
             auto table = db.find_table(table_id, partition_id);
+            GradusHotKey hot_key(writeKey.get_key(), table->key_size(), table->tableID());
+            auto* hot_entry = hotset->find(hot_key);
+            writeKey.set_hot_entry(hot_entry);
+
             DCHECK(std::ranges::find_if(txn.readSet,
                                         [&](const auto& rkey) {
                                             return (rkey.get_table_id() == table_id)
@@ -252,9 +260,17 @@ template <class Database> class Gradus {
                 readKey.set_write_lock_bit();
                 continue;
             }
+            auto* hotset = context.gradus_hot_runtime->hotset();
+            if (hotset == nullptr) {
+                continue;
+            }
             auto table_id = deleteKey.get_table_id();
             auto partition_id = deleteKey.get_partition_id();
             auto table = db.find_table(table_id, partition_id);
+            GradusHotKey hot_key(deleteKey.get_key(), table->key_size(), table->tableID());
+            auto* hot_entry = hotset->find(hot_key);
+            deleteKey.set_hot_entry(hot_entry);
+
             DCHECK(std::ranges::find_if(txn.readSet,
                                         [&](const auto& rkey) {
                                             return (rkey.get_table_id() == table_id)
@@ -455,17 +471,9 @@ template <class Database> class Gradus {
                     txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_WRITE);
                     return true;
                 }
-                if (!hot_entry->metadata.validate_locked_write(rw_key.get_tid())
-                    || hot_entry->cxl_value_offset.load(std::memory_order_acquire) == 0) {
-                    hot_entry->metadata.unlock_row();
-                    txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
-                    return true;
-                }
                 rw_key.set_write_lock_bit();
                 continue;
             }
-
-            // TODO: if read_set_pos is not -1, try to get lock in hotset first.
 
             auto table_id = rw_key.get_table_id();
             auto partition_id = rw_key.get_partition_id();
