@@ -38,6 +38,7 @@ enum class GradusMessage {
     DELETE_REQUEST,
     DELETE_RESPONSE,
     REMOVE_REQUEST,
+    REMOVE_RESPONSE,
     INVALIDATE_REQUEST,
     INVALIDATE_RESPONSE,
     MESSAGE_NUMBER
@@ -302,6 +303,24 @@ class GradusMessageFactory {
         encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusMessage::REMOVE_REQUEST),
                                                                 message_size, table_id, partition_id);
         encoder.write_n_bytes(key, key_size);
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_remove_response_message(Message& message, ITable& table, bool success) {
+        DLOG(INFO) << "Creating remove response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", success: " << success
+                   << ", to: " << message.get_dest_node_id();
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success);
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusMessage::REMOVE_RESPONSE),
+                                                                message_size, table_id, partition_id);
+        encoder << success;
         message.flush();
 
         return message_size;
@@ -1185,7 +1204,10 @@ class GradusMessageHandler {
                    << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
 
         auto [meta_ptr, data_ptr] = table.search(key);
+        bool success = false;
         if (meta_ptr == nullptr || data_ptr == nullptr) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size += GradusMessageFactory::new_remove_response_message(responseMessage, table, success);
             return;
         }
 
@@ -1197,9 +1219,44 @@ class GradusMessageHandler {
             lmeta.set_valid(false);
         }
 
-        table.remove(key);
-        txn->retire_object(meta_ptr, sizeof(GradusMetadataLocal), CXLCCType::SWcc);
-        txn->retire_object(data_ptr, table.value_size(), CXLCCType::SWcc);
+        success = table.remove(key);
+        if (success) {
+            txn->retire_object(meta_ptr, sizeof(GradusMetadataLocal), CXLCCType::SWcc);
+            txn->retire_object(data_ptr, table.value_size(), CXLCCType::SWcc);
+        }
+
+        Message& responseMessage = *(messages[source_node_id]);
+        txn->network_size += GradusMessageFactory::new_remove_response_message(responseMessage, table, success);
+    }
+
+    static void remove_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::REMOVE_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        bool success;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success));
+
+        Decoder dec(stringPiece);
+        dec >> success;
+
+        DLOG(INFO) << "Handling remove response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", success: " << success;
+
+        CHECK(success) << "Remote remove failed for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << ", source_node_id: " << source_node_id;
+        CHECK(txn->pendingResponses > 0);
+        txn->pendingResponses--;
+        DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                   << ", pendingResponses: " << txn->pendingResponses;
     }
 
     static void invalidate_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -1462,6 +1519,7 @@ class GradusMessageHandler {
         v[static_cast<int>(GradusMessage::DELETE_REQUEST)] = delete_request_handler;
         v[static_cast<int>(GradusMessage::DELETE_RESPONSE)] = delete_response_handler;
         v[static_cast<int>(GradusMessage::REMOVE_REQUEST)] = remove_request_handler;
+        v[static_cast<int>(GradusMessage::REMOVE_RESPONSE)] = remove_response_handler;
         v[static_cast<int>(GradusMessage::INVALIDATE_REQUEST)] = invalidate_request_handler;
         v[static_cast<int>(GradusMessage::INVALIDATE_RESPONSE)] = invalidate_response_handler;
         return v;

@@ -910,6 +910,28 @@ void test_local_scan_fallback_reuses_scan_metadata_without_index_search() {
     CHECK(db.table.get_search_count() == 0);
 }
 
+void test_remove_response_decrements_pending_response() {
+    GradusHotScanTestTable table;
+    star::HashPartitioner partitioner(0, 1);
+    TestGradusAbortTransaction txn(partitioner);
+    txn.pendingResponses = 1;
+
+    std::vector<std::unique_ptr<star::Message>> messages;
+    messages.emplace_back(std::make_unique<star::Message>());
+    messages[0]->set_dest_node_id(0);
+
+    star::Message response;
+    response.set_dest_node_id(0);
+    auto message_size = star::GradusMessageFactory::new_remove_response_message(response, table, true);
+    CHECK(message_size == star::MessagePiece::get_header_size() + sizeof(bool));
+
+    auto handlers = star::GradusMessageHandler::get_message_handlers();
+    auto piece = *response.begin();
+    handlers[static_cast<int>(star::GradusMessage::REMOVE_RESPONSE)](piece, messages, 1, table, &txn);
+
+    CHECK(txn.pendingResponses == 0);
+}
+
 } // namespace
 
 int main() {
@@ -930,6 +952,7 @@ int main() {
     test_local_index_read_skips_hot_validation();
     test_hot_update_uses_commit_tid_derived_from_hot_read_tid();
     test_local_scan_fallback_reuses_scan_metadata_without_index_search();
+    test_remove_response_decrements_pending_response();
 
     return 0;
 }

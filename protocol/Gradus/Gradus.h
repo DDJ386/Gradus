@@ -104,6 +104,7 @@ template <class Database> class Gradus {
 
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 Message& removeMessage = *messages[primary_node_id];
+                txn.pendingResponses++;
                 txn.network_size += GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);
             }
         }
@@ -166,7 +167,7 @@ template <class Database> class Gradus {
             DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted delete for table_id: " << tableId
                        << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(deleteKey.get_key());
         }
-        sync_messages(txn, false);
+        sync_messages(txn);
     }
 
     bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
@@ -792,6 +793,7 @@ template <class Database> class Gradus {
                 context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote), CXLCCType::SWcc);
                 std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
                 Message& removeMessage = *messages[primary_node_id];
+                txn.pendingResponses++;
                 txn.network_size += GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);
                 write_back_timer.end();
             }
@@ -842,7 +844,7 @@ template <class Database> class Gradus {
             }
         }
 
-        sync_messages(txn, false);
+        sync_messages(txn);
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed and released all locks.";
     }
@@ -895,6 +897,7 @@ template <class Database> class Gradus {
                     context.global_ebr_meta->add_retired_object(meta, sizeof(GradusMetadataRemote), CXLCCType::SWcc);
                     std::size_t primary_node_id = partitioner.master_coordinator(table->partitionID());
                     Message& removeMessage = *messages[primary_node_id];
+                    txn.pendingResponses++;
                     txn.network_size += GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);
                 }
             }
