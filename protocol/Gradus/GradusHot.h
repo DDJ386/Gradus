@@ -665,8 +665,10 @@ class GradusHotSet {
 
   private:
     static constexpr std::size_t kShardCount = 64;
+    static constexpr std::size_t kShardHashBits = std::countr_zero(kShardCount);
     static constexpr std::uint8_t kEmpty = 0;
     static constexpr std::uint8_t kFull = 1;
+    static_assert((1ul << kShardHashBits) == kShardCount);
 
     struct Bucket {
         std::atomic<std::uint8_t> state{kEmpty};
@@ -764,7 +766,7 @@ class GradusHotSet {
 
       private:
         [[nodiscard]] std::size_t bucket_index(const GradusHotKey& key) const {
-            return GradusHotKeyHash{}(key) & (capacity_ - 1);
+            return (GradusHotKeyHash{}(key) >> kShardHashBits) & (capacity_ - 1);
         }
 
       private:
