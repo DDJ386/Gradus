@@ -601,6 +601,7 @@ class GradusHotSharedState {
 
     std::size_t sample_count(std::size_t host_id) const {
         CHECK(host_id < host_num);
+        clflush(&sample_counts[host_id], sizeof(sample_counts[host_id]));
         return sample_counts[host_id].load(std::memory_order_acquire);
     }
 
@@ -846,10 +847,10 @@ class GradusHotRuntime {
         auto* shared_state = gradus_hot_shared_state;
         shared_state->publish_samples(context.coordinator_id, samples);
 
-        const auto barrier_epoch_1 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, barrier_epoch_1, while_waiting);
+        const auto samples_published_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, samples_published_epoch, while_waiting);
 
-        // stage2: all samplers construct their local hotset and wait for each other
+        // stage2: collect published samples, allocate the next global hotset, and populate it in parallel
         std::unordered_map<GradusHotKey, uint64_t, GradusHotKeyHash> key_partitions;
         for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
             const GradusHotSample* buffer = shared_state->sample_buffer(host);
@@ -859,11 +860,6 @@ class GradusHotRuntime {
             }
         }
 
-        const auto barrier_epoch_2 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, barrier_epoch_2, while_waiting);
-
-        // stage3: allocate a new global hotset, then all samplers insert hot keys into the new global hotset and wait
-        // for each other
         GradusHotSet* new_hotset = nullptr;
         const auto hotset_capacity = shared_state->hosts() * shared_state->capacity();
         if (context.coordinator_id == 0) {
@@ -879,6 +875,7 @@ class GradusHotRuntime {
                 if (new_hotset != old_hotset && cxl_pointer_to_offset(new_hotset) != 0) {
                     break;
                 }
+                while_waiting();
             }
         }
 
@@ -913,11 +910,11 @@ class GradusHotRuntime {
             new_hotset->insert(key, make_hot_entry(key, partition_id));
         }
 
-        const auto barrier_epoch_3 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, barrier_epoch_3, while_waiting);
+        const auto hotset_populated_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, hotset_populated_epoch, while_waiting);
 
-        // stage4: all sampler block workers at before the new transaction is started
-        block_epoch.store(barrier_epoch_3, std::memory_order_release);
+        // stage3: all samplers block workers before new transactions start
+        block_epoch.store(hotset_populated_epoch, std::memory_order_release);
         blocked_workers.store(0, std::memory_order_release);
         blocking.store(true, std::memory_order_release);
         while (blocked_workers.load(std::memory_order_acquire) < worker_num - 1) {
@@ -925,8 +922,8 @@ class GradusHotRuntime {
             std::this_thread::yield();
         }
 
-        const auto barrier_epoch_4 = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, barrier_epoch_4, while_waiting);
+        const auto workers_blocked_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, workers_blocked_epoch, while_waiting);
 
         if (context.coordinator_id == 0) {
             auto* old_hotset = current_hotset.load(std::memory_order_acquire);
@@ -935,7 +932,7 @@ class GradusHotRuntime {
                 CXLHWccAllocator<GradusHotSet>::deallocate(old_hotset);
             }
         }
-        // stage5: the initialized new hotset is published and workers are unblocked
+        // stage4: the initialized new hotset is published and workers are unblocked
         current_hotset.store(new_hotset, std::memory_order_release);
         blocking.store(false, std::memory_order_release);
         return;

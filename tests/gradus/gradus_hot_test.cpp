@@ -519,6 +519,90 @@ void test_commit_stops_on_any_existing_abort_source() {
     CHECK(!protocol.commit(txn, messages));
 }
 
+void test_remote_rebuild_waits_for_new_hotset_without_extra_barrier() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    std::atomic<std::uint64_t> global_hotset_offset{0};
+    star::GradusHotSharedState shared_state(2, 1);
+
+    auto sample_buffer_0 = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
+    auto sample_buffer_1 = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
+    new (sample_buffer_0.get()) star::GradusHotSample();
+    new (sample_buffer_1.get()) star::GradusHotSample();
+    shared_state.set_sample_buffer(0, sample_buffer_0.get());
+    shared_state.set_sample_buffer(1, sample_buffer_1.get());
+
+    auto* new_hotset = star::CXLHWccAllocator<star::GradusHotSet>::allocate(1).get();
+    new (new_hotset) star::GradusHotSet(2);
+
+    star::Context context;
+    context.coordinator_id = 1;
+    context.coordinator_num = 2;
+    context.partition_num = 2;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
+
+    star::GradusHotRuntime runtime(1, 1, 16, 2, &shared_state);
+    star::HashPartitioner partitioner(1, 2);
+
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+    std::atomic<bool> callback_seen{false};
+    std::atomic<bool> published_hotset{false};
+    std::atomic<bool> rebuild_returned{false};
+
+    std::thread rebuild_thread([&] {
+        runtime.maybe_rebuild_hotset(context, db, partitioner, [&] {
+            callback_seen.store(true, std::memory_order_release);
+            bool expected = false;
+            if (published_hotset.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
+                global_hotset_offset.store(star::cxl_pointer_to_offset(new_hotset), std::memory_order_release);
+            }
+            std::this_thread::yield();
+        });
+        rebuild_returned.store(true, std::memory_order_release);
+    });
+
+    shared_state.barrier(0, 1, [] {});
+
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+    while (!callback_seen.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::yield();
+    }
+    CHECK(callback_seen.load(std::memory_order_acquire));
+
+    shared_state.barrier(0, 2, [] {});
+    shared_state.barrier(0, 3, [] {});
+
+    const auto return_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
+    while (!rebuild_returned.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < return_deadline) {
+        std::this_thread::yield();
+    }
+
+    const bool returned_without_extra_barrier = rebuild_returned.load(std::memory_order_acquire);
+    if (!returned_without_extra_barrier) {
+        shared_state.barrier(0, 4, [] {});
+    }
+
+    rebuild_thread.join();
+
+    CHECK(returned_without_extra_barrier);
+    CHECK(runtime.hotset() == new_hotset);
+
+    new_hotset->~GradusHotSet();
+    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(new_hotset);
+    sample_buffer_0->~GradusHotSample();
+    sample_buffer_1->~GradusHotSample();
+    star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer_0);
+    star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer_1);
+}
+
 void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
     ensure_cxlalloc_initialized();
 
@@ -970,6 +1054,7 @@ int main() {
     test_hotset_supports_parallel_insert_and_readback();
     test_hotset_does_not_grow_past_declared_capacity();
     test_hotset_deduplicates_concurrent_inserts();
+    test_remote_rebuild_waits_for_new_hotset_without_extra_barrier();
     test_hot_metadata_uses_occ_write_latch_and_versions();
     test_hot_metadata_tracks_valid_and_ownership_bits();
     test_hot_entry_constructs_initialized_metadata_without_latch_updates();
