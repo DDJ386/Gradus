@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 namespace star {
@@ -242,10 +243,13 @@ void test_hot_metadata_tracks_valid_and_ownership_bits() {
 }
 
 void test_hot_entry_constructs_initialized_metadata_without_latch_updates() {
-    star::GradusHotMetadata metadata(true, 1U << 3, 11);
+    static_assert(!std::is_constructible_v<star::GradusHotMetadata, bool, uint16_t, uint64_t>);
+    static_assert(!std::is_constructible_v<star::GradusHotEntry, uint64_t, bool, uint16_t, uint64_t>);
+
+    star::GradusHotMetadata metadata(true, 1U << 3);
 
     CHECK(metadata.is_valid());
-    CHECK(metadata.load_tid() == 11);
+    CHECK(metadata.load_tid() == 0);
     {
         std::shared_lock latch(metadata);
         CHECK(metadata.has_ownership(3));
@@ -769,7 +773,7 @@ void test_rebuild_blocks_workers_before_populating_new_hotset() {
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
 
-void test_rebuild_preserves_local_metadata_tid() {
+void test_rebuild_initializes_local_hot_entry_tid_to_zero() {
     ensure_cxlalloc_initialized();
 
     GradusHotScanTestDatabase db;
@@ -805,7 +809,7 @@ void test_rebuild_preserves_local_metadata_tid() {
     CHECK(hotset != nullptr);
     auto* hot_entry = hotset->find(hot_key);
     CHECK(hot_entry != nullptr);
-    CHECK(hot_entry->metadata.load_tid() == 37);
+    CHECK(hot_entry->metadata.load_tid() == 0);
 
     hotset->~GradusHotSet();
     star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
@@ -813,7 +817,7 @@ void test_rebuild_preserves_local_metadata_tid() {
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
 
-void test_rebuild_copies_existing_hot_metadata_from_old_hotset() {
+void test_rebuild_resets_existing_hot_entry_tid() {
     ensure_cxlalloc_initialized();
 
     GradusHotScanTestDatabase db;
@@ -865,7 +869,7 @@ void test_rebuild_copies_existing_hot_metadata_from_old_hotset() {
     auto* new_entry = new_hotset->find(hot_key);
     CHECK(new_entry != nullptr);
     CHECK(new_entry->cxl_value_offset.load(std::memory_order_acquire) == star::cxl_pointer_to_offset(old_hot_value.get()));
-    CHECK(new_entry->metadata.load_tid() == 41);
+    CHECK(new_entry->metadata.load_tid() == 0);
     {
         std::shared_lock latch(new_entry->metadata);
         CHECK(new_entry->metadata.has_ownership(0));
@@ -1431,8 +1435,8 @@ int main() {
     test_hotset_deduplicates_concurrent_inserts();
     test_remote_rebuild_waits_for_new_hotset_without_extra_barrier();
     test_rebuild_blocks_workers_before_populating_new_hotset();
-    test_rebuild_preserves_local_metadata_tid();
-    test_rebuild_copies_existing_hot_metadata_from_old_hotset();
+    test_rebuild_initializes_local_hot_entry_tid_to_zero();
+    test_rebuild_resets_existing_hot_entry_tid();
     test_non_master_rebuild_drops_remote_cached_ownership();
     test_sampling_skips_local_index_reads();
     test_hot_metadata_uses_occ_write_latch_and_versions();

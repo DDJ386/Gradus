@@ -89,8 +89,7 @@ struct GradusHotKeyHash {
 class GradusHotMetadata {
   public:
     GradusHotMetadata() : atomic_word(0) {}
-    GradusHotMetadata(bool valid, uint16_t ownership, uint64_t tid = 0)
-        : atomic_word(make_initial_word(valid, ownership, tid)) {}
+    GradusHotMetadata(bool valid, uint16_t ownership) : atomic_word(make_initial_word(valid, ownership)) {}
 
     GradusHotMetadata(const GradusHotMetadata& other) : atomic_word(other.atomic_word.load(relaxed)) {}
 
@@ -324,11 +323,10 @@ class GradusHotMetadata {
     static constexpr std::size_t ownership_capacity = 16;
     static_assert(ownership_capacity == std::popcount(OWNERSHIP_BITS_MASK));
 
-    static uint64_t make_initial_word(bool valid, uint16_t ownership, uint64_t tid) {
-        CHECK(tid <= TID_MASK);
+    static uint64_t make_initial_word(bool valid, uint16_t ownership) {
         CHECK(valid || ownership == 0) << "invalid hot metadata cannot have ownership";
 
-        uint64_t word = (tid << TID_OFFSET) | (static_cast<uint64_t>(ownership) << OWNERSHIP_BITS_OFFSET);
+        uint64_t word = static_cast<uint64_t>(ownership) << OWNERSHIP_BITS_OFFSET;
         if (valid) {
             word |= VALID_BIT;
         }
@@ -357,8 +355,8 @@ class GradusHotMetadata {
 struct GradusHotEntry {
     GradusHotEntry() = default;
     explicit GradusHotEntry(uint64_t cxl_value_offset) : cxl_value_offset(cxl_value_offset) {}
-    GradusHotEntry(uint64_t cxl_value_offset, bool valid, uint16_t ownership, uint64_t tid = 0)
-        : metadata(valid, ownership, tid), cxl_value_offset(cxl_value_offset) {}
+    GradusHotEntry(uint64_t cxl_value_offset, bool valid, uint16_t ownership)
+        : metadata(valid, ownership), cxl_value_offset(cxl_value_offset) {}
     GradusHotEntry(const GradusHotEntry& other)
         : metadata(other.metadata), cxl_value_offset(other.cxl_value_offset.load(std::memory_order_relaxed)) {}
 
@@ -895,9 +893,8 @@ class GradusHotRuntime {
                     uint64_t cxl_value_offset = old_entry->cxl_value_offset.load(std::memory_order_acquire);
                     std::shared_lock latch(old_entry->metadata);
                     bool valid = old_entry->metadata.is_valid();
-                    uint64_t tid = old_entry->metadata.load_tid();
                     uint16_t ownership = valid ? old_entry->metadata.get_ownership() : 0;
-                    return GradusHotEntry(cxl_value_offset, valid, ownership, tid);
+                    return GradusHotEntry(cxl_value_offset, valid, ownership);
                 }
             }
 
@@ -915,14 +912,13 @@ class GradusHotRuntime {
             }
 
             uint16_t ownership = 0;
-            const auto tid = lmeta.load_tid();
             for (std::size_t node_id = 0; node_id < context.coordinator_num && node_id < 16; ++node_id) {
                 if (lmeta.has_ownership(node_id)) {
                     ownership |= static_cast<uint16_t>(1U << node_id);
                 }
             }
             clflush(data, table->value_size());
-            return GradusHotEntry(cxl_pointer_to_offset(data), true, ownership, tid);
+            return GradusHotEntry(cxl_pointer_to_offset(data), true, ownership);
         };
 
         auto release_remote_cached_ownership = [&](const GradusHotKey& key, uint64_t partition_id) {
