@@ -612,6 +612,7 @@ class GradusHotSharedState {
         while (!done) {
             done = true;
             for (std::size_t i = 0; i < host_num; ++i) {
+                clflush(&barrier_epochs[i], sizeof(barrier_epochs[i]));
                 if (barrier_epochs[i].load(std::memory_order_acquire) < epoch) {
                     done = false;
                     break;
