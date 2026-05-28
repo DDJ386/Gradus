@@ -42,7 +42,7 @@ MATRIX = {
         (8, 2),
     ],
     "gradus_hotset_sample_probability": [
-        0.0,
+        # 0.0,
         0.01,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [

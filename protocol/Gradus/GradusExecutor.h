@@ -733,6 +733,9 @@ template <class Workload> class GradusExecutor : public Worker {
         };
 
         for (const auto& read_key : txn.readSet) {
+            if (read_key.get_local_index_read_bit()) {
+                continue;
+            }
             sample_key(read_key);
         }
         for (const auto& write_key : txn.writeSet) {

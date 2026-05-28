@@ -850,7 +850,7 @@ class GradusHotRuntime {
         const auto samples_published_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
         shared_state->barrier(context.coordinator_id, samples_published_epoch, while_waiting);
 
-        // stage2: collect published samples, allocate the next global hotset, and populate it in parallel
+        // stage2: collect published samples and allocate the next global hotset
         std::unordered_map<GradusHotKey, uint64_t, GradusHotKeyHash> key_partitions;
         for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
             const GradusHotSample* buffer = shared_state->sample_buffer(host);
@@ -860,6 +860,7 @@ class GradusHotRuntime {
             }
         }
 
+        GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
         GradusHotSet* new_hotset = nullptr;
         const auto hotset_capacity = shared_state->hosts() * shared_state->capacity();
         if (context.coordinator_id == 0) {
@@ -868,7 +869,6 @@ class GradusHotRuntime {
             std::atomic<uint64_t>* global_hotset_offset_ptr = context.gradus_global_hotset_offset_ptr;
             global_hotset_offset_ptr->store(cxl_pointer_to_offset(new_hotset), std::memory_order_release);
         } else {
-            GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
             while (true) {
                 new_hotset = reinterpret_cast<GradusHotSet*>(
                     cxl_offset_to_pointer(context.gradus_global_hotset_offset_ptr->load(std::memory_order_acquire)));
@@ -879,7 +879,28 @@ class GradusHotRuntime {
             }
         }
 
+        // stage3: all samplers block workers before touching table metadata for the new hotset
+        blocked_workers.store(0, std::memory_order_release);
+        blocking.store(true, std::memory_order_release);
+        while (blocked_workers.load(std::memory_order_acquire) < worker_num - 1) {
+            while_waiting();
+        }
+
+        const auto workers_blocked_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, workers_blocked_epoch, while_waiting);
+
         auto make_hot_entry = [&](const GradusHotKey& key, uint64_t partition_id) {
+            if (old_hotset != nullptr) {
+                if (GradusHotEntry* old_entry = old_hotset->find(key); old_entry != nullptr) {
+                    uint64_t cxl_value_offset = old_entry->cxl_value_offset.load(std::memory_order_acquire);
+                    std::shared_lock latch(old_entry->metadata);
+                    bool valid = old_entry->metadata.is_valid();
+                    uint64_t tid = old_entry->metadata.load_tid();
+                    uint16_t ownership = valid ? old_entry->metadata.get_ownership() : 0;
+                    return GradusHotEntry(cxl_value_offset, valid, ownership, tid);
+                }
+            }
+
             auto* table = db.find_table(key.table_id, partition_id);
             CHECK(table != nullptr);
             auto [meta, data] = table->search(key.key_buffer.data());
@@ -894,45 +915,56 @@ class GradusHotRuntime {
             }
 
             uint16_t ownership = 0;
+            const auto tid = lmeta.load_tid();
             for (std::size_t node_id = 0; node_id < context.coordinator_num && node_id < 16; ++node_id) {
                 if (lmeta.has_ownership(node_id)) {
                     ownership |= static_cast<uint16_t>(1U << node_id);
                 }
             }
             clflush(data, table->value_size());
-            return GradusHotEntry(cxl_pointer_to_offset(data), true, ownership);
+            return GradusHotEntry(cxl_pointer_to_offset(data), true, ownership, tid);
         };
 
+        auto release_remote_cached_ownership = [&](const GradusHotKey& key, uint64_t partition_id) {
+            auto* table = db.find_table(key.table_id, partition_id);
+            CHECK(table != nullptr);
+            auto [meta, data] = table->search(key.key_buffer.data());
+            if (meta == nullptr) {
+                return;
+            }
+
+            auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+            std::unique_lock latch(rmeta);
+            if (!rmeta.is_valid()) {
+                return;
+            }
+
+            const auto ownership = rmeta.get_ownership();
+            if (ownership >= GradusMetadataRemote::Ownership::SHARED) {
+                if (data != nullptr) {
+                    clflush(data, table->value_size());
+                }
+                rmeta.set_ownership(GradusMetadataRemote::Ownership::NONE);
+            }
+        };
+
+        // stage4: populate the new hotset after every worker has observed the rebuild block
         for (const auto& [key, partition_id] : key_partitions) {
             if (!partitioner.has_master_partition(partition_id)) {
+                release_remote_cached_ownership(key, partition_id);
                 continue;
             }
             new_hotset->insert(key, make_hot_entry(key, partition_id));
         }
-
         const auto hotset_populated_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
         shared_state->barrier(context.coordinator_id, hotset_populated_epoch, while_waiting);
-
-        // stage3: all samplers block workers before new transactions start
-        block_epoch.store(hotset_populated_epoch, std::memory_order_release);
-        blocked_workers.store(0, std::memory_order_release);
-        blocking.store(true, std::memory_order_release);
-        while (blocked_workers.load(std::memory_order_acquire) < worker_num - 1) {
-            while_waiting();
-            std::this_thread::yield();
-        }
-
-        const auto workers_blocked_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, workers_blocked_epoch, while_waiting);
-
         if (context.coordinator_id == 0) {
-            auto* old_hotset = current_hotset.load(std::memory_order_acquire);
             if (old_hotset != nullptr) {
                 old_hotset->~GradusHotSet();
                 CXLHWccAllocator<GradusHotSet>::deallocate(old_hotset);
             }
         }
-        // stage4: the initialized new hotset is published and workers are unblocked
+        // stage5: the initialized new hotset is published and workers are unblocked
         current_hotset.store(new_hotset, std::memory_order_release);
         blocking.store(false, std::memory_order_release);
         return;
@@ -943,15 +975,11 @@ class GradusHotRuntime {
         if (worker_id == 0 || !blocking.load(std::memory_order_acquire)) {
             return;
         }
-        const auto epoch = block_epoch.load(std::memory_order_acquire);
-        auto seen = worker_block_epochs[worker_id].load(std::memory_order_acquire);
-        if (seen < epoch) {
-            worker_block_epochs[worker_id].store(epoch, std::memory_order_release);
-            blocked_workers.fetch_add(1, std::memory_order_acq_rel);
-        }
+
+        blocked_workers.fetch_add(1, std::memory_order_acq_rel);
+
         while (blocking.load(std::memory_order_acquire)) {
             while_waiting();
-            std::this_thread::yield();
         }
     }
 
@@ -965,10 +993,8 @@ class GradusHotRuntime {
     std::chrono::steady_clock::time_point last_rebuild_time{};
     std::atomic<uint64_t> current_epoch{0};
     std::atomic<bool> blocking{false};
-    std::atomic<uint64_t> block_epoch{0};
     std::atomic<std::size_t> blocked_workers{0};
     std::atomic<GradusHotSet*> current_hotset{nullptr};
-    std::array<std::atomic<uint64_t>, MAX_WORKERS> worker_block_epochs{};
     GradusHotSharedState* gradus_hot_shared_state = nullptr;
 };
 
