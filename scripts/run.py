@@ -22,6 +22,7 @@ BASE_TPCC_ARGS = {
     "gradus_hotset_heap_capacity": 1024,
     "gradus_hotset_sketch_width": 2048,
     "gradus_hotset_sketch_depth": 4,
+    "gradus_hotset_reuse_difference_rate": 0.2,
     "debug": False,
 }
 
@@ -36,14 +37,16 @@ MATRIX = {
         (60, 90),
     ],
     ("host_num", "worker_num"): [
-        # (1, 16),
         # (2, 8),
         # (4, 4),
         (8, 2),
     ],
     "gradus_hotset_sample_probability": [
         # 0.0,
-        0.01,
+        # 0.01,
+        0.05,
+        # 0.1,
+        # 0.15,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
         # (1024, 2048),

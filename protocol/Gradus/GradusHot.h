@@ -567,6 +567,7 @@ class GradusHotSharedState {
         for (std::size_t i = 0; i < MAX_HOSTS; ++i) {
             sample_offsets[i].store(0, std::memory_order_relaxed);
             sample_counts[i].store(0, std::memory_order_relaxed);
+            sample_reuses[i].store(false, std::memory_order_relaxed);
             barrier_epochs[i].store(0, std::memory_order_relaxed);
         }
     }
@@ -595,12 +596,36 @@ class GradusHotSharedState {
         }
         sample_counts[host_id].store(count, std::memory_order_release);
         clflush(&sample_counts[host_id], sizeof(sample_counts[host_id]));
+        sample_reuses[host_id].store(false, std::memory_order_release);
+        clflush(&sample_reuses[host_id], sizeof(sample_reuses[host_id]));
+    }
+
+    bool publish_samples_or_reuse(std::size_t host_id, const std::vector<GradusHotSample>& samples,
+                                  double reuse_difference_rate) {
+        CHECK(host_id < host_num);
+        if (samples_are_close_to_buffer(host_id, samples, reuse_difference_rate)) {
+            sample_reuses[host_id].store(true, std::memory_order_release);
+            clflush(&sample_reuses[host_id], sizeof(sample_reuses[host_id]));
+            return true;
+        }
+        publish_samples(host_id, samples);
+        return false;
     }
 
     std::size_t sample_count(std::size_t host_id) const {
         CHECK(host_id < host_num);
         clflush(&sample_counts[host_id], sizeof(sample_counts[host_id]));
         return sample_counts[host_id].load(std::memory_order_acquire);
+    }
+
+    bool all_hosts_reused_samples() const {
+        for (std::size_t host = 0; host < host_num; ++host) {
+            clflush(&sample_reuses[host], sizeof(sample_reuses[host]));
+            if (!sample_reuses[host].load(std::memory_order_acquire)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     template <typename Callback> void barrier(std::size_t host_id, uint64_t epoch, Callback&& while_waiting) {
@@ -630,6 +655,44 @@ class GradusHotSharedState {
     std::size_t capacity() const { return sample_capacity; }
 
   private:
+    bool samples_are_close_to_buffer(std::size_t host_id, const std::vector<GradusHotSample>& samples,
+                                     double reuse_difference_rate) const {
+        CHECK(host_id < host_num);
+        if (reuse_difference_rate <= 0) {
+            return false;
+        }
+        const auto new_count = std::min(samples.size(), sample_capacity);
+        if (new_count == 0) {
+            return false;
+        }
+
+        const GradusHotSample* buffer = sample_buffer(host_id);
+        const auto old_count = std::min(sample_count(host_id), sample_capacity);
+        if (old_count == 0) {
+            return false;
+        }
+
+        std::unordered_map<GradusHotKey, uint64_t, GradusHotKeyHash> old_partitions;
+        old_partitions.reserve(old_count);
+        for (std::size_t i = 0; i < old_count; ++i) {
+            old_partitions.emplace(buffer[i].key, buffer[i].partition_id);
+        }
+
+        std::size_t same_count = 0;
+
+        for (std::size_t i = 0; i < new_count; ++i) {
+            const auto& sample = samples[i];
+
+            const auto existing = old_partitions.find(sample.key);
+            if (existing != old_partitions.end() && existing->second == sample.partition_id) {
+                ++same_count;
+            }
+        }
+
+        const auto denominator = std::max(old_count, new_count);
+        return static_cast<double>(same_count) / static_cast<double>(denominator) >= (1 -  reuse_difference_rate);
+    }
+
     static void clflush(const void* addr, uint64_t len) {
         constexpr uint64_t cacheline_size = 64;
         for (uint64_t ptr = reinterpret_cast<uint64_t>(addr) & ~(cacheline_size - 1);
@@ -643,6 +706,7 @@ class GradusHotSharedState {
     std::size_t sample_capacity;
     std::atomic<uint64_t> sample_offsets[MAX_HOSTS];
     std::atomic<uint64_t> sample_counts[MAX_HOSTS];
+    std::atomic<bool> sample_reuses[MAX_HOSTS];
     std::atomic<uint64_t> barrier_epochs[MAX_HOSTS];
 };
 
@@ -840,27 +904,46 @@ class GradusHotRuntime {
         }
         last_rebuild_time = now;
 
+        GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
+
         // stage1: all samplers publish their samples and wait for each other
         auto samples = sampler.snapshot_and_clear();
         auto* shared_state = gradus_hot_shared_state;
-        shared_state->publish_samples(context.coordinator_id, samples);
+        shared_state->publish_samples_or_reuse(context.coordinator_id, samples,
+                                               context.gradus_hotset_reuse_difference_rate);
 
         const auto samples_published_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
         shared_state->barrier(context.coordinator_id, samples_published_epoch, while_waiting);
-
-        // stage2: collect published samples and allocate the next global hotset
-        std::unordered_map<GradusHotKey, uint64_t, GradusHotKeyHash> key_partitions;
-        for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
-            const GradusHotSample* buffer = shared_state->sample_buffer(host);
-            const auto count = std::min(shared_state->sample_count(host), shared_state->capacity());
-            for (std::size_t i = 0; i < count; ++i) {
-                key_partitions.emplace(buffer[i].key, buffer[i].partition_id);
-            }
+        if (shared_state->all_hosts_reused_samples()) {
+            return;
         }
 
-        GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
+        // stage2: collect published samples and allocate the next global hotset
+        auto collect_hot_key_partition = [&shared_state, &partitioner]() {
+            std::unordered_map<GradusHotKey, std::pair<uint64_t, uint64_t>, GradusHotKeyHash> key_partitions;
+            key_partitions.reserve(shared_state->hosts() * shared_state->capacity());
+            for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
+                const GradusHotSample* buffer = shared_state->sample_buffer(host);
+                const auto count = std::min(shared_state->sample_count(host), shared_state->capacity());
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto& sample = buffer[i];
+                    auto [it, inserted] =
+                        key_partitions.try_emplace(sample.key, std::make_pair(sample.partition_id, 0));
+                    ++it->second.second;
+                }
+            }
+            return key_partitions;
+        };
+        auto key_partitions = collect_hot_key_partition();
+
         GradusHotSet* new_hotset = nullptr;
-        const auto hotset_capacity = shared_state->hosts() * shared_state->capacity();
+        const std::size_t hotset_capacity = [&](){
+            std::size_t capacity = 0;
+            for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
+                capacity += shared_state->sample_count(host);
+            }
+            return capacity;
+        }();
         if (context.coordinator_id == 0) {
             new_hotset = CXLHWccAllocator<GradusHotSet>::allocate(1).get();
             new (new_hotset) GradusHotSet(hotset_capacity);
@@ -945,13 +1028,15 @@ class GradusHotRuntime {
         };
 
         // stage4: populate the new hotset after every worker has observed the rebuild block
-        for (const auto& [key, partition_id] : key_partitions) {
+        for (const auto& [key, partition_info] : key_partitions) {
+            const auto partition_id = partition_info.first;
             if (!partitioner.has_master_partition(partition_id)) {
                 release_remote_cached_ownership(key, partition_id);
                 continue;
             }
             new_hotset->insert(key, make_hot_entry(key, partition_id));
         }
+
         const auto hotset_populated_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
         shared_state->barrier(context.coordinator_id, hotset_populated_epoch, while_waiting);
         if (context.coordinator_id == 0) {

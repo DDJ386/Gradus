@@ -138,6 +138,7 @@ class Context {
     uint64_t gradus_hotset_size = 1024;
     uint64_t gradus_hotset_sketch_width = 2048;
     uint64_t gradus_hotset_sketch_depth = 4;
+    double gradus_hotset_reuse_difference_rate = 0.05;
     std::atomic<uint64_t>* gradus_global_hotset_offset_ptr = nullptr;
     GradusHotRuntime* gradus_hot_runtime = nullptr;
 };

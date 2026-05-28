@@ -26,6 +26,7 @@ def run_tpcc(
     gradus_hotset_heap_capacity: int = 1024,
     gradus_hotset_sketch_width: int = 2048,
     gradus_hotset_sketch_depth: int = 4,
+    gradus_hotset_reuse_difference_rate: float = 0.05,
     debug: bool = False,
     extra_args: list[str] | None = None,
 ):
@@ -55,6 +56,7 @@ def run_tpcc(
         f"--gradus_hotset_heap_capacity={gradus_hotset_heap_capacity}",
         f"--gradus_hotset_sketch_width={gradus_hotset_sketch_width}",
         f"--gradus_hotset_sketch_depth={gradus_hotset_sketch_depth}",
+        f"--gradus_hotset_reuse_difference_rate={gradus_hotset_reuse_difference_rate}",
     ]
     cmd.extend(extra_args or [])
     print("Running tpcc...")
@@ -126,6 +128,7 @@ if __name__ == "__main__":
         gradus_hotset_heap_capacity=1024,
         gradus_hotset_sketch_width=2048,
         gradus_hotset_sketch_depth=4,
+        gradus_hotset_reuse_difference_rate=0.05,
         debug=debug,
         extra_args=passthrough_args,
     )
@@ -153,6 +156,7 @@ if __name__ == "__main__":
         gradus_hotset_heap_capacity=1024,
         gradus_hotset_sketch_width=2048,
         gradus_hotset_sketch_depth=4,
+        gradus_hotset_reuse_difference_rate=0.05,
         debug=debug,
         extra_args=passthrough_args,
     )
