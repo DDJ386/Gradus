@@ -136,7 +136,7 @@ void test_hotset_supports_parallel_insert_and_readback() {
     for (std::size_t i = 0; i < thread_count * keys_per_thread; ++i) {
         auto* entry = hot_set.find(make_hot_key(i));
         CHECK(entry != nullptr);
-        CHECK(entry->cxl_value_offset == i + 1);
+        CHECK(reinterpret_cast<std::uintptr_t>(entry->value) == i + 1);
     }
     CHECK(hot_set.find(make_hot_key(999999)) == nullptr);
 }
@@ -174,7 +174,7 @@ void test_hotset_deduplicates_concurrent_inserts() {
     CHECK(hot_set.size() == 1);
     auto* entry = hot_set.find(key);
     CHECK(entry != nullptr);
-    CHECK(entry->cxl_value_offset == 99);
+    CHECK(reinterpret_cast<std::uintptr_t>(entry->value) == 99);
 }
 
 void test_hot_metadata_uses_occ_write_latch_and_versions() {
@@ -255,24 +255,27 @@ void test_hot_entry_constructs_initialized_metadata_without_latch_updates() {
         CHECK(metadata.has_ownership(3));
     }
 
-    star::GradusHotEntry entry(12345, true, (1U << 2) | (1U << 5));
+    star::GradusHotMetadata entry_metadata(true, (1U << 2) | (1U << 5));
+    star::GradusHotEntry entry(&entry_metadata, reinterpret_cast<void*>(12345));
 
-    CHECK(entry.cxl_value_offset == 12345);
-    CHECK(entry.metadata.is_valid());
-    CHECK(entry.metadata.load_tid() == 0);
-    CHECK(!entry.metadata.is_locked());
-    CHECK(!entry.metadata.is_row_locked());
+    CHECK(reinterpret_cast<std::uintptr_t>(entry.value) == 12345);
+    CHECK(entry.metadata == &entry_metadata);
+    CHECK(entry.hot_metadata().is_valid());
+    CHECK(entry.hot_metadata().load_tid() == 0);
+    CHECK(!entry.hot_metadata().is_locked());
+    CHECK(!entry.hot_metadata().is_row_locked());
 
     {
-        std::shared_lock latch(entry.metadata);
-        CHECK(entry.metadata.has_ownership(2));
-        CHECK(entry.metadata.has_ownership(5));
-        CHECK(!entry.metadata.has_ownership(1));
+        std::shared_lock latch(entry.hot_metadata());
+        CHECK(entry.hot_metadata().has_ownership(2));
+        CHECK(entry.hot_metadata().has_ownership(5));
+        CHECK(!entry.hot_metadata().has_ownership(1));
     }
 
-    star::GradusHotEntry missing_entry(0, false, 0);
-    CHECK(!missing_entry.metadata.is_valid());
-    CHECK(missing_entry.cxl_value_offset == 0);
+    star::GradusHotMetadata missing_metadata(false, 0);
+    star::GradusHotEntry missing_entry(&missing_metadata, nullptr);
+    CHECK(!missing_entry.hot_metadata().is_valid());
+    CHECK(missing_entry.value == nullptr);
 }
 
 void test_hot_metadata_exposes_standard_latch_and_row_lock_interfaces() {
@@ -524,6 +527,8 @@ class GradusHotRemoteTestDatabase {
 
 struct GradusHotNeverMasterPartitioner {
     bool has_master_partition(std::size_t) const { return false; }
+
+    std::size_t master_coordinator(std::size_t) const { return 1; }
 };
 
 class GradusHotScanTestWorkload {
@@ -632,12 +637,11 @@ void test_commit_stops_on_any_existing_abort_source() {
     CHECK(!protocol.commit(txn, messages));
 }
 
-void test_remote_rebuild_waits_for_new_hotset_without_extra_barrier() {
+void test_remote_rebuild_uses_owner_published_shared_slots() {
     ensure_cxlalloc_initialized();
 
-    GradusHotScanTestDatabase db;
+    GradusHotRemoteTestDatabase db;
 
-    std::atomic<std::uint64_t> global_hotset_offset{0};
     star::GradusHotSharedState shared_state(2, 1);
 
     auto sample_buffer_0 = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -646,9 +650,6 @@ void test_remote_rebuild_waits_for_new_hotset_without_extra_barrier() {
     new (sample_buffer_1.get()) star::GradusHotSample();
     shared_state.set_sample_buffer(0, sample_buffer_0.get());
     shared_state.set_sample_buffer(1, sample_buffer_1.get());
-
-    auto* new_hotset = star::CXLHWccAllocator<star::GradusHotSet>::allocate(1).get();
-    new (new_hotset) star::GradusHotSet(2);
 
     star::Context context;
     context.coordinator_id = 1;
@@ -659,24 +660,23 @@ void test_remote_rebuild_waits_for_new_hotset_without_extra_barrier() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
+    context.gradus_hotset_size = 1;
 
     star::GradusHotRuntime runtime(1, 1, 16, 2, &shared_state);
     star::HashPartitioner partitioner(1, 2);
+    const auto hot_key = make_hot_key(GradusHotRemoteTestTable::kKey, GradusHotRemoteTestTable::kTableId);
+    runtime.record_sample(hot_key, GradusHotRemoteTestTable::kPartitionId);
+    auto owner_value = star::CXLHWccAllocator<std::uint64_t>::allocate(1);
+    *owner_value = 222;
 
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     std::atomic<bool> callback_seen{false};
-    std::atomic<bool> published_hotset{false};
     std::atomic<bool> rebuild_returned{false};
 
     std::thread rebuild_thread([&] {
         runtime.maybe_rebuild_hotset(context, db, partitioner, [&] {
             callback_seen.store(true, std::memory_order_release);
-            bool expected = false;
-            if (published_hotset.compare_exchange_strong(expected, true, std::memory_order_acq_rel)) {
-                global_hotset_offset.store(star::cxl_pointer_to_offset(new_hotset), std::memory_order_release);
-            }
             std::this_thread::yield();
         });
         rebuild_returned.store(true, std::memory_order_release);
@@ -691,29 +691,31 @@ void test_remote_rebuild_waits_for_new_hotset_without_extra_barrier() {
     CHECK(callback_seen.load(std::memory_order_acquire));
 
     shared_state.barrier(0, 2, [] {});
+    shared_state.publish_hot_slot(0, 0, true, 0, star::cxl_pointer_to_offset(owner_value.get()));
     shared_state.barrier(0, 3, [] {});
+    shared_state.barrier(0, 4, [] {});
 
     const auto return_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
     while (!rebuild_returned.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < return_deadline) {
         std::this_thread::yield();
     }
 
-    const bool returned_without_extra_barrier = rebuild_returned.load(std::memory_order_acquire);
-    if (!returned_without_extra_barrier) {
-        shared_state.barrier(0, 4, [] {});
-    }
-
     rebuild_thread.join();
 
-    CHECK(returned_without_extra_barrier);
-    CHECK(runtime.hotset() == new_hotset);
+    CHECK(rebuild_returned.load(std::memory_order_acquire));
+    auto* hotset = runtime.hotset();
+    CHECK(hotset != nullptr);
+    auto* hot_entry = hotset->find(hot_key);
+    CHECK(hot_entry != nullptr);
+    CHECK(hot_entry->metadata == shared_state.metadata_slot(0, 0));
+    CHECK(hot_entry->value == owner_value.get());
 
-    new_hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(new_hotset);
+    delete hotset;
     sample_buffer_0->~GradusHotSample();
     sample_buffer_1->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer_0);
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer_1);
+    star::CXLHWccAllocator<std::uint64_t>::deallocate(owner_value);
 }
 
 void test_rebuild_blocks_workers_before_populating_new_hotset() {
@@ -730,9 +732,6 @@ void test_rebuild_blocks_workers_before_populating_new_hotset() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -772,8 +771,7 @@ void test_rebuild_blocks_workers_before_populating_new_hotset() {
 
     auto* hotset = runtime.hotset();
     CHECK(hotset != nullptr);
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -794,9 +792,6 @@ void test_rebuild_initializes_local_hot_entry_tid_to_zero() {
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
 
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
-
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
     new (sample_buffer.get()) star::GradusHotSample();
@@ -814,10 +809,9 @@ void test_rebuild_initializes_local_hot_entry_tid_to_zero() {
     CHECK(hotset != nullptr);
     auto* hot_entry = hotset->find(hot_key);
     CHECK(hot_entry != nullptr);
-    CHECK(hot_entry->metadata.load_tid() == 0);
+    CHECK(hot_entry->hot_metadata().load_tid() == 0);
 
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -836,9 +830,6 @@ void test_rebuild_resets_existing_hot_entry_tid() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 2);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(2);
@@ -860,12 +851,12 @@ void test_rebuild_resets_existing_hot_entry_tid() {
     CHECK(old_entry != nullptr);
     auto old_hot_value = star::CXLHWccAllocator<std::uint64_t>::allocate(1);
     *old_hot_value = 777;
-    old_entry->cxl_value_offset.store(star::cxl_pointer_to_offset(old_hot_value.get()), std::memory_order_release);
+    old_entry->value = old_hot_value.get();
     {
-        std::unique_lock latch(old_entry->metadata);
-        CHECK(old_entry->metadata.try_lock_row());
+        std::unique_lock latch(old_entry->hot_metadata());
+        CHECK(old_entry->hot_metadata().try_lock_row());
     }
-    old_entry->metadata.unlock_after_write(0, true, 41);
+    old_entry->hot_metadata().unlock_after_write(0, true, 41);
 
     db.table.set_local_tid(99);
     runtime.record_sample(hot_key, GradusHotScanTestTable::kPartitionId);
@@ -877,18 +868,16 @@ void test_rebuild_resets_existing_hot_entry_tid() {
     CHECK(new_hotset != nullptr);
     auto* new_entry = new_hotset->find(hot_key);
     CHECK(new_entry != nullptr);
-    CHECK(new_entry->cxl_value_offset.load(std::memory_order_acquire)
-          == star::cxl_pointer_to_offset(old_hot_value.get()));
-    CHECK(new_entry->metadata.load_tid() == 0);
+    CHECK(new_entry->value == old_hot_value.get());
+    CHECK(new_entry->hot_metadata().load_tid() == 0);
     {
-        std::shared_lock latch(new_entry->metadata);
-        CHECK(new_entry->metadata.has_ownership(0));
+        std::shared_lock latch(new_entry->hot_metadata());
+        CHECK(new_entry->hot_metadata().has_ownership(0));
     }
-    CHECK(!new_entry->metadata.is_locked());
-    CHECK(!new_entry->metadata.is_row_locked());
+    CHECK(!new_entry->hot_metadata().is_locked());
+    CHECK(!new_entry->hot_metadata().is_row_locked());
 
-    new_hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(new_hotset);
+    delete new_hotset;
     for (std::size_t i = 0; i < 2; ++i) {
         sample_buffer.get()[i].~GradusHotSample();
     }
@@ -910,9 +899,6 @@ void test_rebuild_skips_hotset_switch_when_samples_match_existing_buffer() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -938,8 +924,7 @@ void test_rebuild_skips_hotset_switch_when_samples_match_existing_buffer() {
     CHECK(runtime.hotset() == first_hotset);
     CHECK(db.table.get_search_count() == 1);
 
-    first_hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(first_hotset);
+    delete first_hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -959,9 +944,6 @@ void test_rebuild_reuse_difference_rate_comes_from_context() {
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
     context.gradus_hotset_reuse_difference_rate = 0.0;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -987,8 +969,7 @@ void test_rebuild_reuse_difference_rate_comes_from_context() {
     CHECK(second_hotset != nullptr);
     CHECK(second_hotset != first_hotset);
 
-    second_hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(second_hotset);
+    delete second_hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -1008,9 +989,6 @@ void test_rebuild_uses_configured_hotset_size_not_sample_count() {
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
     context.gradus_hotset_size = 1;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 2);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(2);
@@ -1036,8 +1014,7 @@ void test_rebuild_uses_configured_hotset_size_not_sample_count() {
     CHECK(hotset->find(hot_key) != nullptr);
     CHECK(hotset->find(extra_hot_key) == nullptr);
 
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     for (std::size_t i = 0; i < 2; ++i) {
         sample_buffer.get()[i].~GradusHotSample();
     }
@@ -1059,9 +1036,6 @@ void test_rebuild_preserves_local_table_ownership() {
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
 
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
-
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
     new (sample_buffer.get()) star::GradusHotSample();
@@ -1079,8 +1053,7 @@ void test_rebuild_preserves_local_table_ownership() {
 
     auto* hotset = runtime.hotset();
     CHECK(hotset != nullptr);
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -1100,13 +1073,13 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
 
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
-
-    star::GradusHotSharedState shared_state(1, 1);
-    auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
-    new (sample_buffer.get()) star::GradusHotSample();
-    shared_state.set_sample_buffer(0, sample_buffer.get());
+    star::GradusHotSharedState shared_state(2, 1);
+    auto sample_buffer_0 = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
+    auto sample_buffer_1 = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
+    new (sample_buffer_0.get()) star::GradusHotSample();
+    new (sample_buffer_1.get()) star::GradusHotSample();
+    shared_state.set_sample_buffer(0, sample_buffer_0.get());
+    shared_state.set_sample_buffer(1, sample_buffer_1.get());
 
     star::GradusHotRuntime runtime(1, 1, 16, 2, &shared_state);
     const auto hot_key = make_hot_key(GradusHotRemoteTestTable::kKey, GradusHotRemoteTestTable::kTableId);
@@ -1114,16 +1087,26 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     GradusHotNeverMasterPartitioner partitioner;
-    runtime.maybe_rebuild_hotset(context, db, partitioner, [] {});
+    std::thread rebuild_thread([&] {
+        runtime.maybe_rebuild_hotset(context, db, partitioner, [] { std::this_thread::yield(); });
+    });
+
+    shared_state.barrier(1, 1, [] {});
+    shared_state.barrier(1, 2, [] {});
+    shared_state.publish_hot_slot(1, 0, false, 0, 0);
+    shared_state.barrier(1, 3, [] {});
+    shared_state.barrier(1, 4, [] {});
+    rebuild_thread.join();
 
     CHECK(db.table.ownership() == star::GradusMetadataRemote::Ownership::NONE);
 
     auto* hotset = runtime.hotset();
     CHECK(hotset != nullptr);
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
-    sample_buffer->~GradusHotSample();
-    star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
+    delete hotset;
+    sample_buffer_0->~GradusHotSample();
+    sample_buffer_1->~GradusHotSample();
+    star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer_0);
+    star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer_1);
 }
 
 void test_sampling_skips_local_index_reads() {
@@ -1141,9 +1124,6 @@ void test_sampling_skips_local_index_reads() {
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
     context.gradus_hotset_sample_probability = 1.0;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -1177,8 +1157,7 @@ void test_sampling_skips_local_index_reads() {
     const auto hot_key = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
     CHECK(hotset->find(hot_key) == nullptr);
 
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -1197,9 +1176,6 @@ void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -1222,7 +1198,7 @@ void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
 
     auto hot_value = star::CXLHWccAllocator<std::uint64_t>::allocate(1);
     *hot_value = 222;
-    hot_entry->cxl_value_offset = star::cxl_pointer_to_offset(hot_value.get());
+    hot_entry->value = hot_value.get();
     db.table.reset_search_count();
 
     std::atomic<std::uint32_t> worker_status{0};
@@ -1249,13 +1225,12 @@ void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
     CHECK(db.table.get_search_count() == 0);
 
     {
-        std::unique_lock latch(hot_entry->metadata);
-        CHECK(hot_entry->metadata.try_lock_row());
+        std::unique_lock latch(hot_entry->hot_metadata());
+        CHECK(hot_entry->hot_metadata().try_lock_row());
     }
-    hot_entry->metadata.unlock_row();
+    hot_entry->hot_metadata().unlock_row();
 
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
     star::CXLHWccAllocator<std::uint64_t>::deallocate(hot_value);
@@ -1275,9 +1250,6 @@ void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -1317,29 +1289,27 @@ void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
     CHECK(txn.readSet[0].get_hot_entry() == hot_entry);
     CHECK(!txn.readSet[0].get_write_lock_bit());
     {
-        std::unique_lock latch(hot_entry->metadata);
-        CHECK(hot_entry->metadata.try_lock_row());
+        std::unique_lock latch(hot_entry->hot_metadata());
+        CHECK(hot_entry->hot_metadata().try_lock_row());
     }
-    hot_entry->metadata.unlock_row();
+    hot_entry->hot_metadata().unlock_row();
 
-    const auto initial_hot_tid = hot_entry->metadata.load_tid();
+    const auto initial_hot_tid = hot_entry->hot_metadata().load_tid();
     std::uint64_t updated_value = 333;
     txn.update(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, key, updated_value);
 
     CHECK(executor.protocol.commit(txn, executor.messages));
-    CHECK(hot_entry->metadata.load_tid() == initial_hot_tid + 1);
+    CHECK(hot_entry->hot_metadata().load_tid() == initial_hot_tid + 1);
 
-    const auto value_offset = hot_entry->cxl_value_offset.load(std::memory_order_acquire);
-    CHECK(value_offset != 0);
-    auto* hot_value = static_cast<std::uint64_t*>(star::cxl_offset_to_pointer(value_offset));
+    auto* hot_value = static_cast<std::uint64_t*>(hot_entry->value);
+    CHECK(hot_value != nullptr);
     CHECK(*hot_value == updated_value);
     {
-        std::shared_lock latch(hot_entry->metadata);
-        CHECK(hot_entry->metadata.has_ownership(0));
+        std::shared_lock latch(hot_entry->hot_metadata());
+        CHECK(hot_entry->hot_metadata().has_ownership(0));
     }
 
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -1358,9 +1328,6 @@ void test_hot_read_waits_for_hot_row_lock_like_local_owned_read() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
 
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
@@ -1382,8 +1349,8 @@ void test_hot_read_waits_for_hot_row_lock_like_local_owned_read() {
     CHECK(hot_entry != nullptr);
 
     {
-        std::unique_lock latch(hot_entry->metadata);
-        CHECK(hot_entry->metadata.try_lock_row());
+        std::unique_lock latch(hot_entry->hot_metadata());
+        CHECK(hot_entry->hot_metadata().try_lock_row());
     }
 
     std::atomic<std::uint32_t> worker_status{0};
@@ -1401,7 +1368,7 @@ void test_hot_read_waits_for_hot_row_lock_like_local_owned_read() {
 
     std::thread unlocker([hot_entry] {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        hot_entry->metadata.unlock_row();
+        hot_entry->hot_metadata().unlock_row();
     });
 
     const bool aborted = txn.process_requests(0);
@@ -1413,10 +1380,9 @@ void test_hot_read_waits_for_hot_row_lock_like_local_owned_read() {
     CHECK(txn.readSet.size() == 1);
     CHECK(txn.readSet[0].get_hot_entry() == hot_entry);
     CHECK(!txn.readSet[0].get_write_lock_bit());
-    CHECK(!hot_entry->metadata.is_row_locked());
+    CHECK(!hot_entry->hot_metadata().is_row_locked());
 
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -1437,10 +1403,11 @@ void test_hot_read_validation_requires_hot_ownership() {
 
     auto hot_value = star::CXLHWccAllocator<std::uint64_t>::allocate(1);
     *hot_value = GradusHotScanTestTable::kBottomValue;
-    star::GradusHotEntry hot_entry(star::cxl_pointer_to_offset(hot_value.get()));
+    star::GradusHotMetadata hot_metadata(false, 0);
+    star::GradusHotEntry hot_entry(&hot_metadata, hot_value.get());
     {
-        std::unique_lock latch(hot_entry.metadata);
-        hot_entry.metadata.set_valid(true);
+        std::unique_lock latch(hot_entry.hot_metadata());
+        hot_entry.hot_metadata().set_valid(true);
     }
 
     std::uint64_t key = GradusHotScanTestTable::kKey;
@@ -1451,7 +1418,7 @@ void test_hot_read_validation_requires_hot_ownership() {
     read_key.set_key(&key);
     read_key.set_value(&value);
     read_key.set_hot_entry(&hot_entry);
-    read_key.set_tid(hot_entry.metadata.load_tid());
+    read_key.set_tid(hot_entry.hot_metadata().load_tid());
     read_key.set_read_request_bit();
     txn.readSet.push_back(read_key);
 
@@ -1507,9 +1474,6 @@ void test_hot_update_uses_commit_tid_derived_from_hot_read_tid() {
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
 
-    std::atomic<std::uint64_t> global_hotset_offset{0};
-    context.gradus_global_hotset_offset_ptr = &global_hotset_offset;
-
     star::GradusHotSharedState shared_state(1, 1);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
     new (sample_buffer.get()) star::GradusHotSample();
@@ -1531,12 +1495,12 @@ void test_hot_update_uses_commit_tid_derived_from_hot_read_tid() {
 
     for (std::uint64_t i = 0; i < 9; ++i) {
         {
-            std::unique_lock latch(hot_entry->metadata);
-            CHECK(hot_entry->metadata.try_lock_row());
+            std::unique_lock latch(hot_entry->hot_metadata());
+            CHECK(hot_entry->hot_metadata().try_lock_row());
         }
-        hot_entry->metadata.unlock_after_write(0, true, i + 1);
+        hot_entry->hot_metadata().unlock_after_write(0, true, i + 1);
     }
-    CHECK(hot_entry->metadata.load_tid() == 9);
+    CHECK(hot_entry->hot_metadata().load_tid() == 9);
 
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
@@ -1558,10 +1522,9 @@ void test_hot_update_uses_commit_tid_derived_from_hot_read_tid() {
 
     CHECK(executor.protocol.commit(txn, executor.messages));
     CHECK(txn.commit_tid == 10);
-    CHECK(hot_entry->metadata.load_tid() == txn.commit_tid);
+    CHECK(hot_entry->hot_metadata().load_tid() == txn.commit_tid);
 
-    hotset->~GradusHotSet();
-    star::CXLHWccAllocator<star::GradusHotSet>::deallocate(hotset);
+    delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
@@ -1634,7 +1597,7 @@ int main() {
     test_hotset_supports_parallel_insert_and_readback();
     test_hotset_does_not_grow_past_declared_capacity();
     test_hotset_deduplicates_concurrent_inserts();
-    test_remote_rebuild_waits_for_new_hotset_without_extra_barrier();
+    test_remote_rebuild_uses_owner_published_shared_slots();
     test_rebuild_blocks_workers_before_populating_new_hotset();
     test_rebuild_initializes_local_hot_entry_tid_to_zero();
     test_rebuild_resets_existing_hot_entry_tid();

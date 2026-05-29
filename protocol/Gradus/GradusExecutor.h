@@ -306,7 +306,7 @@ template <class Workload> class GradusExecutor : public Worker {
         handled = true;
 
         auto& read_key = txn.readSet[key_offset];
-        auto& hot_meta = hot_entry->metadata;
+        auto& hot_meta = hot_entry->hot_metadata();
 
         std::unique_lock hot_latch(hot_meta);
         while (hot_meta.is_row_locked()) {
@@ -320,13 +320,12 @@ template <class Workload> class GradusExecutor : public Worker {
             return false;
         }
 
-        const auto value_offset = hot_entry->cxl_value_offset.load(std::memory_order_acquire);
-        if (value_offset == 0) {
+        auto* data = hot_entry->value;
+        if (data == nullptr) {
             txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
             return false;
         }
 
-        auto* data = cxl_offset_to_pointer(value_offset);
         if (!hot_meta.has_ownership(this->coordinator_id)) {
             GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
@@ -354,7 +353,7 @@ template <class Workload> class GradusExecutor : public Worker {
             return true;
         }
 
-        auto& hot_meta = hot_entry->metadata;
+        auto& hot_meta = hot_entry->hot_metadata();
         auto& insert_key = txn.insertSet[key_offset];
         insert_key.set_hot_entry(hot_entry);
         insert_key.set_tid(hot_meta.load_tid());

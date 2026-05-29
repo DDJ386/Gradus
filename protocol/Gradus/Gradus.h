@@ -63,7 +63,7 @@ template <class Database> class Gradus {
                 return;
             }
             if (rw_key.get_write_lock_bit()) {
-                hot_entry->metadata.unlock_row();
+                hot_entry->hot_metadata().unlock_row();
             }
         };
 
@@ -71,7 +71,7 @@ template <class Database> class Gradus {
         for (auto i = 0u; i < insertSet.size(); i++) {
             auto& insertKey = insertSet[i];
             if (insertKey.get_hot_entry() != nullptr && insertKey.get_write_lock_bit()) {
-                insertKey.get_hot_entry()->metadata.unlock_row();
+                insertKey.get_hot_entry()->hot_metadata().unlock_row();
             }
 
             if (!insertKey.get_materialized())
@@ -330,20 +330,20 @@ template <class Database> class Gradus {
             }
             if (readKey.get_hot_entry() != nullptr) {
                 auto* hot_entry = readKey.get_hot_entry();
-                std::shared_lock lg(hot_entry->metadata);
-                if (!hot_entry->metadata.is_valid()) {
+                std::shared_lock lg(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().is_valid()) {
                     txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
-                if (!hot_entry->metadata.has_ownership(this->context.coordinator_id)) {
+                if (!hot_entry->hot_metadata().has_ownership(this->context.coordinator_id)) {
                     txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
-                if (hot_entry->metadata.load_tid() != readKey.get_tid()) {
+                if (hot_entry->hot_metadata().load_tid() != readKey.get_tid()) {
                     txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
-                if (hot_entry->metadata.is_row_locked() && !readKey.get_write_lock_bit()) {
+                if (hot_entry->hot_metadata().is_row_locked() && !readKey.get_write_lock_bit()) {
                     txn.set_abort_source(GradusAbortSource::READ_VALIDATION);
                     return true;
                 }
@@ -401,17 +401,17 @@ template <class Database> class Gradus {
             auto& insertKey = insertSet[i];
             if (insertKey.get_hot_entry() != nullptr) {
                 auto* hot_entry = insertKey.get_hot_entry();
-                std::unique_lock hot_latch(hot_entry->metadata);
-                if (!hot_entry->metadata.try_lock_row()) {
+                std::unique_lock hot_latch(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().try_lock_row()) {
                     txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_INSERT);
                     return true;
                 }
-                if (hot_entry->metadata.is_valid()) {
-                    hot_entry->metadata.unlock_row();
+                if (hot_entry->hot_metadata().is_valid()) {
+                    hot_entry->hot_metadata().unlock_row();
                     txn.set_abort_source(GradusAbortSource::INSERT);
                     return true;
                 }
-                insertKey.set_tid(hot_entry->metadata.load_tid());
+                insertKey.set_tid(hot_entry->hot_metadata().load_tid());
                 insertKey.set_write_lock_bit();
             }
             auto tableId = insertKey.get_table_id();
@@ -467,8 +467,8 @@ template <class Database> class Gradus {
             auto& rw_key = set[i];
             if (rw_key.get_hot_entry() != nullptr) {
                 auto* hot_entry = rw_key.get_hot_entry();
-                std::unique_lock hot_latch(hot_entry->metadata);
-                if (!hot_entry->metadata.try_lock_row()) {
+                std::unique_lock hot_latch(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().try_lock_row()) {
                     txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_WRITE);
                     return true;
                 }
@@ -853,11 +853,10 @@ template <class Database> class Gradus {
         auto* hot_entry = writeKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
         CHECK(writeKey.get_write_lock_bit());
-        CHECK(hot_entry->metadata.is_row_locked());
-        const auto value_offset = hot_entry->cxl_value_offset.load(std::memory_order_acquire);
-        CHECK(value_offset != 0);
+        CHECK(hot_entry->hot_metadata().is_row_locked());
+        auto* data = hot_entry->value;
+        CHECK(data != nullptr);
 
-        auto* data = cxl_offset_to_pointer(value_offset);
         {
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
             std::memcpy(data, writeKey.get_value(), table->value_size());
@@ -865,7 +864,7 @@ template <class Database> class Gradus {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->metadata.unlock_after_write(context.coordinator_id, true, txn.commit_tid);
+            hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, true, txn.commit_tid);
         }
     }
 
@@ -874,11 +873,11 @@ template <class Database> class Gradus {
         auto* hot_entry = deleteKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
         CHECK(deleteKey.get_write_lock_bit());
-        CHECK(hot_entry->metadata.is_row_locked());
+        CHECK(hot_entry->hot_metadata().is_row_locked());
 
         {
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-            hot_entry->cxl_value_offset.store(0, std::memory_order_release);
+            hot_entry->value = nullptr;
 
             auto key = deleteKey.get_key();
             auto [meta, data] = table->search(key);
@@ -904,7 +903,7 @@ template <class Database> class Gradus {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->metadata.unlock_after_write(context.coordinator_id, false, txn.commit_tid);
+            hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, false, txn.commit_tid);
         }
     }
 
@@ -915,9 +914,9 @@ template <class Database> class Gradus {
 
         auto [meta, data] = table->search(insertKey.get_key());
         CHECK(meta != nullptr && data != nullptr);
-        hot_entry->cxl_value_offset.store(cxl_pointer_to_offset(data), std::memory_order_release);
+        hot_entry->value = data;
         GradusHelper::clwb(data, table->value_size());
-        hot_entry->metadata.unlock_after_write(context.coordinator_id, true, txn.commit_tid);
+        hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, true, txn.commit_tid);
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {
