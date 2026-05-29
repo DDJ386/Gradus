@@ -999,6 +999,7 @@ class GradusHotRuntime {
             for (std::size_t node_id = 0; node_id < context.coordinator_num && node_id < 16; ++node_id) {
                 if (lmeta.has_ownership(node_id)) {
                     ownership |= static_cast<uint16_t>(1U << node_id);
+                    lmeta.reset_ownership(node_id);
                 }
             }
             clflush(data, table->value_size());

@@ -20,7 +20,7 @@ BASE_TPCC_ARGS = {
     "query_type": "mixed",
     "gradus_hotset_window_ms": 3000,
     "gradus_hotset_heap_capacity": 1024,
-    "gradus_hotset_size": 102400,
+    "gradus_hotset_size": 131072,
     "gradus_hotset_sketch_width": 2048,
     "gradus_hotset_sketch_depth": 4,
     "gradus_hotset_reuse_difference_rate": 0.2,
@@ -48,6 +48,7 @@ MATRIX = {
         0.05,
         # 0.1,
         # 0.15,
+        # 1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
         # (1024, 2048),
@@ -55,8 +56,8 @@ MATRIX = {
         # (4096, 8192),
         # (8192, 16384),
         # (16384, 32768),
-        # (32768, 65536),
-        (65536, 131072),
+        (32768, 65536),
+        # (65536, 131072),
     ],
 }
 
