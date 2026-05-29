@@ -494,30 +494,31 @@ class Coordinator {
             LOG(INFO) << "retrieved global Gradus hotset offset";
         }
 
-        if (context.gradus_hotset_sample_probability <= 0 || context.gradus_hotset_size == 0) {
+        if (context.gradus_hotset_sample_probability <= 0 || context.gradus_hotset_heap_capacity == 0
+            || context.gradus_hotset_size == 0) {
             return;
         }
 
         if (context.coordinator_id == 0) {
             auto* state = CXLHWccAllocator<GradusHotSharedState>::allocate(1).get();
-            new (state) GradusHotSharedState(context.coordinator_num, context.gradus_hotset_size);
+            new (state) GradusHotSharedState(context.coordinator_num, context.gradus_hotset_heap_capacity);
             for (std::size_t host = 0; host < context.coordinator_num; ++host) {
-                auto* samples = CXLSWccAllocator<GradusHotSample>::allocate(context.gradus_hotset_size).get();
-                for (std::size_t i = 0; i < context.gradus_hotset_size; ++i) {
+                auto* samples = CXLSWccAllocator<GradusHotSample>::allocate(context.gradus_hotset_heap_capacity).get();
+                for (std::size_t i = 0; i < context.gradus_hotset_heap_capacity; ++i) {
                     new (&samples[i]) GradusHotSample();
                 }
                 state->set_sample_buffer(host, samples);
             }
             commit_shared_data_initialization(cxl_gradus_hot_state_root_index, state);
             context.gradus_hot_runtime =
-                new GradusHotRuntime(context.worker_num, context.gradus_hotset_size, context.gradus_hotset_sketch_width,
-                                     context.gradus_hotset_sketch_depth, state);
+                new GradusHotRuntime(context.worker_num, context.gradus_hotset_heap_capacity,
+                                     context.gradus_hotset_sketch_width, context.gradus_hotset_sketch_depth, state);
         } else {
             auto* state = reinterpret_cast<GradusHotSharedState*>(
                 wait_and_retrieve_cxl_shared_data(cxl_gradus_hot_state_root_index));
             context.gradus_hot_runtime =
-                new GradusHotRuntime(context.worker_num, context.gradus_hotset_size, context.gradus_hotset_sketch_width,
-                                     context.gradus_hotset_sketch_depth, state);
+                new GradusHotRuntime(context.worker_num, context.gradus_hotset_heap_capacity,
+                                     context.gradus_hotset_sketch_width, context.gradus_hotset_sketch_depth, state);
         }
 
         LOG(INFO) << "Hotset in Coordinator " << id << " initialized.";

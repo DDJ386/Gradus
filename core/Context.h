@@ -135,6 +135,7 @@ class Context {
     // Gradus hot set
     double gradus_hotset_sample_probability = 0.0;
     uint64_t gradus_hotset_window_ms = 1000;
+    uint64_t gradus_hotset_heap_capacity = 1024;
     uint64_t gradus_hotset_size = 1024;
     uint64_t gradus_hotset_sketch_width = 2048;
     uint64_t gradus_hotset_sketch_depth = 4;

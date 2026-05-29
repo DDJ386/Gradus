@@ -690,7 +690,7 @@ class GradusHotSharedState {
         }
 
         const auto denominator = std::max(old_count, new_count);
-        return static_cast<double>(same_count) / static_cast<double>(denominator) >= (1 -  reuse_difference_rate);
+        return static_cast<double>(same_count) / static_cast<double>(denominator) >= (1 - reuse_difference_rate);
     }
 
     static void clflush(const void* addr, uint64_t len) {
@@ -892,7 +892,8 @@ class GradusHotRuntime {
     template <typename ContextType, typename DatabaseType, typename PartitionerType, typename WaitCallback>
     void maybe_rebuild_hotset(const ContextType& context, const DatabaseType& db, const PartitionerType& partitioner,
                               WaitCallback&& while_waiting) {
-        if (gradus_hot_shared_state == nullptr || context.gradus_hotset_window_ms == 0) {
+        if (gradus_hot_shared_state == nullptr || context.gradus_hotset_window_ms == 0
+            || context.gradus_hotset_size == 0) {
             return;
         }
 
@@ -946,7 +947,7 @@ class GradusHotRuntime {
         }();
         if (context.coordinator_id == 0) {
             new_hotset = CXLHWccAllocator<GradusHotSet>::allocate(1).get();
-            new (new_hotset) GradusHotSet(hotset_capacity);
+            new (new_hotset) GradusHotSet(context.gradus_hotset_size);
             std::atomic<uint64_t>* global_hotset_offset_ptr = context.gradus_global_hotset_offset_ptr;
             global_hotset_offset_ptr->store(cxl_pointer_to_offset(new_hotset), std::memory_order_release);
         } else {

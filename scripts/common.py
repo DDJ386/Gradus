@@ -8,6 +8,7 @@ TPCC_LOG_FILE_RE = re.compile(
     r"_ghsp(?P<gradus_hotset_sample_probability>\d+(?:\.\d+)?)"
     r"_ghwm(?P<gradus_hotset_window_ms>\d+)"
     r"_ghhc(?P<gradus_hotset_heap_capacity>\d+)"
+    r"(?:_ghs(?P<gradus_hotset_size>\d+))?"
     r"_ghsw(?P<gradus_hotset_sketch_width>\d+)"
     r"_ghsd(?P<gradus_hotset_sketch_depth>\d+)\.log$"
 )
@@ -25,6 +26,7 @@ def make_tpcc_logfile_name_template(
     gradus_hotset_sample_probability: float,
     gradus_hotset_window_ms: int,
     gradus_hotset_heap_capacity: int,
+    gradus_hotset_size: int,
     gradus_hotset_sketch_width: int,
     gradus_hotset_sketch_depth: int,
 ) -> Template:
@@ -34,6 +36,7 @@ def make_tpcc_logfile_name_template(
         f"_ghsp{gradus_hotset_sample_probability}"
         f"_ghwm{gradus_hotset_window_ms}"
         f"_ghhc{gradus_hotset_heap_capacity}"
+        f"_ghs{gradus_hotset_size}"
         f"_ghsw{gradus_hotset_sketch_width}"
         f"_ghsd{gradus_hotset_sketch_depth}.log"
     )
