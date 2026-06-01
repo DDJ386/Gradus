@@ -22,6 +22,7 @@ void setup_context(star::tpcc::Context& context) {
     star::setup_context(static_cast<star::Context&>(context));
 
     context.operation_replication = FLAGS_operation_replication;
+    context.check_consistency = FLAGS_check_consistency;
 
     if (FLAGS_query == "mixed") {
         context.workloadType = star::tpcc::TPCCWorkloadType::MIXED;

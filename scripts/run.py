@@ -18,6 +18,7 @@ BASE_TPCC_ARGS = {
     "cxl_trans_entry_num": 8192,
     "protocol": "Gradus",
     "query_type": "mixed",
+    "check_consistency": False,
     "gradus_hotset_window_ms": 5000,
     "gradus_hotset_heap_capacity": 1024,
     "gradus_hotset_size": 131072,
