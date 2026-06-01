@@ -929,6 +929,56 @@ void test_rebuild_skips_hotset_switch_when_samples_match_existing_buffer() {
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
 
+void test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+
+    star::GradusHotSharedState shared_state(1, 1);
+    auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(1);
+    new (sample_buffer.get()) star::GradusHotSample();
+    shared_state.set_sample_buffer(0, sample_buffer.get());
+
+    star::GradusHotRuntime runtime(1, 1, 16, 2, &shared_state);
+    const auto hot_key = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
+    const auto stale_sample_key = make_hot_key(GradusHotScanTestTable::kKey + 1, GradusHotScanTestTable::kTableId);
+    star::HashPartitioner partitioner(0, 1);
+
+    runtime.record_sample(hot_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    runtime.maybe_rebuild_hotset(context, db, partitioner, [] {});
+
+    auto* first_hotset = runtime.hotset();
+    CHECK(first_hotset != nullptr);
+    CHECK(first_hotset->find(hot_key) != nullptr);
+    CHECK(db.table.get_search_count() == 1);
+
+    std::vector<star::GradusHotSample> stale_samples{
+        star::GradusHotSample(stale_sample_key, GradusHotScanTestTable::kPartitionId, 1)};
+    shared_state.publish_samples(0, stale_samples);
+
+    runtime.record_sample(hot_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    runtime.maybe_rebuild_hotset(context, db, partitioner, [] {});
+
+    CHECK(runtime.hotset() == first_hotset);
+    CHECK(db.table.get_search_count() == 1);
+
+    delete first_hotset;
+    sample_buffer->~GradusHotSample();
+    star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
+}
+
 void test_rebuild_reuse_difference_rate_comes_from_context() {
     ensure_cxlalloc_initialized();
 
@@ -1710,6 +1760,7 @@ int main() {
     test_rebuild_initializes_local_hot_entry_tid_to_zero();
     test_rebuild_resets_existing_hot_entry_tid();
     test_rebuild_skips_hotset_switch_when_samples_match_existing_buffer();
+    test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot();
     test_rebuild_reuse_difference_rate_comes_from_context();
     test_rebuild_uses_configured_hotset_size_not_sample_count();
     test_rebuild_preserves_local_table_ownership();

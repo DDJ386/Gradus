@@ -19,7 +19,7 @@ BASE_TPCC_ARGS = {
     "protocol": "Gradus",
     "query_type": "mixed",
     "check_consistency": False,
-    "gradus_hotset_window_ms": 5000,
+    "gradus_hotset_window_ms": 3000,
     "gradus_hotset_heap_capacity": 1024,
     "gradus_hotset_size": 262144,
     "gradus_hotset_sketch_width": 2048,
@@ -49,7 +49,7 @@ MATRIX = {
         0.05,
         0.1,
         0.15,
-        0.5,
+        # 0.5,
         # 1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
