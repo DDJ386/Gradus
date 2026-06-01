@@ -217,6 +217,7 @@ template <class Workload> class GradusExecutor : public Worker {
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                            << ", pendingResponses: " << txn.pendingResponses;
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+                txn.scanSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_scan_request_message(
                     *(this->messages[coordinatorID]), *table, min_key, max_key, limit, key_offset);
                 return true;
@@ -421,6 +422,7 @@ template <class Workload> class GradusExecutor : public Worker {
 
             lmeta.set_pending(1);
             Message& requesetMessage = *(messages[coordinatorID]);
+            read_key.set_hotset_sample_bit();
             txn.network_size += MessageFactoryType::new_invalidate_request_message(
                 requesetMessage, *table, key, RequestType::READ, &lmeta, this->coordinator_id, key_offset);
 
@@ -461,6 +463,7 @@ template <class Workload> class GradusExecutor : public Worker {
             } else {
                 // If do not have the ownership, then send a read request to the primary node
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+                txn.readSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]),
                                                                                  *table, key, key_offset);
 
@@ -474,6 +477,7 @@ template <class Workload> class GradusExecutor : public Worker {
         } else {
             // If do not have the ownership, then send a read request to the primary node
             auto coordinatorID = this->partitioner->master_coordinator(partition_id);
+            txn.readSet[key_offset].set_hotset_sample_bit();
             txn.network_size +=
                 MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]), *table, key, key_offset);
 
@@ -727,14 +731,15 @@ template <class Workload> class GradusExecutor : public Worker {
         auto sample_key = [this, runtime, &txn](const GradusRWKey& rw_key) {
             auto* table = txn.get_table(rw_key.get_table_id(), rw_key.get_partition_id());
             CHECK(table != nullptr);
+            if (rw_key.get_local_index_read_bit()
+                || (!rw_key.get_hotset_sample_bit() && !rw_key.is_hotset_key())) {
+                return;
+            }
             GradusHotKey hot_key(rw_key.get_key(), table->key_size(), rw_key.get_table_id());
             runtime->record_sample(hot_key, rw_key.get_partition_id());
         };
 
         for (const auto& read_key : txn.readSet) {
-            if (read_key.get_local_index_read_bit()) {
-                continue;
-            }
             sample_key(read_key);
         }
         for (const auto& write_key : txn.writeSet) {

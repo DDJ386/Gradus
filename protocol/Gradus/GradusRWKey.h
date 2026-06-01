@@ -62,6 +62,16 @@ class GradusRWKey {
 
     bool get_delete_request_bit() const { return (bitvec >> DELETE_REQUEST_BIT_OFFSET) & DELETE_REQUEST_BIT_MASK; }
 
+    // hotset sample candidate bit
+    void set_hotset_sample_bit() {
+        clear_hotset_sample_bit();
+        bitvec |= HOTSET_SAMPLE_BIT_MASK << HOTSET_SAMPLE_BIT_OFFSET;
+    }
+
+    void clear_hotset_sample_bit() { bitvec &= ~(HOTSET_SAMPLE_BIT_MASK << HOTSET_SAMPLE_BIT_OFFSET); }
+
+    bool get_hotset_sample_bit() const { return (bitvec >> HOTSET_SAMPLE_BIT_OFFSET) & HOTSET_SAMPLE_BIT_MASK; }
+
     // table id
 
     void set_table_id(uint64_t table_id) {
@@ -145,9 +155,10 @@ class GradusRWKey {
     /*
      * A bitvec is a 64-bit word.
      *
-     * [ table id (5) ] | partition id (32) | unused bit (15) | delete request bit (1) |
+     * [ table id (5) ] | partition id (32) | unused bit (14) | hotset sample bit (1) | delete request bit (1) |
      * write lock bit(1) | write request bit (1) | read request bit (1) | local index read (1)  ]
      *
+     * hotset sample bit is set when this key access sends a message and should be sampled.
      * write lock bit is set when a write lock is acquired.
      * read request bit is set when the read response is received.
      * local index read  is set when the read is from a local read only index.
@@ -180,6 +191,9 @@ class GradusRWKey {
 
     static constexpr uint64_t DELETE_REQUEST_BIT_MASK = 0x1;
     static constexpr uint64_t DELETE_REQUEST_BIT_OFFSET = 4;
+
+    static constexpr uint64_t HOTSET_SAMPLE_BIT_MASK = 0x1;
+    static constexpr uint64_t HOTSET_SAMPLE_BIT_OFFSET = 5;
 
     static constexpr uint64_t WRITE_LOCK_BIT_MASK = 0x1;
     static constexpr uint64_t WRITE_LOCK_BIT_OFFSET = 3;

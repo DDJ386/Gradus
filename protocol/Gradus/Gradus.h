@@ -424,6 +424,7 @@ template <class Database> class Gradus {
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 txn.pendingResponses++;
                 Message& requestMessage = *messages[primary_node_id];
+                insertKey.set_hotset_sample_bit();
                 txn.network_size +=
                     GradusMessageFactory::new_insert_request_message(requestMessage, *table, insertKey.get_key(), i);
                 continue;
@@ -508,6 +509,7 @@ template <class Database> class Gradus {
                                << ", pendingResponses: " << txn.pendingResponses;
                     std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
                     Message& requestMessage = *messages[primary_node_id];
+                    rw_key.set_hotset_sample_bit();
                     if (rw_key.get_delete_request_bit()) {
                         txn.network_size +=
                             GradusMessageFactory::new_delete_request_message(requestMessage, *table, key, i);
@@ -581,6 +583,7 @@ template <class Database> class Gradus {
                         Message& responseMessage = *(messages[owner]);
                         RequestType req_type =
                             rw_key.get_delete_request_bit() ? RequestType::DELETE : RequestType::WRITE;
+                        rw_key.set_hotset_sample_bit();
                         txn.network_size += GradusMessageFactory::new_invalidate_request_message(
                             responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, i);
                         continue;
@@ -598,6 +601,7 @@ template <class Database> class Gradus {
                             Message& responseMessage = *(messages[node_id]);
                             RequestType req_type =
                                 rw_key.get_delete_request_bit() ? RequestType::DELETE : RequestType::WRITE;
+                            rw_key.set_hotset_sample_bit();
                             txn.network_size += GradusMessageFactory::new_invalidate_request_message(
                                 responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, i);
                         }
@@ -794,6 +798,7 @@ template <class Database> class Gradus {
                 std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
                 Message& removeMessage = *messages[primary_node_id];
                 txn.pendingResponses++;
+                deleteKey.set_hotset_sample_bit();
                 txn.network_size += GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);
                 write_back_timer.end();
             }
@@ -897,6 +902,7 @@ template <class Database> class Gradus {
                     std::size_t primary_node_id = partitioner.master_coordinator(table->partitionID());
                     Message& removeMessage = *messages[primary_node_id];
                     txn.pendingResponses++;
+                    deleteKey.set_hotset_sample_bit();
                     txn.network_size += GradusMessageFactory::new_remove_request_message(removeMessage, *table, key);
                 }
             }
