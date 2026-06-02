@@ -10,7 +10,7 @@ BASE_TPCC_ARGS = {
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
-    "time_to_run": 60,
+    "time_to_run": 30,
     "time_to_warmup": 15,
     "time_to_cooldown": 1,
     "use_cxl_transport": True,
@@ -31,12 +31,12 @@ BASE_TPCC_ARGS = {
 
 MATRIX = {
     ("neworder_remote_ratio", "payment_remote_ratio"): [
-        # (0, 0),
-        # (10, 15),
-        # (20, 30),
-        # (30, 45),
-        # (40, 60),
-        # (50, 75),
+        (0, 0),
+        (10, 15),
+        (20, 30),
+        (30, 45),
+        (40, 60),
+        (50, 75),
         (60, 90),
     ],
     ("host_num", "worker_num"): [
@@ -45,13 +45,13 @@ MATRIX = {
         (8, 2),
     ],
     "gradus_hotset_sample_probability": [
-        # 0.0,
+        0.0,
         # 0.01,
         # 0.05,
         # 0.1,
         # 0.15,
         0.25,
-        0.5,
+        # 0.5,
         # 1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [

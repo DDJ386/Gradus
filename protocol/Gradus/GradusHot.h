@@ -491,14 +491,13 @@ class GradusHotSampler {
 
     [[nodiscard]] std::vector<GradusHotSample> snapshot() const {
         std::lock_guard lock(mtx);
-        auto copy = sorted_entries_locked();
-        return copy;
+        return entries;
     }
 
     [[nodiscard]] std::vector<GradusHotSample> snapshot_and_decay(double factor) {
         std::lock_guard lock(mtx);
         CHECK(factor >= 0 && factor <= 1);
-        auto copy = sorted_entries_locked();
+        auto copy = entries;
         if (factor == 0) {
             entries.clear();
             positions.clear();
@@ -527,23 +526,7 @@ class GradusHotSampler {
     }
 
   private:
-    [[nodiscard]] std::vector<GradusHotSample> sorted_entries_locked() const {
-        auto copy = entries;
-        std::sort(copy.begin(), copy.end(), [](const auto& lhs, const auto& rhs) {
-            if (lhs.counter != rhs.counter) {
-                return lhs.counter > rhs.counter;
-            }
-            return lhs.key < rhs.key;
-        });
-        return copy;
-    }
-
-    static bool less_than(const GradusHotSample& lhs, const GradusHotSample& rhs) {
-        if (lhs.counter != rhs.counter) {
-            return lhs.counter < rhs.counter;
-        }
-        return lhs.key < rhs.key;
-    }
+    static bool less_than(const GradusHotSample& lhs, const GradusHotSample& rhs) { return lhs.counter < rhs.counter; }
 
     void swap_entries(std::size_t lhs, std::size_t rhs) {
         std::swap(entries[lhs], entries[rhs]);

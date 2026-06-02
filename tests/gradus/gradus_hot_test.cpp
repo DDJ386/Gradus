@@ -7,6 +7,7 @@
 #include "protocol/Gradus/GradusTransaction.h"
 
 #include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -63,6 +64,12 @@ star::GradusHotKey make_hot_key(std::uint64_t key, std::size_t table_id = 7) {
     return star::GradusHotKey(&key, sizeof(key), table_id);
 }
 
+const star::GradusHotSample* find_sample(const std::vector<star::GradusHotSample>& samples,
+                                         const star::GradusHotKey& key) {
+    auto it = std::find_if(samples.begin(), samples.end(), [&](const auto& sample) { return sample.key == key; });
+    return it == samples.end() ? nullptr : &*it;
+}
+
 void test_sampler_tracks_top_keys() {
     star::GradusHotSampler sampler(2, 16, 2);
 
@@ -78,9 +85,10 @@ void test_sampler_tracks_top_keys() {
 
     auto snapshot = sampler.snapshot_and_clear();
     CHECK(snapshot.size() == 2);
-    CHECK(snapshot[0].key == hot_a);
-    CHECK(snapshot[0].partition_id == 11);
-    CHECK(snapshot[0].counter >= snapshot[1].counter);
+    auto* hot_a_sample = find_sample(snapshot, hot_a);
+    CHECK(hot_a_sample != nullptr);
+    CHECK(hot_a_sample->partition_id == 11);
+    CHECK(hot_a_sample->counter == 3);
     CHECK(sampler.size() == 0);
 
     sampler.record_sample(hot_b, 12);
@@ -104,22 +112,26 @@ void test_sampler_decay_scales_entries_and_sketch_counts() {
 
     auto snapshot = sampler.snapshot_and_decay(0.8);
     CHECK(snapshot.size() == 2);
-    CHECK(snapshot[0].key == hot_a);
-    CHECK(snapshot[0].counter == 10);
+    auto* hot_a_sample = find_sample(snapshot, hot_a);
+    CHECK(hot_a_sample != nullptr);
+    CHECK(hot_a_sample->counter == 10);
 
     auto decayed_snapshot = sampler.snapshot();
     CHECK(decayed_snapshot.size() == 2);
-    CHECK(decayed_snapshot[0].key == hot_a);
-    CHECK(decayed_snapshot[0].counter == 8);
-    CHECK(decayed_snapshot[1].key == hot_b);
-    CHECK(decayed_snapshot[1].counter == 0);
+    auto* decayed_hot_a_sample = find_sample(decayed_snapshot, hot_a);
+    auto* decayed_hot_b_sample = find_sample(decayed_snapshot, hot_b);
+    CHECK(decayed_hot_a_sample != nullptr);
+    CHECK(decayed_hot_a_sample->counter == 8);
+    CHECK(decayed_hot_b_sample != nullptr);
+    CHECK(decayed_hot_b_sample->counter == 0);
 
     auto next_counter = sampler.record_sample(hot_a, 11);
     CHECK(next_counter == 9);
 
     auto next_snapshot = sampler.snapshot();
-    CHECK(next_snapshot[0].key == hot_a);
-    CHECK(next_snapshot[0].counter == 9);
+    auto* next_hot_a_sample = find_sample(next_snapshot, hot_a);
+    CHECK(next_hot_a_sample != nullptr);
+    CHECK(next_hot_a_sample->counter == 9);
 }
 
 void test_sampler_zero_decay_matches_clear_behavior() {
@@ -158,6 +170,23 @@ void test_sampler_clear_resets_sketch_counts() {
     CHECK(snapshot.size() == 1);
     CHECK(snapshot[0].key == hot_a);
     CHECK(snapshot[0].counter == 1);
+}
+
+void test_sampler_snapshot_preserves_heap_order_for_equal_counters() {
+    star::GradusHotSampler sampler(2, 16, 2);
+
+    star::GradusHotKey first = make_hot_key(100);
+    star::GradusHotKey second = make_hot_key(1);
+
+    sampler.record_sample(first, 11);
+    sampler.record_sample(second, 12);
+
+    auto snapshot = sampler.snapshot();
+    CHECK(snapshot.size() == 2);
+    CHECK(snapshot[0].key == first);
+    CHECK(snapshot[0].counter == 1);
+    CHECK(snapshot[1].key == second);
+    CHECK(snapshot[1].counter == 1);
 }
 
 void test_hotset_supports_parallel_insert_and_readback() {
@@ -1818,6 +1847,7 @@ int main() {
     test_sampler_zero_decay_matches_clear_behavior();
     test_context_defaults_to_gradus_sample_decay();
     test_sampler_clear_resets_sketch_counts();
+    test_sampler_snapshot_preserves_heap_order_for_equal_counters();
     test_hotset_supports_parallel_insert_and_readback();
     test_hotset_does_not_grow_past_declared_capacity();
     test_hotset_deduplicates_concurrent_inserts();
