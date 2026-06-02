@@ -450,128 +450,204 @@ struct GradusHotSample {
 
 class GradusHotSampler {
   public:
-    GradusHotSampler(std::size_t capacity, std::size_t sketch_width, std::size_t sketch_depth)
-        : capacity(capacity), sketch(sketch_width, sketch_depth) {
-        entries.reserve(capacity);
+    GradusHotSampler(std::size_t capacity, std::size_t sketch_width, std::size_t sketch_depth,
+                     std::size_t heap_shard_count = 1)
+        : capacity(capacity), heap_shard_count(std::max<std::size_t>(1, heap_shard_count)) {
+        shards.reserve(this->heap_shard_count);
+        const auto base_capacity = capacity / this->heap_shard_count;
+        const auto extra_capacity = capacity % this->heap_shard_count;
+        const auto base_sketch_width = sketch_width / this->heap_shard_count;
+        const auto extra_sketch_width = sketch_width % this->heap_shard_count;
+        for (std::size_t i = 0; i < this->heap_shard_count; ++i) {
+            const auto shard_capacity = base_capacity + (i < extra_capacity ? 1 : 0);
+            const auto shard_sketch_width =
+                std::max<std::size_t>(1, base_sketch_width + (i < extra_sketch_width ? 1 : 0));
+            shards.emplace_back(std::make_unique<Shard>(shard_capacity, shard_sketch_width, sketch_depth));
+        }
     }
 
     uint64_t record_sample(const GradusHotKey& key, uint64_t partition_id) {
-        std::lock_guard lock(mtx);
-        const auto counter = sketch.record(key);
-
-        if (capacity == 0) {
-            return counter;
-        }
-
-        auto position_it = positions.find(key);
-        if (position_it != positions.end()) {
-            entries[position_it->second].counter = counter;
-            entries[position_it->second].partition_id = partition_id;
-            sift_down(position_it->second);
-            return counter;
-        }
-
-        if (entries.size() < capacity) {
-            entries.emplace_back(key, partition_id, counter);
-            positions[key] = entries.size() - 1;
-            sift_up(entries.size() - 1);
-            return counter;
-        }
-
-        if (counter <= entries.front().counter) {
-            return counter;
-        }
-
-        positions.erase(entries.front().key);
-        entries.front() = GradusHotSample(key, partition_id, counter);
-        positions[key] = 0;
-        sift_down(0);
-        return counter;
+        return shard_for(key).record_sample(key, partition_id);
     }
 
     [[nodiscard]] std::vector<GradusHotSample> snapshot() const {
-        std::lock_guard lock(mtx);
-        return entries;
+        std::vector<GradusHotSample> copy;
+        copy.reserve(capacity);
+        for (const auto& shard : shards) {
+            auto shard_entries = shard->snapshot();
+            copy.insert(copy.end(), shard_entries.begin(), shard_entries.end());
+        }
+        return copy;
     }
 
     [[nodiscard]] std::vector<GradusHotSample> snapshot_and_decay(double factor) {
-        std::lock_guard lock(mtx);
         CHECK(factor >= 0 && factor <= 1);
-        auto copy = entries;
-        if (factor == 0) {
-            entries.clear();
-            positions.clear();
-            sketch.clear();
-            return copy;
+        std::vector<GradusHotSample> copy;
+        copy.reserve(capacity);
+        for (const auto& shard : shards) {
+            auto shard_entries = shard->snapshot_and_decay(factor);
+            copy.insert(copy.end(), shard_entries.begin(), shard_entries.end());
         }
-
-        for (auto& entry : entries) {
-            entry.counter = static_cast<uint64_t>(static_cast<double>(entry.counter) * factor);
-        }
-        sketch.decay(factor);
         return copy;
     }
 
     [[nodiscard]] std::vector<GradusHotSample> snapshot_and_clear() { return snapshot_and_decay(0); }
 
-    const std::vector<GradusHotSample>& get_entries() const { return entries; }
+    [[nodiscard]] std::vector<GradusHotSample> get_entries() const { return snapshot(); }
 
-    [[nodiscard]] std::size_t size() const { return entries.size(); }
+    [[nodiscard]] std::size_t size() const {
+        std::size_t total_size = 0;
+        for (const auto& shard : shards) {
+            total_size += shard->size();
+        }
+        return total_size;
+    }
 
     void clear() {
-        std::lock_guard lock(mtx);
-        entries.clear();
-        positions.clear();
-        sketch.clear();
+        for (const auto& shard : shards) {
+            shard->clear();
+        }
     }
 
   private:
-    static bool less_than(const GradusHotSample& lhs, const GradusHotSample& rhs) { return lhs.counter < rhs.counter; }
+    class Shard {
+      public:
+        Shard(std::size_t capacity, std::size_t sketch_width, std::size_t sketch_depth)
+            : capacity(capacity), sketch(sketch_width, sketch_depth) {
+            entries.reserve(capacity);
+        }
 
-    void swap_entries(std::size_t lhs, std::size_t rhs) {
-        std::swap(entries[lhs], entries[rhs]);
-        positions[entries[lhs].key] = lhs;
-        positions[entries[rhs].key] = rhs;
+        uint64_t record_sample(const GradusHotKey& key, uint64_t partition_id) {
+            std::lock_guard lock(mtx);
+            const auto counter = sketch.record(key);
+
+            if (capacity == 0) {
+                return counter;
+            }
+
+            auto position_it = positions.find(key);
+            if (position_it != positions.end()) {
+                entries[position_it->second].counter = counter;
+                entries[position_it->second].partition_id = partition_id;
+                sift_down(position_it->second);
+                return counter;
+            }
+
+            if (entries.size() < capacity) {
+                entries.emplace_back(key, partition_id, counter);
+                positions[key] = entries.size() - 1;
+                sift_up(entries.size() - 1);
+                return counter;
+            }
+
+            if (counter <= entries.front().counter) {
+                return counter;
+            }
+
+            positions.erase(entries.front().key);
+            entries.front() = GradusHotSample(key, partition_id, counter);
+            positions[key] = 0;
+            sift_down(0);
+            return counter;
+        }
+
+        [[nodiscard]] std::vector<GradusHotSample> snapshot() const {
+            std::lock_guard lock(mtx);
+            return entries;
+        }
+
+        [[nodiscard]] std::vector<GradusHotSample> snapshot_and_decay(double factor) {
+            std::lock_guard lock(mtx);
+            auto copy = entries;
+            if (factor == 0) {
+                entries.clear();
+                positions.clear();
+                sketch.clear();
+                return copy;
+            }
+
+            for (auto& entry : entries) {
+                entry.counter = static_cast<uint64_t>(static_cast<double>(entry.counter) * factor);
+            }
+            sketch.decay(factor);
+            return copy;
+        }
+
+        [[nodiscard]] std::size_t size() const {
+            std::lock_guard lock(mtx);
+            return entries.size();
+        }
+
+        void clear() {
+            std::lock_guard lock(mtx);
+            entries.clear();
+            positions.clear();
+            sketch.clear();
+        }
+
+      private:
+        static bool less_than(const GradusHotSample& lhs, const GradusHotSample& rhs) {
+            return lhs.counter < rhs.counter;
+        }
+
+        void swap_entries(std::size_t lhs, std::size_t rhs) {
+            std::swap(entries[lhs], entries[rhs]);
+            positions[entries[lhs].key] = lhs;
+            positions[entries[rhs].key] = rhs;
+        }
+
+        void sift_up(std::size_t index) {
+            while (index > 0) {
+                const auto parent = (index - 1) / 2;
+                if (!less_than(entries[index], entries[parent])) {
+                    break;
+                }
+                swap_entries(index, parent);
+                index = parent;
+            }
+        }
+
+        void sift_down(std::size_t index) {
+            while (true) {
+                auto smallest = index;
+                const auto left = index * 2 + 1;
+                const auto right = left + 1;
+
+                if (left < entries.size() && less_than(entries[left], entries[smallest])) {
+                    smallest = left;
+                }
+                if (right < entries.size() && less_than(entries[right], entries[smallest])) {
+                    smallest = right;
+                }
+                if (smallest == index) {
+                    return;
+                }
+
+                swap_entries(index, smallest);
+                index = smallest;
+            }
+        }
+
+      private:
+        std::size_t capacity;
+        GradusCountMinSketch sketch;
+        std::vector<GradusHotSample> entries;
+        std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> positions;
+        mutable std::mutex mtx;
+    };
+
+    [[nodiscard]] Shard& shard_for(const GradusHotKey& key) {
+        return *shards[GradusHotKeyHash{}(key) % heap_shard_count];
     }
 
-    void sift_up(std::size_t index) {
-        while (index > 0) {
-            const auto parent = (index - 1) / 2;
-            if (!less_than(entries[index], entries[parent])) {
-                break;
-            }
-            swap_entries(index, parent);
-            index = parent;
-        }
-    }
-
-    void sift_down(std::size_t index) {
-        while (true) {
-            auto smallest = index;
-            const auto left = index * 2 + 1;
-            const auto right = left + 1;
-
-            if (left < entries.size() && less_than(entries[left], entries[smallest])) {
-                smallest = left;
-            }
-            if (right < entries.size() && less_than(entries[right], entries[smallest])) {
-                smallest = right;
-            }
-            if (smallest == index) {
-                return;
-            }
-
-            swap_entries(index, smallest);
-            index = smallest;
-        }
+    [[nodiscard]] const Shard& shard_for(const GradusHotKey& key) const {
+        return *shards[GradusHotKeyHash{}(key) % heap_shard_count];
     }
 
   private:
     std::size_t capacity;
-    GradusCountMinSketch sketch;
-    std::vector<GradusHotSample> entries;
-    std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> positions;
-    mutable std::mutex mtx;
+    std::size_t heap_shard_count;
+    std::vector<std::unique_ptr<Shard>> shards;
 };
 
 class GradusHotSet {
@@ -941,11 +1017,16 @@ class GradusHotRuntime {
     }
 
     GradusHotRuntime(std::size_t worker_num, std::size_t sample_capacity, std::size_t sketch_width,
-                     std::size_t sketch_depth, GradusHotSharedState* gradus_hot_shared_state)
-        : worker_num(worker_num), sampler(sample_capacity, sketch_width, sketch_depth),
+                     std::size_t sketch_depth, std::size_t heap_shard_count,
+                     GradusHotSharedState* gradus_hot_shared_state)
+        : worker_num(worker_num), sampler(sample_capacity, sketch_width, sketch_depth, heap_shard_count),
           last_rebuild_time(std::chrono::steady_clock::now()), gradus_hot_shared_state(gradus_hot_shared_state) {
         CHECK(worker_num <= MAX_WORKERS);
     }
+
+    GradusHotRuntime(std::size_t worker_num, std::size_t sample_capacity, std::size_t sketch_width,
+                     std::size_t sketch_depth, GradusHotSharedState* gradus_hot_shared_state)
+        : GradusHotRuntime(worker_num, sample_capacity, sketch_width, sketch_depth, 1, gradus_hot_shared_state) {}
 
     void record_sample(const GradusHotKey& key, uint64_t partition_id) { sampler.record_sample(key, partition_id); }
 

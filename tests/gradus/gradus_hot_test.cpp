@@ -70,6 +70,21 @@ const star::GradusHotSample* find_sample(const std::vector<star::GradusHotSample
     return it == samples.end() ? nullptr : &*it;
 }
 
+std::size_t sampler_shard_for(const star::GradusHotKey& key, std::size_t shard_count) {
+    return star::GradusHotKeyHash{}(key) % shard_count;
+}
+
+star::GradusHotKey make_hot_key_for_sampler_shard(std::size_t shard, std::size_t shard_count, std::uint64_t start) {
+    for (std::uint64_t value = start; value < start + 100000; ++value) {
+        auto key = make_hot_key(value);
+        if (sampler_shard_for(key, shard_count) == shard) {
+            return key;
+        }
+    }
+    CHECK(false);
+    return make_hot_key(start);
+}
+
 void test_sampler_tracks_top_keys() {
     star::GradusHotSampler sampler(2, 16, 2);
 
@@ -153,6 +168,7 @@ void test_sampler_zero_decay_matches_clear_behavior() {
 void test_context_defaults_to_gradus_sample_decay() {
     star::Context context;
     CHECK(context.gradus_hotset_sample_decay_factor == 0.8);
+    CHECK(context.gradus_hotset_heap_shard_count == 64);
 }
 
 void test_sampler_clear_resets_sketch_counts() {
@@ -187,6 +203,35 @@ void test_sampler_snapshot_preserves_heap_order_for_equal_counters() {
     CHECK(snapshot[0].counter == 1);
     CHECK(snapshot[1].key == second);
     CHECK(snapshot[1].counter == 1);
+}
+
+void test_sampler_splits_capacity_across_hash_shards() {
+    constexpr std::size_t shard_count = 2;
+    star::GradusHotSampler sampler(2, 16, 2, shard_count);
+
+    auto shard0_cold = make_hot_key_for_sampler_shard(0, shard_count, 1000);
+    auto shard0_hot = make_hot_key_for_sampler_shard(0, shard_count, 2000);
+    auto shard1_key = make_hot_key_for_sampler_shard(1, shard_count, 3000);
+
+    sampler.record_sample(shard0_cold, 10);
+    sampler.record_sample(shard1_key, 11);
+    sampler.record_sample(shard0_hot, 12);
+    sampler.record_sample(shard0_hot, 12);
+
+    auto snapshot = sampler.snapshot();
+    CHECK(snapshot.size() == 2);
+    CHECK(sampler.size() == 2);
+    CHECK(find_sample(snapshot, shard0_cold) == nullptr);
+
+    auto* shard0_sample = find_sample(snapshot, shard0_hot);
+    CHECK(shard0_sample != nullptr);
+    CHECK(shard0_sample->partition_id == 12);
+    CHECK(shard0_sample->counter == 2);
+
+    auto* shard1_sample = find_sample(snapshot, shard1_key);
+    CHECK(shard1_sample != nullptr);
+    CHECK(shard1_sample->partition_id == 11);
+    CHECK(shard1_sample->counter == 1);
 }
 
 void test_hotset_supports_parallel_insert_and_readback() {
@@ -1848,6 +1893,7 @@ int main() {
     test_context_defaults_to_gradus_sample_decay();
     test_sampler_clear_resets_sketch_counts();
     test_sampler_snapshot_preserves_heap_order_for_equal_counters();
+    test_sampler_splits_capacity_across_hash_shards();
     test_hotset_supports_parallel_insert_and_readback();
     test_hotset_does_not_grow_past_declared_capacity();
     test_hotset_deduplicates_concurrent_inserts();
