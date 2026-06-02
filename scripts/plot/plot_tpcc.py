@@ -336,13 +336,110 @@ def plot_fix_host_num_and_worker_num(
     )
 
 
+def plot_remote_ratio_hotset_throughput(
+    host_num: int,
+    worker_num: int,
+    records: list[TPCCRecord],
+    output_dir: str | os.PathLike,
+    hotset_sample_probability: float,
+    hotset_window_ms: int,
+    hotset_heap_capacity: int,
+    hotset_size: int,
+    hotset_sketch_width: int,
+    hotset_sketch_depth: int,
+    hotset_sample_decay_factor: float,
+):
+    def matches_hotset_config(record: TPCCRecord) -> bool:
+        if hotset_window_ms is not None and record.gradus_hotset_window_ms != hotset_window_ms:
+            return False
+        if hotset_heap_capacity is not None and record.gradus_hotset_heap_capacity != hotset_heap_capacity:
+            return False
+        if hotset_size is not None and record.gradus_hotset_size != hotset_size:
+            return False
+        if hotset_sketch_width is not None and record.gradus_hotset_sketch_width != hotset_sketch_width:
+            return False
+        if hotset_sketch_depth is not None and record.gradus_hotset_sketch_depth != hotset_sketch_depth:
+            return False
+        if (
+            hotset_sample_decay_factor is not None
+            and record.gradus_hotset_sample_decay_factor != hotset_sample_decay_factor
+        ):
+            return False
+        return True
+
+    fixed_records = [
+        record
+        for record in records
+        if record.protocol == "Gradus" and record.host_num == host_num and record.worker_num == worker_num
+        if matches_hotset_config(record)
+    ]
+    hotset_probabilities = sorted(
+        {
+            record.gradus_hotset_sample_probability
+            for record in fixed_records
+            if record.gradus_hotset_sample_probability > 0.0
+        }
+    )
+    if hotset_sample_probability is None:
+        if not hotset_probabilities:
+            return
+        hotset_sample_probability = hotset_probabilities[-1]
+
+    def collect_throughput(sample_probability: float) -> list[tuple[tuple[int, int], float]]:
+        sample_records = [
+            record
+            for record in fixed_records
+            if record.gradus_hotset_sample_probability == sample_probability
+        ]
+        sample_records.sort(key=lambda r: (r.neworder_ratio, r.payment_ratio, r.host_id))
+
+        throughputs = list()
+        for remote_ratio, group in groupby(sample_records, lambda r: (r.neworder_ratio, r.payment_ratio)):
+            throughputs.append((remote_ratio, sum(record.throughput for record in group)))
+        return throughputs
+
+    no_hotset_throughput = collect_throughput(0.0)
+    hotset_throughput = collect_throughput(hotset_sample_probability)
+
+    no_hotset_by_ratio = dict(no_hotset_throughput)
+    hotset_by_ratio = dict(hotset_throughput)
+    remote_ratios = sorted(no_hotset_by_ratio.keys() & hotset_by_ratio.keys())
+    if not remote_ratios:
+        return
+
+    x_values = [f"{neworder_ratio}/{payment_ratio}" for neworder_ratio, payment_ratio in remote_ratios]
+    y_values = [
+        ([hotset_by_ratio[remote_ratio] for remote_ratio in remote_ratios], "Hotset"),
+        ([no_hotset_by_ratio[remote_ratio] for remote_ratio in remote_ratios], "No Hotset"),
+    ]
+
+    plot_line_chart(
+        title=f"TPCC Throughput-Remote Ratio(host num={host_num}, worker num={worker_num}), Hotset size={hotset_size/1024:.0f}K",
+        x_values=x_values,
+        y_values=y_values,
+        x_label="Remote Ratio (NewOrder/Payment)",
+        y_label="Throughput",
+        output_path=output_dir,
+        x_formatter=None,
+        y_formatter=THROUGHPUT_FORMATTER,
+    )
+
+
 if __name__ == "__main__":
     args: Args = parse_args()
 
     records: list[TPCCRecord] = parse_log_files(args.log_dir)
 
-    for neworder_ratio, payment_ratio in [(0, 0), (10, 15), (20, 30), (30, 45), (40, 60), (50, 75), (60, 90)]:
-        plot_fix_total_worker_num(16, neworder_ratio, payment_ratio, records, output_dir=args.output_dir)
-    for host_num, worker_num in [(2, 8), (4, 4), (8, 2)]:
-        plot_fix_host_num_and_worker_num(host_num, worker_num, records, output_dir=args.output_dir)
-
+    plot_remote_ratio_hotset_throughput(
+        8,
+        2,
+        records,
+        output_dir=args.output_dir,
+        hotset_sample_probability=0.25,
+        hotset_window_ms=5000,
+        hotset_heap_capacity=131072,
+        hotset_size=1048576,
+        hotset_sketch_width=262144,
+        hotset_sketch_depth=4,
+        hotset_sample_decay_factor=0.5,
+    )

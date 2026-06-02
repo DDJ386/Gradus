@@ -15,6 +15,13 @@ class TPCCRecord:
     host_id: int
     neworder_ratio: int
     payment_ratio: int
+    gradus_hotset_sample_probability: float
+    gradus_hotset_window_ms: int
+    gradus_hotset_heap_capacity: int
+    gradus_hotset_size: int | None
+    gradus_hotset_sketch_width: int
+    gradus_hotset_sketch_depth: int
+    gradus_hotset_sample_decay_factor: float | None
     throughput: float
     abort_rate: float
 
@@ -31,6 +38,19 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
     host_id = int(match.group("host_id"))
     neworder_ratio = int(match.group("neworder_ratio"))
     payment_ratio = int(match.group("payment_ratio"))
+    gradus_hotset_sample_probability = float(match.group("gradus_hotset_sample_probability"))
+    gradus_hotset_window_ms = int(match.group("gradus_hotset_window_ms"))
+    gradus_hotset_heap_capacity = int(match.group("gradus_hotset_heap_capacity"))
+    gradus_hotset_size_group = match.group("gradus_hotset_size")
+    gradus_hotset_size = int(gradus_hotset_size_group) if gradus_hotset_size_group is not None else None
+    gradus_hotset_sketch_width = int(match.group("gradus_hotset_sketch_width"))
+    gradus_hotset_sketch_depth = int(match.group("gradus_hotset_sketch_depth"))
+    gradus_hotset_sample_decay_factor_group = match.group("gradus_hotset_sample_decay_factor")
+    gradus_hotset_sample_decay_factor = (
+        float(gradus_hotset_sample_decay_factor_group)
+        if gradus_hotset_sample_decay_factor_group is not None
+        else None
+    )
 
     throughput = None
     abort_rate = None
@@ -61,6 +81,13 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
         host_id=host_id,
         neworder_ratio=neworder_ratio,
         payment_ratio=payment_ratio,
+        gradus_hotset_sample_probability=gradus_hotset_sample_probability,
+        gradus_hotset_window_ms=gradus_hotset_window_ms,
+        gradus_hotset_heap_capacity=gradus_hotset_heap_capacity,
+        gradus_hotset_size=gradus_hotset_size,
+        gradus_hotset_sketch_width=gradus_hotset_sketch_width,
+        gradus_hotset_sketch_depth=gradus_hotset_sketch_depth,
+        gradus_hotset_sample_decay_factor=gradus_hotset_sample_decay_factor,
         throughput=throughput,
         abort_rate=abort_rate,
     )

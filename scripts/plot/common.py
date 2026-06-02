@@ -13,6 +13,8 @@ plt.style.use("seaborn-v0_8-paper")
 PROTOCOL_STYLE = {
     "TwoPLPasha": {"color": "#000000", "marker": "s", "label": "TwoPLPasha"},
     "Ownership": {"color": "#4372c4", "marker": "^", "label": "Ownership"},
+    "Hotset": {"color": "#d55e00", "marker": "o", "label": "Hotset"},
+    "No Hotset": {"color": "#0072b2", "marker": "s", "label": "No Hotset"},
 }
 
 THROUGHPUT_FORMATTER = ticker.FuncFormatter(lambda value, _pos: f"{value / 1000:,.0f}K" if value != 0 else "0")
