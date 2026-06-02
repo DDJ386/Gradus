@@ -6,6 +6,8 @@
 #include "protocol/Gradus/GradusHot.h"
 #include "protocol/Gradus/GradusTransaction.h"
 
+#include <gflags/gflags.h>
+
 #include <atomic>
 #include <algorithm>
 #include <chrono>
@@ -20,6 +22,10 @@
 namespace star {
 bool warmed_up = true;
 }
+
+DECLARE_int32(host_num);
+DECLARE_uint64(gradus_hotset_heap_capacity);
+DECLARE_uint64(gradus_hotset_size);
 
 namespace {
 
@@ -169,6 +175,27 @@ void test_context_defaults_to_gradus_sample_decay() {
     star::Context context;
     CHECK(context.gradus_hotset_sample_decay_factor == 0.8);
     CHECK(context.gradus_hotset_heap_shard_count == 64);
+}
+
+void test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count() {
+    const auto old_host_num = FLAGS_host_num;
+    const auto old_heap_capacity = FLAGS_gradus_hotset_heap_capacity;
+    const auto old_hotset_size = FLAGS_gradus_hotset_size;
+
+    FLAGS_host_num = 3;
+    FLAGS_gradus_hotset_heap_capacity = 7;
+    FLAGS_gradus_hotset_size = 1;
+
+    star::Context context;
+    star::setup_context(context);
+
+    CHECK(context.coordinator_num == 3);
+    CHECK(context.gradus_hotset_heap_capacity == 7);
+    CHECK(context.gradus_hotset_size == 21);
+
+    FLAGS_host_num = old_host_num;
+    FLAGS_gradus_hotset_heap_capacity = old_heap_capacity;
+    FLAGS_gradus_hotset_size = old_hotset_size;
 }
 
 void test_sampler_clear_resets_sketch_counts() {
@@ -791,7 +818,7 @@ void test_remote_rebuild_uses_owner_published_shared_slots() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-    context.gradus_hotset_size = 1;
+    context.gradus_hotset_heap_capacity = 1;
 
     star::GradusHotRuntime runtime(1, 1, 16, 2, &shared_state);
     star::HashPartitioner partitioner(1, 2);
@@ -1155,7 +1182,7 @@ void test_rebuild_reuse_difference_rate_comes_from_context() {
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
 }
 
-void test_rebuild_uses_configured_hotset_size_not_sample_count() {
+void test_rebuild_binds_hotset_size_to_heap_capacity_times_host_count() {
     ensure_cxlalloc_initialized();
 
     GradusHotScanTestDatabase db;
@@ -1169,7 +1196,8 @@ void test_rebuild_uses_configured_hotset_size_not_sample_count() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
     context.gradus_hotset_window_ms = 1;
-    context.gradus_hotset_size = 1;
+    context.gradus_hotset_heap_capacity = 2;
+    context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
 
     star::GradusHotSharedState shared_state(1, 2);
     auto sample_buffer = star::CXLHWccAllocator<star::GradusHotSample>::allocate(2);
@@ -1191,9 +1219,9 @@ void test_rebuild_uses_configured_hotset_size_not_sample_count() {
 
     auto* hotset = runtime.hotset();
     CHECK(hotset != nullptr);
-    CHECK(hotset->size() == context.gradus_hotset_size);
+    CHECK(hotset->size() == context.gradus_hotset_heap_capacity * context.coordinator_num);
     CHECK(hotset->find(hot_key) != nullptr);
-    CHECK(hotset->find(extra_hot_key) == nullptr);
+    CHECK(hotset->find(extra_hot_key) != nullptr);
 
     delete hotset;
     for (std::size_t i = 0; i < 2; ++i) {
@@ -1891,6 +1919,7 @@ int main() {
     test_sampler_decay_scales_entries_and_sketch_counts();
     test_sampler_zero_decay_matches_clear_behavior();
     test_context_defaults_to_gradus_sample_decay();
+    test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count();
     test_sampler_clear_resets_sketch_counts();
     test_sampler_snapshot_preserves_heap_order_for_equal_counters();
     test_sampler_splits_capacity_across_hash_shards();
@@ -1904,7 +1933,7 @@ int main() {
     test_rebuild_skips_hotset_switch_when_samples_match_existing_buffer();
     test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot();
     test_rebuild_reuse_difference_rate_comes_from_context();
-    test_rebuild_uses_configured_hotset_size_not_sample_count();
+    test_rebuild_binds_hotset_size_to_heap_capacity_times_host_count();
     test_rebuild_preserves_local_table_ownership();
     test_non_master_rebuild_drops_remote_cached_ownership();
     test_sampling_skips_local_index_reads();

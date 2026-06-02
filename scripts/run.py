@@ -21,7 +21,6 @@ BASE_TPCC_ARGS = {
     "check_consistency": False,
     "gradus_hotset_window_ms": 5000,
     "gradus_hotset_heap_capacity": 1024,
-    "gradus_hotset_size": 1048576,
     "gradus_hotset_sketch_width": 2048,
     "gradus_hotset_sketch_depth": 4,
     "gradus_hotset_sample_decay_factor": 0.5,
@@ -55,6 +54,7 @@ MATRIX = {
         # 1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
+        (0, 0),
         # (1024, 2048),
         # (2048, 4096),
         # (4096, 8192),
