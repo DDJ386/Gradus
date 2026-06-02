@@ -973,7 +973,7 @@ class GradusHotSharedState {
 
         const auto sample_count = std::min(samples.size(), sample_capacity);
         if (sample_count == 0) {
-            return false;
+            return true;
         }
 
         std::size_t hotset_hits = 0;
