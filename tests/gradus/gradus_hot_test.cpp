@@ -91,6 +91,58 @@ void test_sampler_tracks_top_keys() {
     CHECK(next_snapshot[0].counter == 1);
 }
 
+void test_sampler_decay_scales_entries_and_sketch_counts() {
+    star::GradusHotSampler sampler(2, 16, 2);
+
+    star::GradusHotKey hot_a = make_hot_key(1);
+    star::GradusHotKey hot_b = make_hot_key(2);
+
+    for (std::size_t i = 0; i < 10; ++i) {
+        sampler.record_sample(hot_a, 11);
+    }
+    sampler.record_sample(hot_b, 12);
+
+    auto snapshot = sampler.snapshot_and_decay(0.8);
+    CHECK(snapshot.size() == 2);
+    CHECK(snapshot[0].key == hot_a);
+    CHECK(snapshot[0].counter == 10);
+
+    auto decayed_snapshot = sampler.snapshot();
+    CHECK(decayed_snapshot.size() == 2);
+    CHECK(decayed_snapshot[0].key == hot_a);
+    CHECK(decayed_snapshot[0].counter == 8);
+    CHECK(decayed_snapshot[1].key == hot_b);
+    CHECK(decayed_snapshot[1].counter == 0);
+
+    auto next_counter = sampler.record_sample(hot_a, 11);
+    CHECK(next_counter == 9);
+
+    auto next_snapshot = sampler.snapshot();
+    CHECK(next_snapshot[0].key == hot_a);
+    CHECK(next_snapshot[0].counter == 9);
+}
+
+void test_sampler_zero_decay_matches_clear_behavior() {
+    star::GradusHotSampler sampler(2, 16, 2);
+
+    star::GradusHotKey hot_a = make_hot_key(1);
+
+    sampler.record_sample(hot_a, 11);
+    sampler.record_sample(hot_a, 11);
+
+    auto snapshot = sampler.snapshot_and_decay(0);
+    CHECK(snapshot.size() == 1);
+    CHECK(sampler.size() == 0);
+
+    auto next_counter = sampler.record_sample(hot_a, 11);
+    CHECK(next_counter == 1);
+}
+
+void test_context_defaults_to_gradus_sample_decay() {
+    star::Context context;
+    CHECK(context.gradus_hotset_sample_decay_factor == 0.8);
+}
+
 void test_sampler_clear_resets_sketch_counts() {
     star::GradusHotSampler sampler(2, 16, 2);
 
@@ -392,9 +444,14 @@ class GradusHotScanTestTable : public star::ITable {
 
     void set_local_tid(std::uint64_t tid) { metadata.store_tid(tid); }
 
-    std::size_t local_owner() {
+    std::size_t local_ownership_count() {
         std::shared_lock lock(metadata);
-        return metadata.get_owner();
+        return metadata.ownership_count();
+    }
+
+    bool local_is_shared() {
+        std::shared_lock lock(metadata);
+        return metadata.is_shared();
     }
 
     void reset_search_count() { search_count.store(0, std::memory_order_relaxed); }
@@ -1099,10 +1156,16 @@ void test_rebuild_preserves_local_table_ownership() {
     star::HashPartitioner partitioner(0, 1);
     runtime.maybe_rebuild_hotset(context, db, partitioner, [] {});
 
-    CHECK(db.table.local_owner() == context.coordinator_id);
-
     auto* hotset = runtime.hotset();
     CHECK(hotset != nullptr);
+    CHECK(db.table.local_ownership_count() == 0);
+    CHECK(db.table.local_is_shared());
+    auto* hot_entry = hotset->find(hot_key);
+    CHECK(hot_entry != nullptr);
+    {
+        std::shared_lock latch(hot_entry->hot_metadata());
+        CHECK(hot_entry->hot_metadata().has_ownership(context.coordinator_id));
+    }
     delete hotset;
     sample_buffer->~GradusHotSample();
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer);
@@ -1751,6 +1814,9 @@ void test_remove_response_decrements_pending_response() {
 
 int main() {
     test_sampler_tracks_top_keys();
+    test_sampler_decay_scales_entries_and_sketch_counts();
+    test_sampler_zero_decay_matches_clear_behavior();
+    test_context_defaults_to_gradus_sample_decay();
     test_sampler_clear_resets_sketch_counts();
     test_hotset_supports_parallel_insert_and_readback();
     test_hotset_does_not_grow_past_declared_capacity();

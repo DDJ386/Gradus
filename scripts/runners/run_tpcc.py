@@ -28,6 +28,7 @@ def run_tpcc(
     gradus_hotset_size: int = 1024,
     gradus_hotset_sketch_width: int = 2048,
     gradus_hotset_sketch_depth: int = 4,
+    gradus_hotset_sample_decay_factor: float = 0.8,
     gradus_hotset_reuse_difference_rate: float = 0.05,
     debug: bool = False,
     extra_args: list[str] | None = None,
@@ -60,6 +61,7 @@ def run_tpcc(
         f"--gradus_hotset_size={gradus_hotset_size}",
         f"--gradus_hotset_sketch_width={gradus_hotset_sketch_width}",
         f"--gradus_hotset_sketch_depth={gradus_hotset_sketch_depth}",
+        f"--gradus_hotset_sample_decay_factor={gradus_hotset_sample_decay_factor}",
         f"--gradus_hotset_reuse_difference_rate={gradus_hotset_reuse_difference_rate}",
     ]
     cmd.extend(extra_args or [])
@@ -81,6 +83,7 @@ def run_tpcc(
         gradus_hotset_size=gradus_hotset_size,
         gradus_hotset_sketch_width=gradus_hotset_sketch_width,
         gradus_hotset_sketch_depth=gradus_hotset_sketch_depth,
+        gradus_hotset_sample_decay_factor=gradus_hotset_sample_decay_factor,
     )
 
     launch_processes(

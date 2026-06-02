@@ -413,6 +413,19 @@ class GradusCountMinSketch {
         }
     }
 
+    void decay(double factor) {
+        CHECK(factor >= 0 && factor <= 1);
+        if (factor == 0) {
+            clear();
+            return;
+        }
+        for (std::size_t i = 0; i < width * depth; ++i) {
+            const auto current = counters[i].load(std::memory_order_relaxed);
+            counters[i].store(static_cast<uint64_t>(static_cast<double>(current) * factor),
+                              std::memory_order_relaxed);
+        }
+    }
+
   private:
     [[nodiscard]] std::size_t bucket(const GradusHotKey& key, std::size_t row) const {
         std::size_t seed = GradusHotKeyHash{}(key);
@@ -482,14 +495,25 @@ class GradusHotSampler {
         return copy;
     }
 
-    [[nodiscard]] std::vector<GradusHotSample> snapshot_and_clear() {
+    [[nodiscard]] std::vector<GradusHotSample> snapshot_and_decay(double factor) {
         std::lock_guard lock(mtx);
+        CHECK(factor >= 0 && factor <= 1);
         auto copy = sorted_entries_locked();
-        entries.clear();
-        positions.clear();
-        sketch.clear();
+        if (factor == 0) {
+            entries.clear();
+            positions.clear();
+            sketch.clear();
+            return copy;
+        }
+
+        for (auto& entry : entries) {
+            entry.counter = static_cast<uint64_t>(static_cast<double>(entry.counter) * factor);
+        }
+        sketch.decay(factor);
         return copy;
     }
+
+    [[nodiscard]] std::vector<GradusHotSample> snapshot_and_clear() { return snapshot_and_decay(0); }
 
     const std::vector<GradusHotSample>& get_entries() const { return entries; }
 
@@ -961,7 +985,7 @@ class GradusHotRuntime {
         GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
 
         // stage1: all samplers publish their samples and wait for each other
-        auto samples = sampler.snapshot_and_clear();
+        auto samples = sampler.snapshot_and_decay(context.gradus_hotset_sample_decay_factor);
         auto* shared_state = gradus_hot_shared_state;
         shared_state->publish_samples_or_reuse(context.coordinator_id, old_hotset, samples,
                                                context.gradus_hotset_reuse_difference_rate);

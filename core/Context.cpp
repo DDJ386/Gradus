@@ -88,6 +88,8 @@ DEFINE_uint64(gradus_hotset_heap_capacity, 1024, "maximum sampled hot keys per p
 DEFINE_uint64(gradus_hotset_size, 1024, "maximum entries in the rebuilt global Gradus hot set");
 DEFINE_uint64(gradus_hotset_sketch_width, 2048, "count-min sketch width for Gradus hot-key sampling");
 DEFINE_uint64(gradus_hotset_sketch_depth, 4, "count-min sketch depth for Gradus hot-key sampling");
+DEFINE_double(gradus_hotset_sample_decay_factor, 0.8,
+              "factor for decaying Gradus hot-key samples after each hot-set rebuild");
 DEFINE_double(gradus_hotset_reuse_difference_rate, 0.05,
               "maximum Gradus hot-set sample difference rate that lets a host reuse the previous hotset");
 
@@ -166,6 +168,7 @@ void setup_context(Context& context) {
     context.gradus_hotset_size = FLAGS_gradus_hotset_size;
     context.gradus_hotset_sketch_width = FLAGS_gradus_hotset_sketch_width;
     context.gradus_hotset_sketch_depth = FLAGS_gradus_hotset_sketch_depth;
+    context.gradus_hotset_sample_decay_factor = FLAGS_gradus_hotset_sample_decay_factor;
     context.gradus_hotset_reuse_difference_rate = FLAGS_gradus_hotset_reuse_difference_rate;
 }
 }; // namespace star
