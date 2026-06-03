@@ -431,6 +431,7 @@ def plot_remote_ratio_hotset_throughput(
 def plot_remote_ratio_hotset_size_throughput(
     host_num: int,
     worker_num: int,
+    partition_num: int,
     records: list[TPCCRecord],
     output_dir: str | os.PathLike,
     hotset_sample_probability: float,
@@ -444,7 +445,7 @@ def plot_remote_ratio_hotset_size_throughput(
     def matches_fixed_config(record: TPCCRecord) -> bool:
         if record.protocol != "Gradus":
             return False
-        if record.host_num != host_num or record.worker_num != worker_num:
+        if record.host_num != host_num or record.worker_num != worker_num or record.partition_num != partition_num:
             return False
         if hotset_heap_capacity_set is not None and record.gradus_hotset_heap_capacity not in hotset_heap_capacity_set:
             return False
@@ -525,9 +526,10 @@ if __name__ == "__main__":
     records: list[TPCCRecord] = parse_log_files(args.log_dir)
 
     plot_remote_ratio_hotset_size_throughput(
-        8,
-        2,
-        records,
+        host_num=8,
+        worker_num=3,
+        partition_num=24,
+        records=records,
         output_dir=args.output_dir,
         hotset_sample_probability=0.25,
         hotset_window_ms=5000,
