@@ -25,7 +25,6 @@ bool warmed_up = true;
 
 DECLARE_int32(host_num);
 DECLARE_uint64(gradus_hotset_heap_capacity);
-DECLARE_uint64(gradus_hotset_size);
 
 namespace {
 
@@ -180,11 +179,9 @@ void test_context_defaults_to_gradus_sample_decay() {
 void test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count() {
     const auto old_host_num = FLAGS_host_num;
     const auto old_heap_capacity = FLAGS_gradus_hotset_heap_capacity;
-    const auto old_hotset_size = FLAGS_gradus_hotset_size;
 
     FLAGS_host_num = 3;
     FLAGS_gradus_hotset_heap_capacity = 7;
-    FLAGS_gradus_hotset_size = 1;
 
     star::Context context;
     star::setup_context(context);
@@ -195,7 +192,6 @@ void test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count() {
 
     FLAGS_host_num = old_host_num;
     FLAGS_gradus_hotset_heap_capacity = old_heap_capacity;
-    FLAGS_gradus_hotset_size = old_hotset_size;
 }
 
 void test_sampler_clear_resets_sketch_counts() {
