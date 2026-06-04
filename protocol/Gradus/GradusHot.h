@@ -1,6 +1,7 @@
 #pragma once
 
 #include "common/CXLMemory.h"
+#include "common/parallel_hashmap/phmap.h"
 #include "common/SpinLock.h"
 #include "common/Time.h"
 #include "protocol/Gradus/GradusMetadata.h"
@@ -16,7 +17,6 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <iomanip>
 #include <immintrin.h>
 #include <limits>
 #include <map>
@@ -655,148 +655,37 @@ class GradusHotSet {
     GradusHotSet() : GradusHotSet(0) {}
 
     explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {
-        const auto total_capacity = next_power_of_two(std::max(kShardCount, std::max(1ul, capacity_hint) * 2));
-        const auto shard_capacity = std::max(1ul, total_capacity / kShardCount);
-        for (auto& shard : shards) {
-            shard.init(shard_capacity);
+        if (capacity_hint > 0) {
+            entries.reserve(capacity_hint);
         }
     }
 
-    ~GradusHotSet() {
-        for (auto& shard : shards) {
-            shard.destroy();
-        }
-    }
+    ~GradusHotSet() = default;
 
-    GradusHotEntry* find(const GradusHotKey& key) { return shard_for(key).find(key); }
-
-    bool insert(const GradusHotKey& key, const GradusHotEntry& entry) {
-        return shard_for(key).insert(key, entry, size_, max_size_);
-    }
-
-    [[nodiscard]] std::size_t size() const { return size_.load(std::memory_order_acquire); }
-
-  private:
-    static constexpr std::size_t kShardCount = 64;
-    static constexpr std::size_t kShardHashBits = std::countr_zero(kShardCount);
-    static constexpr std::uint8_t kEmpty = 0;
-    static constexpr std::uint8_t kFull = 1;
-    static_assert((1ul << kShardHashBits) == kShardCount);
-
-    struct Bucket {
-        std::atomic<std::uint8_t> state{kEmpty};
-        GradusHotKey key;
-        GradusHotEntry entry;
-    };
-
-    class Shard {
-      public:
-        Shard() = default;
-        Shard(const Shard&) = delete;
-        Shard& operator=(const Shard&) = delete;
-
-        void init(const std::size_t capacity) {
-            CHECK(capacity > 0);
-            CHECK((capacity & (capacity - 1)) == 0); // capacity must be a power of two
-            capacity_ = capacity;
-            buckets = std::make_unique<Bucket[]>(capacity_);
-        }
-
-        void destroy() {
-            buckets.reset();
-            capacity_ = 0;
-            size_.store(0, std::memory_order_relaxed);
-        }
-
-        GradusHotEntry* find(const GradusHotKey& key) {
-            if (buckets == nullptr) {
-                return nullptr;
-            }
-
-            const auto start = bucket_index(key);
-            for (std::size_t probe = 0; probe < capacity_; ++probe) {
-                auto& bucket = buckets[(start + probe) & (capacity_ - 1)];
-                const auto state = bucket.state.load(std::memory_order_acquire);
-                if (state == kEmpty) {
-                    return nullptr;
-                }
-                if (state == kFull && bucket.key == key) {
-                    return &bucket.entry;
-                }
-            }
+    GradusHotEntry* find(const GradusHotKey& key) {
+        auto it = entries.find(key);
+        if (it == entries.end()) {
             return nullptr;
         }
+        return &it->second;
+    }
 
-        bool insert(const GradusHotKey& key, const GradusHotEntry& entry, std::atomic<std::size_t>& total_size,
-                    const std::size_t max_size) {
-            std::lock_guard<SpinLock> guard(lock);
-            if (buckets == nullptr || max_size == 0 || size_.load(std::memory_order_relaxed) == capacity_) {
-                return false;
-            }
-
-            const auto start = bucket_index(key);
-            for (std::size_t probe = 0; probe < capacity_; ++probe) {
-                auto& bucket = buckets[(start + probe) & (capacity_ - 1)];
-                const auto state = bucket.state.load(std::memory_order_acquire);
-                if (state == kFull) {
-                    if (bucket.key == key) {
-                        return false;
-                    }
-                    continue;
-                }
-
-                auto current_size = total_size.load(std::memory_order_relaxed);
-                while (true) {
-                    if (current_size >= max_size) {
-                        return false;
-                    }
-                    if (total_size.compare_exchange_weak(current_size, current_size + 1, std::memory_order_acq_rel,
-                                                         std::memory_order_relaxed)) {
-                        break;
-                    }
-                }
-
-                bucket.key = key;
-                bucket.entry = entry;
-                bucket.state.store(kFull, std::memory_order_release);
-                size_.fetch_add(1, std::memory_order_relaxed);
-                return true;
-            }
+    bool insert(const GradusHotKey& key, const GradusHotEntry& entry) {
+        if (max_size_ == 0 || entries.size() >= max_size_) {
             return false;
         }
-
-        [[nodiscard]] std::size_t size() const { return size_.load(std::memory_order_acquire); }
-
-      private:
-        [[nodiscard]] std::size_t bucket_index(const GradusHotKey& key) const {
-            return (GradusHotKeyHash{}(key) >> kShardHashBits) & (capacity_ - 1);
+        auto [_, inserted] = entries.emplace(key, entry);
+        if (!inserted) {
+            return false;
         }
-
-      private:
-        std::unique_ptr<Bucket[]> buckets;
-        std::size_t capacity_{0};
-        std::atomic<std::size_t> size_{0};
-        SpinLock lock;
-    };
-
-    static std::size_t next_power_of_two(std::size_t value) {
-        CHECK(value > 0);
-        value--;
-        for (std::size_t shift = 1; shift < sizeof(std::size_t) * 8; shift <<= 1) {
-            value |= value >> shift;
-        }
-        return value + 1;
+        return true;
     }
 
-    Shard& shard_for(const GradusHotKey& key) { return shards[GradusHotKeyHash{}(key) & (kShardCount - 1)]; }
+    [[nodiscard]] std::size_t size() const { return entries.size(); }
 
-    const Shard& shard_for(const GradusHotKey& key) const {
-        return shards[GradusHotKeyHash{}(key) & (kShardCount - 1)];
-    }
-
-    std::array<Shard, kShardCount> shards;
+  private:
+    phmap::flat_hash_map<GradusHotKey, GradusHotEntry, GradusHotKeyHash> entries;
     std::size_t max_size_{0};
-    std::atomic<std::size_t> size_{0};
 };
 
 class GradusHotSharedState {
