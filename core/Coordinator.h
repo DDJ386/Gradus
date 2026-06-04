@@ -50,6 +50,7 @@ class Coordinator {
 
         // init Hotset
         initHotsetRuntime(context);
+        initHotsetRebuildThread(db, context);
 
         // init logger
         initLogger(context);
@@ -175,6 +176,9 @@ class Coordinator {
             std::this_thread::yield();
         }
         LOG(INFO) << "Start signal received, begin collecting stats.";
+        if (gradus_hot_rebuild_thread != nullptr) {
+            gradus_hot_rebuild_thread->start();
+        }
 
         // run timeToRun seconds
         auto timeToRun = context.time_to_run, warmup = context.time_to_warmup, cooldown = context.time_to_cooldown;
@@ -382,6 +386,11 @@ class Coordinator {
                   << 100.0 * total_remote_access_with_req / total_remote_access << "%)"
                   << ", data_move_in: " << total_data_move_in << ", data_move_out: " << total_data_move_out;
 
+        if (gradus_hot_rebuild_thread != nullptr) {
+            gradus_hot_rebuild_thread->stop();
+            gradus_hot_rebuild_thread->join();
+        }
+
         workerStopFlag.store(true);
 
         for (auto i = 0u; i < threads.size(); i++) {
@@ -505,6 +514,13 @@ class Coordinator {
         }
 
         LOG(INFO) << "Hotset in Coordinator " << id << " initialized.";
+    }
+
+    template <class Database, class Context> void initHotsetRebuildThread(Database& db, Context& context) {
+        if (context.protocol != "Gradus" || context.gradus_hot_runtime == nullptr) {
+            return;
+        }
+        gradus_hot_rebuild_thread = std::make_unique<GradusHotRebuildThread>(id, db, context);
     }
 
     template <class Context> void initLogger(Context& context) {
@@ -802,6 +818,7 @@ class Coordinator {
     std::vector<std::vector<Socket>> inSockets, outSockets;
     std::atomic<bool> workerStopFlag, ioStopFlag;
     std::vector<std::shared_ptr<Worker>> workers;
+    std::unique_ptr<GradusHotRebuildThread> gradus_hot_rebuild_thread;
     std::vector<std::unique_ptr<IncomingDispatcher>> iDispatchers;
     std::vector<std::unique_ptr<OutgoingDispatcher>> oDispatchers;
     LockfreeQueue<Message*> in_queue, out_queue;

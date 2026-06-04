@@ -45,7 +45,7 @@ class IncomingDispatcher {
     }
 
     void start() {
-        star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 1, context.worker_num + group_id, context.coordinator_num, context.coordinator_id);
+        star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2, context.worker_num + group_id, context.coordinator_num, context.coordinator_id);
         
         auto numCoordinators = context.coordinator_num;
         auto numWorkers = context.worker_num;

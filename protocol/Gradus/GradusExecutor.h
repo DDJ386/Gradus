@@ -493,7 +493,7 @@ template <class Workload> class GradusExecutor : public Worker {
     void start() override {
         LOG(INFO) << "Executor " << id << " starts.";
 
-        init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 1, id, context.coordinator_num,
+        init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2, id, context.coordinator_num,
                                        context.coordinator_id);
 
         // init per-thread EBR metadata
@@ -712,11 +712,7 @@ template <class Workload> class GradusExecutor : public Worker {
         if (runtime == nullptr) {
             return;
         }
-        if (id == 0) {
-            runtime->maybe_rebuild_hotset(context, db, *partitioner, [this]() { this->process_request(); });
-        } else {
-            runtime->wait_if_rebuilding(id, [this]() { this->process_request(); });
-        }
+        runtime->wait_if_rebuilding(id, [this]() { this->process_request(); });
     }
 
     void sample_committed_transaction(TransactionType& txn) {

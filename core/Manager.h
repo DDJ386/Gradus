@@ -246,7 +246,7 @@ class Manager : public Worker {
     }
 
     void start() override {
-        star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 1,
+        star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2,
                                              context.worker_num + context.io_thread_num, context.coordinator_num,
                                              context.coordinator_id);
         if (coordinator_id == 0) {

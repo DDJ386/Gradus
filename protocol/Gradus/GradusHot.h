@@ -4,6 +4,7 @@
 #include "common/parallel_hashmap/phmap.h"
 #include "common/SpinLock.h"
 #include "common/Time.h"
+#include "core/Partitioner.h"
 #include "protocol/Gradus/GradusMetadata.h"
 
 #include <glog/logging.h>
@@ -1010,7 +1011,7 @@ class GradusHotRuntime {
         // stage3: all samplers block workers before touching table metadata for the new hotset
         blocked_workers.store(0, std::memory_order_release);
         blocking.store(true, std::memory_order_release);
-        while (blocked_workers.load(std::memory_order_acquire) < worker_num - 1) {
+        while (blocked_workers.load(std::memory_order_acquire) < worker_num) {
             while_waiting();
         }
 
@@ -1105,19 +1106,13 @@ class GradusHotRuntime {
         auto* new_hotset = new GradusHotSet(context.gradus_hotset_size);
         for (const auto& candidate : candidates) {
             auto* metadata = shared_state->metadata_slot(candidate.owner, candidate.slot);
-            void* value = nullptr;
             const auto value_offset = shared_state->hot_value_offset(candidate.owner, candidate.slot);
-            if (value_offset != 0) {
-                value = cxl_offset_to_pointer(value_offset);
-            }
+            void* value = value_offset != 0 ? cxl_offset_to_pointer(value_offset) : nullptr;
             if (!new_hotset->insert(candidate.key, GradusHotEntry(metadata, value))) {
                 delete new_hotset;
                 CHECK(false) << "failed to insert deterministic hot candidate";
             }
         }
-
-        const auto hotset_populated_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, hotset_populated_epoch, while_waiting);
 
         // stage6: the initialized local hotset is published and workers are unblocked
         current_hotset.store(new_hotset, std::memory_order_release);
@@ -1131,7 +1126,7 @@ class GradusHotRuntime {
 
     template <typename WaitCallback> void wait_if_rebuilding(std::size_t worker_id, WaitCallback&& while_waiting) {
         CHECK(worker_id < MAX_WORKERS);
-        if (worker_id == 0 || !blocking.load(std::memory_order_acquire)) {
+        if (!blocking.load(std::memory_order_acquire)) {
             return;
         }
 
@@ -1144,6 +1139,13 @@ class GradusHotRuntime {
 
     GradusHotSet* hotset() const { return current_hotset.load(std::memory_order_acquire); }
 
+    template <typename WaitCallback> void shutdown_rebuild_thread(std::size_t coordinator_id, WaitCallback&& while_waiting) {
+        if (gradus_hot_shared_state == nullptr) {
+            return;
+        }
+        gradus_hot_shared_state->barrier(coordinator_id, std::numeric_limits<uint64_t>::max(), while_waiting);
+    }
+
   private:
     static constexpr std::size_t MAX_WORKERS = 256;
 
@@ -1155,6 +1157,67 @@ class GradusHotRuntime {
     std::atomic<std::size_t> blocked_workers{0};
     std::atomic<GradusHotSet*> current_hotset{nullptr};
     GradusHotSharedState* gradus_hot_shared_state = nullptr;
+};
+
+class GradusHotRebuildThread {
+  public:
+    template <typename DatabaseType, typename ContextType>
+    GradusHotRebuildThread(std::size_t coordinator_id, DatabaseType& db, ContextType& context) {
+        const auto thread_count = context.worker_num + context.io_thread_num + 2;
+        const auto thread_id = context.worker_num + context.io_thread_num + 1;
+        const auto coordinator_num = context.coordinator_num;
+        auto partitioner = std::shared_ptr<Partitioner>(
+            PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num)
+                .release());
+        run_loop = [this, &db, &context, partitioner, thread_count, thread_id, coordinator_num, coordinator_id] {
+            init_cxlalloc_for_given_thread(thread_count, thread_id, coordinator_num, coordinator_id);
+            LOG(INFO) << "Gradus hotset rebuild thread starts.";
+
+            while (!stop_requested.load(std::memory_order_acquire)) {
+                auto* runtime = context.gradus_hot_runtime;
+                if (runtime != nullptr && !partitioner->is_backup()) {
+                    runtime->maybe_rebuild_hotset(context, db, *partitioner, [] { std::this_thread::yield(); });
+                }
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+
+            if (auto* runtime = context.gradus_hot_runtime; runtime != nullptr) {
+                runtime->shutdown_rebuild_thread(coordinator_id, [] { std::this_thread::yield(); });
+            }
+
+            LOG(INFO) << "Gradus hotset rebuild thread exits.";
+        };
+    }
+
+    GradusHotRebuildThread(const GradusHotRebuildThread&) = delete;
+    GradusHotRebuildThread& operator=(const GradusHotRebuildThread&) = delete;
+
+    ~GradusHotRebuildThread() {
+        stop();
+        join();
+    }
+
+    void start() {
+        CHECK(run_loop != nullptr);
+        CHECK(!thread.joinable());
+        stop_requested.store(false, std::memory_order_release);
+        thread = std::thread(run_loop);
+    }
+
+    void stop() { stop_requested.store(true, std::memory_order_release); }
+
+    void join() {
+        if (thread.joinable()) {
+            thread.join();
+        }
+    }
+
+    std::thread& native_thread() { return thread; }
+
+  private:
+    std::atomic<bool> stop_requested{false};
+    std::thread thread;
+    std::function<void()> run_loop;
 };
 
 } // namespace star
