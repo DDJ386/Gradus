@@ -1028,7 +1028,7 @@ void test_rebuild_initializes_local_hot_entry_tid_to_zero() {
     delete hotset;
 }
 
-void test_rebuild_resets_existing_hot_entry_tid() {
+void test_rebuild_preserves_existing_hot_entry_metadata() {
     ensure_cxlalloc_initialized();
 
     GradusHotScanTestDatabase db;
@@ -1055,7 +1055,8 @@ void test_rebuild_resets_existing_hot_entry_tid() {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
     maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
 
-    auto* old_entry = runtime.hotset()->find(hot_key);
+    auto* first_hotset = runtime.hotset();
+    auto* old_entry = first_hotset->find(hot_key);
     CHECK(old_entry != nullptr);
     auto old_hot_value = star::CXLHWccAllocator<std::uint64_t>::allocate(1);
     *old_hot_value = 777;
@@ -1077,7 +1078,7 @@ void test_rebuild_resets_existing_hot_entry_tid() {
     auto* new_entry = new_hotset->find(hot_key);
     CHECK(new_entry != nullptr);
     CHECK(new_entry->value == old_hot_value.get());
-    CHECK(new_entry->hot_metadata().load_tid() == 0);
+    CHECK(new_entry->hot_metadata().load_tid() == 41);
     {
         std::shared_lock latch(new_entry->hot_metadata());
         CHECK(new_entry->hot_metadata().has_ownership(0));
@@ -1171,6 +1172,166 @@ void test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot() 
     CHECK(db.table.get_search_count() == 1);
 
     delete first_hotset;
+}
+
+void test_rebuild_extends_old_hotset_when_union_fits_capacity() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_hotset_heap_capacity = 3;
+    context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
+
+    star::GradusHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
+
+    star::GradusHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
+                                   kTestSampleRingCapacity, &shared_state, context.coordinator_id);
+    const auto hot_key = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
+    const auto new_hot_key = make_hot_key(GradusHotScanTestTable::kKey + 1, GradusHotScanTestTable::kTableId);
+    star::HashPartitioner partitioner(0, 1);
+
+    runtime.enqueue_sample(0, hot_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* first_hotset = runtime.hotset();
+    CHECK(first_hotset != nullptr);
+    auto* first_entry = first_hotset->find(hot_key);
+    CHECK(first_entry != nullptr);
+    CHECK(first_entry->metadata == shared_state.metadata_slot(0, 0));
+
+    runtime.enqueue_sample(0, hot_key, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, new_hot_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    CHECK(runtime.hotset() == first_hotset);
+    CHECK(first_hotset->size() == 2);
+    auto* retained_entry = first_hotset->find(hot_key);
+    CHECK(retained_entry != nullptr);
+    CHECK(retained_entry->metadata == shared_state.metadata_slot(0, 0));
+    auto* inserted_entry = first_hotset->find(new_hot_key);
+    CHECK(inserted_entry != nullptr);
+    CHECK(inserted_entry->metadata == shared_state.metadata_slot(0, 1));
+
+    delete first_hotset;
+}
+
+void test_rebuild_replacement_recycles_removed_candidate_slot() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_hotset_heap_capacity = 2;
+    context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
+    context.gradus_hotset_sample_decay_factor = 0;
+
+    star::GradusHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
+    star::GradusHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
+                                   kTestSampleRingCapacity, &shared_state, context.coordinator_id);
+
+    const auto old_a = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
+    const auto old_b = make_hot_key(GradusHotScanTestTable::kKey + 1, GradusHotScanTestTable::kTableId);
+    const auto new_c = make_hot_key(GradusHotScanTestTable::kKey + 2, GradusHotScanTestTable::kTableId);
+    star::HashPartitioner partitioner(0, 1);
+
+    runtime.enqueue_sample(0, old_a, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, old_b, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* first_hotset = runtime.hotset();
+    CHECK(first_hotset != nullptr);
+    CHECK(first_hotset->find(old_a)->metadata == shared_state.metadata_slot(0, 0));
+    CHECK(first_hotset->find(old_b)->metadata == shared_state.metadata_slot(0, 1));
+
+    runtime.enqueue_sample(0, old_b, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, new_c, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* second_hotset = runtime.hotset();
+    CHECK(second_hotset != nullptr);
+    CHECK(second_hotset != first_hotset);
+    CHECK(second_hotset->find(old_a) == nullptr);
+    CHECK(second_hotset->find(old_b)->metadata == shared_state.metadata_slot(0, 1));
+    CHECK(second_hotset->find(new_c)->metadata == shared_state.metadata_slot(0, 0));
+
+    delete second_hotset;
+}
+
+void test_rebuild_replacement_reinserts_leftover_removed_candidates() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_hotset_heap_capacity = 3;
+    context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
+    context.gradus_hotset_sample_decay_factor = 0;
+
+    star::GradusHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
+    star::GradusHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
+                                   kTestSampleRingCapacity, &shared_state, context.coordinator_id);
+
+    const auto old_a = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
+    const auto old_b = make_hot_key(GradusHotScanTestTable::kKey + 1, GradusHotScanTestTable::kTableId);
+    const auto old_c = make_hot_key(GradusHotScanTestTable::kKey + 2, GradusHotScanTestTable::kTableId);
+    const auto new_d = make_hot_key(GradusHotScanTestTable::kKey + 3, GradusHotScanTestTable::kTableId);
+    star::HashPartitioner partitioner(0, 1);
+
+    runtime.enqueue_sample(0, old_a, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, old_b, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, old_c, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* first_hotset = runtime.hotset();
+    CHECK(first_hotset != nullptr);
+    CHECK(first_hotset->find(old_a)->metadata == shared_state.metadata_slot(0, 0));
+    CHECK(first_hotset->find(old_b)->metadata == shared_state.metadata_slot(0, 1));
+    CHECK(first_hotset->find(old_c)->metadata == shared_state.metadata_slot(0, 2));
+
+    runtime.enqueue_sample(0, new_d, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* second_hotset = runtime.hotset();
+    CHECK(second_hotset != nullptr);
+    CHECK(second_hotset != first_hotset);
+    CHECK(second_hotset->size() == 3);
+    CHECK(second_hotset->find(old_a) == nullptr);
+    CHECK(second_hotset->find(old_b)->metadata == shared_state.metadata_slot(0, 1));
+    CHECK(second_hotset->find(old_c)->metadata == shared_state.metadata_slot(0, 2));
+    CHECK(second_hotset->find(new_d)->metadata == shared_state.metadata_slot(0, 0));
+
+    delete second_hotset;
 }
 
 void test_rebuild_reuse_difference_rate_comes_from_context() {
@@ -2031,9 +2192,12 @@ int main() {
     test_remote_rebuild_uses_owner_published_shared_slots();
     test_rebuild_blocks_workers_before_populating_new_hotset();
     test_rebuild_initializes_local_hot_entry_tid_to_zero();
-    test_rebuild_resets_existing_hot_entry_tid();
+    test_rebuild_preserves_existing_hot_entry_metadata();
     test_rebuild_skips_hotset_switch_when_samples_match_existing_buffer();
     test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot();
+    test_rebuild_extends_old_hotset_when_union_fits_capacity();
+    test_rebuild_replacement_recycles_removed_candidate_slot();
+    test_rebuild_replacement_reinserts_leftover_removed_candidates();
     test_rebuild_reuse_difference_rate_comes_from_context();
     test_rebuild_binds_hotset_size_to_heap_capacity_times_host_count();
     test_worker_sample_ring_overwrites_oldest_candidates();
