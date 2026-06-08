@@ -732,7 +732,7 @@ template <class Workload> class GradusExecutor : public Worker {
                 return;
             }
             GradusHotKey hot_key(rw_key.get_key(), table->key_size(), rw_key.get_table_id());
-            runtime->record_sample(hot_key, rw_key.get_partition_id());
+            runtime->enqueue_sample(id, hot_key, rw_key.get_partition_id());
         };
 
         for (const auto& read_key : txn.readSet) {

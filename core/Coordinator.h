@@ -178,6 +178,7 @@ class Coordinator {
         LOG(INFO) << "Start signal received, begin collecting stats.";
         if (gradus_hot_rebuild_thread != nullptr) {
             gradus_hot_rebuild_thread->start();
+            pin_thread_to_core(gradus_hot_rebuild_thread->native_thread());
         }
 
         // run timeToRun seconds
@@ -503,14 +504,14 @@ class Coordinator {
             context.gradus_hot_runtime =
                 new GradusHotRuntime(context.worker_num, context.gradus_hotset_heap_capacity,
                                      context.gradus_hotset_sketch_width, context.gradus_hotset_sketch_depth,
-                                     context.gradus_hotset_heap_shard_count, state);
+                                     context.gradus_hotset_sample_ring_capacity, state, context.coordinator_id);
         } else {
             auto* state = reinterpret_cast<GradusHotSharedState*>(
                 wait_and_retrieve_cxl_shared_data(cxl_gradus_hot_state_root_index));
             context.gradus_hot_runtime =
                 new GradusHotRuntime(context.worker_num, context.gradus_hotset_heap_capacity,
                                      context.gradus_hotset_sketch_width, context.gradus_hotset_sketch_depth,
-                                     context.gradus_hotset_heap_shard_count, state);
+                                     context.gradus_hotset_sample_ring_capacity, state, context.coordinator_id);
         }
 
         LOG(INFO) << "Hotset in Coordinator " << id << " initialized.";

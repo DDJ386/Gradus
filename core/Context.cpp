@@ -85,9 +85,12 @@ DEFINE_string(pre_migrate, "None", "what tuples to pre-migrate?");
 DEFINE_double(gradus_hotset_sample_probability, 0.0, "probability of sampling an invalidate for the Gradus hot set");
 DEFINE_uint64(gradus_hotset_window_ms, 1000, "sampling window for the Gradus hot set in milliseconds");
 DEFINE_uint64(gradus_hotset_heap_capacity, 1024, "maximum sampled hot keys per primary node");
+DEFINE_uint64(gradus_hotset_sample_ring_capacity, 128,
+              "per-worker Gradus hot-key sample ring capacity before overwriting unread samples");
 DEFINE_uint64(gradus_hotset_sketch_width, 2048, "count-min sketch width for Gradus hot-key sampling");
 DEFINE_uint64(gradus_hotset_sketch_depth, 4, "count-min sketch depth for Gradus hot-key sampling");
-DEFINE_uint64(gradus_hotset_heap_shard_count, 64, "number of hash shards for the Gradus hot-key sample heaps");
+DEFINE_uint64(gradus_hotset_heap_shard_count, 64,
+              "legacy Gradus hot-key sample heap shard count; ignored by the single-writer sampler");
 DEFINE_double(gradus_hotset_sample_decay_factor, 0.8,
               "factor for decaying Gradus hot-key samples after each hot-set rebuild");
 DEFINE_double(gradus_hotset_reuse_difference_rate, 0.05,
@@ -166,6 +169,7 @@ void setup_context(Context& context) {
     context.gradus_hotset_window_ms = FLAGS_gradus_hotset_window_ms;
     context.gradus_hotset_heap_capacity = FLAGS_gradus_hotset_heap_capacity;
     context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
+    context.gradus_hotset_sample_ring_capacity = FLAGS_gradus_hotset_sample_ring_capacity;
     context.gradus_hotset_sketch_width = FLAGS_gradus_hotset_sketch_width;
     context.gradus_hotset_sketch_depth = FLAGS_gradus_hotset_sketch_depth;
     context.gradus_hotset_heap_shard_count = FLAGS_gradus_hotset_heap_shard_count;

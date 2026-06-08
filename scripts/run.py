@@ -6,12 +6,12 @@ from .runners.utilities import kill_exps, clear_cxl_memory
 
 
 BASE_TPCC_ARGS = {
-    "partition_num": 8,
+    "partition_num": 16,
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
-    "time_to_run": 30,
-    "time_to_warmup": 15,
+    "time_to_run": 45,
+    "time_to_warmup": 30,
     "time_to_cooldown": 1,
     "use_cxl_transport": True,
     "cxl_trans_entry_size": 512,
@@ -24,13 +24,13 @@ BASE_TPCC_ARGS = {
     "gradus_hotset_sketch_width": 2048,
     "gradus_hotset_sketch_depth": 4,
     "gradus_hotset_sample_decay_factor": 0.5,
-    "gradus_hotset_reuse_difference_rate": 0.2,
+    "gradus_hotset_reuse_difference_rate": 0.1,
     "debug": False,
 }
 
 MATRIX = {
     ("neworder_remote_ratio", "payment_remote_ratio"): [
-        # (0, 0),
+        (0, 0),
         # (10, 15),
         # (20, 30),
         # (30, 45),
@@ -50,7 +50,8 @@ MATRIX = {
         # 0.1,
         # 0.15,
         # 0.25,
-        0.5,
+        # 0.5,
+        0.8
         # 1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
@@ -60,7 +61,7 @@ MATRIX = {
         (131072, 262144),
         # (262144, 524288),
         # (524288, 1048576),
-        (1048576, 2097152),
+        # (1048576, 2097152),
     ],
 }
 
