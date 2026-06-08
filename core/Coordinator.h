@@ -178,7 +178,7 @@ class Coordinator {
         LOG(INFO) << "Start signal received, begin collecting stats.";
         if (gradus_hot_rebuild_thread != nullptr) {
             gradus_hot_rebuild_thread->start();
-            // pin_thread_to_core(gradus_hot_rebuild_thread->native_thread());
+            pin_thread_to_core(gradus_hot_rebuild_thread->native_thread());
         }
 
         // run timeToRun seconds
@@ -796,7 +796,7 @@ class Coordinator {
     }
 
     void pin_thread_to_core(std::thread& t) {
-        static std::atomic<uint64_t> core_id{0 + context.coordinator_id * (context.worker_num + context.io_thread_num)};
+        static std::atomic<uint64_t> core_id{0 + context.coordinator_id * (context.worker_num + context.io_thread_num + 1)};
         LOG(INFO) << "pinned thread to core " << core_id;
         cpu_set_t cpuset;
         CPU_ZERO(&cpuset);

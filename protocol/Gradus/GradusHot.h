@@ -1240,14 +1240,14 @@ class GradusHotRebuildThread {
   public:
     template <typename DatabaseType, typename ContextType>
     GradusHotRebuildThread(std::size_t coordinator_id, DatabaseType& db, ContextType& context) {
-        const auto thread_count = context.worker_num + context.io_thread_num + 2;
         const auto thread_id = context.worker_num + context.io_thread_num + 1;
         const auto coordinator_num = context.coordinator_num;
         auto partitioner = std::shared_ptr<Partitioner>(
             PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num)
                 .release());
-        run_loop = [this, &db, &context, partitioner, thread_count, thread_id, coordinator_num, coordinator_id] {
-            init_cxlalloc_for_given_thread(thread_count, thread_id, coordinator_num, coordinator_id);
+        run_loop = [this, &db, &context, partitioner, thread_id, coordinator_num, coordinator_id] {
+            init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2, thread_id, coordinator_num,
+                                           coordinator_id);
             LOG(INFO) << "Gradus hotset rebuild thread starts.";
 
             while (!stop_requested.load(std::memory_order_acquire)) {

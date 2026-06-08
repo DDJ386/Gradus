@@ -84,7 +84,7 @@ int main(int argc, char* argv[]) {
     check_context(context);
 
     // init cxlalloc
-    star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 1, context.worker_num + context.io_thread_num, context.coordinator_num,
+    star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2, context.worker_num + context.io_thread_num, context.coordinator_num,
                                          context.coordinator_id);
 
     star::ycsb::Database db;
