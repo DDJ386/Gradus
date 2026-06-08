@@ -14,6 +14,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
+#include <immintrin.h>
 #include <list>
 #include <memory>
 #include <mutex>
@@ -29,7 +31,8 @@ class GradusHelper {
 
     GradusHelper(std::size_t coordinator_id) : coordinator_id(coordinator_id) {}
 
-    template <typename MetaDataType> static uint64_t read(MetaDataType& meta, void* dest, const void* src, std::size_t size) {
+    template <typename MetaDataType>
+    static uint64_t read(MetaDataType& meta, void* dest, const void* src, std::size_t size) {
         uint64_t tid = meta.load_tid();
         std::memcpy(dest, src, size);
         return tid;
@@ -61,7 +64,7 @@ class GradusHelper {
         LOG(WARNING) << __func__ << " called but not implemented.";
     }
 
-    static void clflush(const void* addr, uint64_t len) {
+    static void clflush_no_fence(const void* addr, uint64_t len) {
         /*
          * Loop through cache-line-size (typically 64B) aligned chunks
          * covering the given range.
@@ -70,18 +73,26 @@ class GradusHelper {
         for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1); ptr < (uint64_t)addr + len; ptr += cacheline_size) {
             _mm_clflushopt((void*)ptr);
         }
-
-        // make sure clflush completes before memcpy
-        _mm_sfence();
     }
 
-    static void clwb(const void* addr, uint64_t len) {
+    static void clflush(const void* addr, uint64_t len) {
+        clflush_no_fence(addr, len);
+        sfence();
+    }
+
+    static void clwb_no_fence(const void* addr, uint64_t len) {
         constexpr uint64_t cacheline_size = 64;
         for (uint64_t ptr = (uint64_t)addr & ~(cacheline_size - 1); ptr < (uint64_t)addr + len; ptr += cacheline_size) {
             _mm_clwb((void*)ptr);
         }
-        _mm_sfence();
     }
+
+    static void clwb(const void* addr, uint64_t len) {
+        clwb_no_fence(addr, len);
+        sfence();
+    }
+
+    static void sfence() { _mm_sfence(); }
 
   public:
     static constexpr int LOCK_BIT_OFFSET = 63;

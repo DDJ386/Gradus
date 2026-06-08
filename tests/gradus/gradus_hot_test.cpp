@@ -3,14 +3,15 @@
 #include "common/Random.h"
 #include "core/Context.h"
 #include "protocol/Gradus/GradusExecutor.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/Gradus/GradusHot.h"
 #include "protocol/Gradus/GradusTransaction.h"
 
 #include <gflags/gflags.h>
 
-#include <atomic>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -58,11 +59,19 @@ concept HasHotMetadataValidateLockedWrite = requires(const T metadata, uint64_t 
     metadata.validate_locked_write(tid);
 };
 
+template <typename T>
+concept HasNoFenceFlushHelpers = requires(const void* addr, uint64_t len) {
+    T::clflush_no_fence(addr, len);
+    T::clwb_no_fence(addr, len);
+    T::sfence();
+};
+
 static_assert(!HasHotLockMode<star::GradusRWKey>);
 static_assert(!HasHotLockAccessors<star::GradusRWKey>);
 static_assert(!HasHotMetadataValidateRead<star::GradusHotMetadata>);
 static_assert(!HasHotMetadataValidateReadWord<star::GradusHotMetadata>);
 static_assert(!HasHotMetadataValidateLockedWrite<star::GradusHotMetadata>);
+static_assert(HasNoFenceFlushHelpers<star::GradusHelper>);
 
 void ensure_cxlalloc_initialized() {
     static std::once_flag once;
@@ -107,8 +116,8 @@ void maybe_rebuild_hotset_with_workers(star::GradusHotRuntime& runtime, const st
     });
 
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-    while (wait_callbacks.load(std::memory_order_acquire) == 0
-           && !rebuild_returned.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
+    while (wait_callbacks.load(std::memory_order_acquire) == 0 && !rebuild_returned.load(std::memory_order_acquire)
+           && std::chrono::steady_clock::now() < deadline) {
         std::this_thread::yield();
     }
 
@@ -1151,8 +1160,7 @@ void test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot() 
     CHECK(first_hotset->find(hot_key) != nullptr);
     CHECK(db.table.get_search_count() == 1);
 
-    shared_state.sample_buffer(0)[0] =
-        star::GradusHotSample(stale_sample_key, GradusHotScanTestTable::kPartitionId, 1);
+    shared_state.sample_buffer(0)[0] = star::GradusHotSample(stale_sample_key, GradusHotScanTestTable::kPartitionId, 1);
     shared_state.publish_sample_buffer(0, 1);
 
     runtime.enqueue_sample(0, hot_key, GradusHotScanTestTable::kPartitionId);
@@ -1425,9 +1433,8 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     GradusHotNeverMasterPartitioner partitioner;
-    std::thread rebuild_thread([&] {
-        runtime.maybe_rebuild_hotset(context, db, partitioner, [] { std::this_thread::yield(); });
-    });
+    std::thread rebuild_thread(
+        [&] { runtime.maybe_rebuild_hotset(context, db, partitioner, [] { std::this_thread::yield(); }); });
 
     shared_state.barrier(1, 1, [] {});
     std::thread blocked_worker([&] { runtime.wait_if_rebuilding(0, [] {}); });

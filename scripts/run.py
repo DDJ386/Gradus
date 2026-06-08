@@ -50,8 +50,8 @@ MATRIX = {
         # 0.1,
         # 0.15,
         # 0.25,
-        # 0.5,
-        0.8
+        0.5,
+        # 0.8
         # 1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [

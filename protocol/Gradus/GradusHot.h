@@ -5,6 +5,7 @@
 #include "common/Time.h"
 #include "common/parallel_hashmap/phmap.h"
 #include "core/Partitioner.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/Gradus/GradusMetadata.h"
 
 #include <glog/logging.h>
@@ -18,7 +19,6 @@
 #include <cstdint>
 #include <cstring>
 #include <functional>
-#include <immintrin.h>
 #include <limits>
 #include <map>
 #include <memory>
@@ -688,16 +688,16 @@ class GradusHotSharedState {
                           uint64_t value_offset) {
         auto* metadata = metadata_slot(host_id, slot);
         *metadata = GradusHotMetadata(valid, valid ? ownership : 0);
-        clflush(metadata, sizeof(*metadata));
+        GradusHelper::clwb_no_fence(metadata, sizeof(*metadata));
 
         auto* value_offset_ptr = value_offset_slot(host_id, slot);
         *value_offset_ptr = valid ? value_offset : 0;
-        clflush(value_offset_ptr, sizeof(*value_offset_ptr));
+        GradusHelper::clwb_no_fence(value_offset_ptr, sizeof(*value_offset_ptr));
     }
 
     uint64_t hot_value_offset(std::size_t host_id, std::size_t slot) const {
         auto* value_offset_ptr = value_offset_slot(host_id, slot);
-        clflush(value_offset_ptr, sizeof(*value_offset_ptr));
+        GradusHelper::clflush(value_offset_ptr, sizeof(*value_offset_ptr));
         return *value_offset_ptr;
     }
 
@@ -705,11 +705,12 @@ class GradusHotSharedState {
         CHECK(host_id < host_num);
         CHECK(count <= sample_capacity);
         auto* buffer = sample_buffer(host_id);
-        clflush(buffer, sizeof(GradusHotSample) * count);
+        GradusHelper::clwb_no_fence(buffer, sizeof(GradusHotSample) * count);
         sample_counts[host_id].store(count, std::memory_order_release);
-        clflush(&sample_counts[host_id], sizeof(sample_counts[host_id]));
+        GradusHelper::clwb_no_fence(&sample_counts[host_id], sizeof(sample_counts[host_id]));
         sample_reuses[host_id].store(false, std::memory_order_release);
-        clflush(&sample_reuses[host_id], sizeof(sample_reuses[host_id]));
+        GradusHelper::clwb_no_fence(&sample_reuses[host_id], sizeof(sample_reuses[host_id]));
+        GradusHelper::sfence();
     }
 
     bool publish_samples_or_reuse(std::size_t host_id, GradusHotSet* hotset, const GradusHotSample* samples,
@@ -721,21 +722,20 @@ class GradusHotSharedState {
         publish_sample_buffer(host_id, count);
         if (can_reuse) {
             sample_reuses[host_id].store(true, std::memory_order_release);
-            clflush(&sample_reuses[host_id], sizeof(sample_reuses[host_id]));
-            return true;
+            GradusHelper::clwb(&sample_reuses[host_id], sizeof(sample_reuses[host_id]));
         }
-        return false;
+        return can_reuse;
     }
 
     std::size_t sample_count(std::size_t host_id) const {
         CHECK(host_id < host_num);
-        clflush(&sample_counts[host_id], sizeof(sample_counts[host_id]));
+        GradusHelper::clflush(&sample_counts[host_id], sizeof(sample_counts[host_id]));
         return sample_counts[host_id].load(std::memory_order_acquire);
     }
 
     bool all_hosts_reused_samples() const {
         for (std::size_t host = 0; host < host_num; ++host) {
-            clflush(&sample_reuses[host], sizeof(sample_reuses[host]));
+            GradusHelper::clflush(&sample_reuses[host], sizeof(sample_reuses[host]));
             if (!sample_reuses[host].load(std::memory_order_acquire)) {
                 return false;
             }
@@ -746,12 +746,13 @@ class GradusHotSharedState {
     template <typename Callback> void barrier(std::size_t host_id, uint64_t epoch, Callback&& while_waiting) {
         CHECK(host_id < host_num);
         barrier_epochs[host_id].store(epoch, std::memory_order_release);
-        clflush(&barrier_epochs[host_id], sizeof(barrier_epochs[host_id]));
+        GradusHelper::clwb_no_fence(&barrier_epochs[host_id], sizeof(barrier_epochs[host_id]));
+        GradusHelper::sfence();
         bool done = false;
         while (!done) {
             done = true;
             for (std::size_t i = 0; i < host_num; ++i) {
-                clflush(&barrier_epochs[i], sizeof(barrier_epochs[i]));
+                GradusHelper::clflush(&barrier_epochs[i], sizeof(barrier_epochs[i]));
                 if (barrier_epochs[i].load(std::memory_order_acquire) < epoch) {
                     done = false;
                     break;
@@ -805,15 +806,6 @@ class GradusHotSharedState {
         }
 
         return static_cast<double>(hotset_hits) / static_cast<double>(sample_count) >= (1 - reuse_difference_rate);
-    }
-
-    static void clflush(const void* addr, uint64_t len) {
-        constexpr uint64_t cacheline_size = 64;
-        for (uint64_t ptr = reinterpret_cast<uint64_t>(addr) & ~(cacheline_size - 1);
-             ptr < reinterpret_cast<uint64_t>(addr) + len; ptr += cacheline_size) {
-            _mm_clflushopt(reinterpret_cast<void*>(ptr));
-        }
-        _mm_sfence();
     }
 
     std::size_t host_num;
@@ -978,7 +970,7 @@ class GradusHotRuntime {
             if (lmeta.is_valid()) {
                 valid = true;
                 value_offset = cxl_pointer_to_offset(data);
-                clflush(data, table->value_size());
+                GradusHelper::clwb(data, table->value_size());
             }
             for (auto i = 0u; i < context.coordinator_num; ++i) {
                 if (lmeta.has_ownership(i)) {
@@ -1007,7 +999,7 @@ class GradusHotRuntime {
             const auto ownership = rmeta.get_ownership();
             if (ownership >= GradusMetadataRemote::Ownership::SHARED) {
                 if (data != nullptr) {
-                    clflush(data, table->value_size());
+                    GradusHelper::clwb(data, table->value_size());
                 }
                 rmeta.set_ownership(GradusMetadataRemote::Ownership::NONE);
             }
@@ -1026,6 +1018,7 @@ class GradusHotRuntime {
         for (const auto& slot : owned_slot_snapshots) {
             shared_state->publish_hot_slot(slot.owner, slot.slot, slot.valid, slot.ownership, slot.value_offset);
         }
+        GradusHelper::sfence();
 
         const auto hot_slots_initialized_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
         shared_state->barrier(context.coordinator_id, hot_slots_initialized_epoch, while_waiting);
@@ -1076,15 +1069,6 @@ class GradusHotRuntime {
 
   private:
     static constexpr std::size_t MAX_WORKERS = 256;
-
-    static void clflush(const void* addr, uint64_t len) {
-        constexpr uint64_t cacheline_size = 64;
-        for (uint64_t ptr = reinterpret_cast<uint64_t>(addr) & ~(cacheline_size - 1);
-             ptr < reinterpret_cast<uint64_t>(addr) + len; ptr += cacheline_size) {
-            _mm_clflushopt(reinterpret_cast<void*>(ptr));
-        }
-        _mm_sfence();
-    }
 
     void record_sample(const GradusHotKey& key, uint64_t partition_id) { sampler.record_sample(key, partition_id); }
 
