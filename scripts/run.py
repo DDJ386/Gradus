@@ -10,13 +10,12 @@ BASE_TPCC_ARGS = {
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
-    "time_to_run": 45,
-    "time_to_warmup": 30,
-    "time_to_cooldown": 1,
+    "time_to_run": 23,
+    "time_to_warmup": 20,
+    "time_to_cooldown": 0,
     "use_cxl_transport": True,
     "cxl_trans_entry_size": 512,
     "cxl_trans_entry_num": 1024,
-    "protocol": "Gradus",
     "query_type": "mixed",
     "check_consistency": False,
     "gradus_hotset_window_ms": 2000,
@@ -29,6 +28,10 @@ BASE_TPCC_ARGS = {
 }
 
 MATRIX = {
+    "protocol":[
+        "TwoPLPasha",
+        "Gradus",
+    ],
     ("neworder_remote_ratio", "payment_remote_ratio"): [
         # (0, 0),
         # (10, 15),
@@ -50,15 +53,16 @@ MATRIX = {
         # 0.1,
         # 0.15,
         # 0.25,
-        0.5,
-        0.8,
+        # 0.5,
+        # 0.8,
         1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
         # (0, 0),
         # (8192, 16384),
         # (32768, 65536),
-        (131072, 262144),
+        (65536, 131072),
+        # (131072, 262144),
         # (262144, 524288),
         # (524288, 1048576),
         # (1048576, 2097152),
