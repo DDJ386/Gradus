@@ -438,6 +438,26 @@ struct GradusHotSampleCandidate {
 };
 
 class GradusHotSampleRingBuffer {
+  private:
+    enum class SlotState : uint64_t {
+        Consumed = 0,
+        Full = 1,
+        Reading = 2,
+        Writing = 3,
+    };
+
+    static constexpr uint64_t STATE_BITS = 2;
+    static constexpr uint64_t STATE_MASK = (uint64_t{1} << STATE_BITS) - 1;
+
+    struct Slot {
+        GradusHotSampleCandidate sample;
+        std::atomic<uint64_t> state;
+
+        Slot() : sample(), state(make_state(0, SlotState::Consumed)) {}
+        Slot(const Slot&) = delete;
+        Slot& operator=(const Slot&) = delete;
+    };
+
   public:
     explicit GradusHotSampleRingBuffer(std::size_t capacity) : capacity(capacity), entries(capacity) {}
 
@@ -446,27 +466,48 @@ class GradusHotSampleRingBuffer {
             return;
         }
 
-        std::lock_guard lock(mtx);
-        entries[tail] = GradusHotSampleCandidate(key, partition_id);
-        tail = (tail + 1) % capacity;
-        if (size < capacity) {
-            ++size;
-        } else {
-            head = tail;
+        const auto index = tail.load(std::memory_order_relaxed);
+        auto& slot = entries[index % capacity];
+        auto observed = slot.state.load(std::memory_order_acquire);
+        if (state_kind(observed) == SlotState::Reading) {
+            return;
         }
+
+        if (!slot.state.compare_exchange_strong(observed, make_state(index, SlotState::Writing),
+                                                std::memory_order_acq_rel, std::memory_order_acquire)) {
+            return;
+        }
+
+        slot.sample = GradusHotSampleCandidate(key, partition_id);
+        slot.state.store(make_state(index, SlotState::Full), std::memory_order_release);
+        tail.store(index + 1, std::memory_order_release);
     }
 
     template <typename Callback> void drain(Callback&& callback) {
-        std::vector<GradusHotSampleCandidate> drained;
-        {
-            std::lock_guard lock(mtx);
-            drained.reserve(size);
-            for (std::size_t i = 0; i < size; ++i) {
-                drained.push_back(entries[(head + i) % capacity]);
-            }
-            size = 0;
-            head = tail;
+        if (capacity == 0) {
+            return;
         }
+
+        std::vector<GradusHotSampleCandidate> drained;
+        const auto end = tail.load(std::memory_order_acquire);
+        const auto head_snapshot = head.load(std::memory_order_relaxed);
+        const auto window = std::min<uint64_t>(end, capacity);
+        const auto start = std::max<uint64_t>(head_snapshot, end - window);
+        drained.reserve(static_cast<std::size_t>(end - start));
+
+        for (uint64_t index = start; index < end; ++index) {
+            auto& slot = entries[index % capacity];
+            auto expected = make_state(index, SlotState::Full);
+            if (!slot.state.compare_exchange_strong(expected, make_state(index, SlotState::Reading),
+                                                    std::memory_order_acq_rel, std::memory_order_acquire)) {
+                continue;
+            }
+
+            drained.push_back(slot.sample);
+            slot.state.store(make_state(index, SlotState::Consumed), std::memory_order_release);
+        }
+
+        head.store(end, std::memory_order_release);
 
         for (const auto& sample : drained) {
             callback(sample);
@@ -474,12 +515,17 @@ class GradusHotSampleRingBuffer {
     }
 
   private:
-    std::size_t capacity;
-    std::vector<GradusHotSampleCandidate> entries;
-    std::size_t head{0};
-    std::size_t tail{0};
-    std::size_t size{0};
-    std::mutex mtx;
+    static uint64_t make_state(uint64_t index, SlotState state) {
+        return (index << STATE_BITS) | static_cast<uint64_t>(state);
+    }
+
+    static SlotState state_kind(uint64_t state) { return static_cast<SlotState>(state & STATE_MASK); }
+
+  private:
+    const std::size_t capacity;
+    std::vector<Slot> entries;
+    std::atomic<uint64_t> head{0};
+    std::atomic<uint64_t> tail{0};
 };
 
 class GradusHotSampler {

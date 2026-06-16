@@ -82,10 +82,29 @@ star::GradusHotKey make_hot_key(std::uint64_t key, std::size_t table_id = 7) {
     return star::GradusHotKey(&key, sizeof(key), table_id);
 }
 
+std::uint64_t hot_key_value(const star::GradusHotKey& key) {
+    std::uint64_t value = 0;
+    CHECK(key.key_size == sizeof(value));
+    std::memcpy(&value, key.key_buffer.data(), sizeof(value));
+    return value;
+}
+
 const star::GradusHotSample* find_sample(const std::vector<star::GradusHotSample>& samples,
                                          const star::GradusHotKey& key) {
     auto it = std::find_if(samples.begin(), samples.end(), [&](const auto& sample) { return sample.key == key; });
     return it == samples.end() ? nullptr : &*it;
+}
+
+const star::GradusHotSampleCandidate*
+find_candidate(const std::vector<star::GradusHotSampleCandidate>& samples, const star::GradusHotKey& key) {
+    auto it = std::find_if(samples.begin(), samples.end(), [&](const auto& sample) { return sample.key == key; });
+    return it == samples.end() ? nullptr : &*it;
+}
+
+std::vector<star::GradusHotSampleCandidate> drain_ring(star::GradusHotSampleRingBuffer& ring) {
+    std::vector<star::GradusHotSampleCandidate> samples;
+    ring.drain([&](const star::GradusHotSampleCandidate& sample) { samples.push_back(sample); });
+    return samples;
 }
 
 std::vector<star::GradusHotSample> sampler_snapshot(const star::GradusHotSampler& sampler) {
@@ -297,6 +316,140 @@ void test_sampler_builds_heap_entries_in_external_sample_buffer() {
         sample_buffer.get()[i].~GradusHotSample();
     }
     star::CXLHWccAllocator<star::GradusHotSample>::deallocate(sample_buffer, 2);
+}
+
+void test_sample_ring_capacity_zero_is_noop() {
+    star::GradusHotSampleRingBuffer ring(0);
+    const auto key = make_hot_key(7000);
+
+    ring.push(key, 11);
+
+    auto drained = drain_ring(ring);
+    CHECK(drained.empty());
+}
+
+void test_sample_ring_drains_in_insertion_order_before_full() {
+    star::GradusHotSampleRingBuffer ring(4);
+    const auto first = make_hot_key(7001);
+    const auto second = make_hot_key(7002);
+    const auto third = make_hot_key(7003);
+
+    ring.push(first, 11);
+    ring.push(second, 12);
+    ring.push(third, 13);
+
+    auto drained = drain_ring(ring);
+    CHECK(drained.size() == 3);
+    CHECK(drained[0].key == first);
+    CHECK(drained[0].partition_id == 11);
+    CHECK(drained[1].key == second);
+    CHECK(drained[1].partition_id == 12);
+    CHECK(drained[2].key == third);
+    CHECK(drained[2].partition_id == 13);
+}
+
+void test_sample_ring_overwrites_oldest_entries() {
+    star::GradusHotSampleRingBuffer ring(2);
+    const auto overwritten = make_hot_key(7010);
+    const auto retained_a = make_hot_key(7011);
+    const auto retained_b = make_hot_key(7012);
+
+    ring.push(overwritten, 21);
+    ring.push(retained_a, 22);
+    ring.push(retained_b, 23);
+
+    auto drained = drain_ring(ring);
+    CHECK(drained.size() == 2);
+    CHECK(find_candidate(drained, overwritten) == nullptr);
+    auto* retained_a_sample = find_candidate(drained, retained_a);
+    auto* retained_b_sample = find_candidate(drained, retained_b);
+    CHECK(retained_a_sample != nullptr);
+    CHECK(retained_a_sample->partition_id == 22);
+    CHECK(retained_b_sample != nullptr);
+    CHECK(retained_b_sample->partition_id == 23);
+}
+
+void test_sample_ring_reuses_slots_after_drain() {
+    star::GradusHotSampleRingBuffer ring(2);
+    const auto first = make_hot_key(7020);
+    const auto second = make_hot_key(7021);
+    const auto third = make_hot_key(7022);
+
+    ring.push(first, 31);
+    ring.push(second, 32);
+
+    auto first_drain = drain_ring(ring);
+    CHECK(first_drain.size() == 2);
+
+    ring.push(third, 33);
+
+    auto second_drain = drain_ring(ring);
+    CHECK(second_drain.size() == 1);
+    CHECK(second_drain[0].key == third);
+    CHECK(second_drain[0].partition_id == 33);
+}
+
+void test_sample_ring_concurrent_push_and_drain_produces_valid_samples() {
+    constexpr std::size_t capacity = 64;
+    constexpr std::uint64_t iterations = 20000;
+    constexpr std::uint64_t key_base = 8000;
+    constexpr std::uint64_t key_limit = key_base + iterations;
+
+    star::GradusHotSampleRingBuffer ring(capacity);
+    std::atomic<bool> producer_done{false};
+    std::atomic<std::uint64_t> produced{0};
+    std::atomic<std::uint64_t> consumed{0};
+    std::vector<std::atomic_uint8_t> seen(iterations);
+    for (auto& flag : seen) {
+        flag.store(0, std::memory_order_relaxed);
+    }
+
+    std::thread producer([&] {
+        for (std::uint64_t i = 0; i < iterations; ++i) {
+            ring.push(make_hot_key(key_base + i), i % 17);
+            produced.fetch_add(1, std::memory_order_relaxed);
+            if ((i & 0x3f) == 0) {
+                std::this_thread::yield();
+            }
+        }
+        producer_done.store(true, std::memory_order_release);
+    });
+
+    std::thread consumer([&] {
+        while (!producer_done.load(std::memory_order_acquire)) {
+            ring.drain([&](const star::GradusHotSampleCandidate& sample) {
+                const auto value = hot_key_value(sample.key);
+                CHECK(value >= key_base);
+                CHECK(value < key_limit);
+                CHECK(sample.partition_id < 17);
+                const auto offset = value - key_base;
+                auto previous = seen[offset].exchange(1, std::memory_order_acq_rel);
+                CHECK(previous == 0);
+                consumed.fetch_add(1, std::memory_order_relaxed);
+            });
+            std::this_thread::yield();
+        }
+
+        for (std::size_t i = 0; i < capacity; ++i) {
+            ring.drain([&](const star::GradusHotSampleCandidate& sample) {
+                const auto value = hot_key_value(sample.key);
+                CHECK(value >= key_base);
+                CHECK(value < key_limit);
+                CHECK(sample.partition_id < 17);
+                const auto offset = value - key_base;
+                auto previous = seen[offset].exchange(1, std::memory_order_acq_rel);
+                CHECK(previous == 0);
+                consumed.fetch_add(1, std::memory_order_relaxed);
+            });
+            std::this_thread::yield();
+        }
+    });
+
+    producer.join();
+    consumer.join();
+
+    CHECK(produced.load(std::memory_order_relaxed) == iterations);
+    CHECK(consumed.load(std::memory_order_relaxed) <= iterations);
 }
 
 void test_sampler_snapshot_preserves_heap_order_for_equal_counters() {
@@ -2184,6 +2337,11 @@ int main() {
     test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count();
     test_sampler_clear_resets_sketch_counts();
     test_sampler_builds_heap_entries_in_external_sample_buffer();
+    test_sample_ring_capacity_zero_is_noop();
+    test_sample_ring_drains_in_insertion_order_before_full();
+    test_sample_ring_overwrites_oldest_entries();
+    test_sample_ring_reuses_slots_after_drain();
+    test_sample_ring_concurrent_push_and_drain_produces_valid_samples();
     test_sampler_snapshot_preserves_heap_order_for_equal_counters();
     test_sampler_replaces_coldest_entry_in_single_heap();
     test_hotset_supports_insert_and_readback();
