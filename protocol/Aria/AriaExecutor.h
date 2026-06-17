@@ -425,6 +425,7 @@ template <class Workload> class AriaExecutor : public Worker {
             ++concur;
             if (transactions[i]->abort_no_retry) {
                 n_abort_no_retry.fetch_add(1);
+                record_transaction_runtime_stats(*transactions[i]);
                 continue;
             }
             count++;
@@ -448,6 +449,7 @@ template <class Workload> class AriaExecutor : public Worker {
             if (transactions[i]->waw) {
                 protocol.abort(*transactions[i], messages);
                 n_abort_lock.fetch_add(1);
+                record_transaction_runtime_stats(*transactions[i]);
                 continue;
             }
 
@@ -485,11 +487,13 @@ template <class Workload> class AriaExecutor : public Worker {
                     } else {
                         n_abort_lock.fetch_add(1);
                         protocol.abort(*transactions[i], messages);
+                        record_transaction_runtime_stats(*transactions[i]);
                     }
                 } else {
                     if (transactions[i]->raw) {
                         n_abort_lock.fetch_add(1);
                         protocol.abort(*transactions[i], messages);
+                        record_transaction_runtime_stats(*transactions[i]);
                     } else {
                         effective_concur++;
                         protocol.commit(*transactions[i], messages);
@@ -680,6 +684,7 @@ template <class Workload> class AriaExecutor : public Worker {
     }
 
     void record_txn_breakdown_stats(TransactionType& txn) {
+        record_transaction_runtime_stats(txn);
         if (txn.is_single_partition()) {
             local_txn_stall_time_pct.add(txn.get_stall_time());
             local_txn_commit_work_time_pct.add(txn.get_commit_work_time());

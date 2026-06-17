@@ -366,6 +366,7 @@ class GradusTransaction {
 
     bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
         bool ret = false;
+        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
 
         DLOG(INFO) << "Processing read requests for transaction " << transaction_id;
         // processing read requests
@@ -385,6 +386,7 @@ class GradusTransaction {
                        << ", partition_id: " << readKey.get_partition_id() << ", key_offset: " << i
                        << ", success: " << success;
             if (success == false) {
+                t_local_work.end();
                 process_net_request();
                 return true;
             }
@@ -404,6 +406,7 @@ class GradusTransaction {
                 scanRequestHandler(scanKey.get_table_id(), scanKey.get_partition_id(), i, scanKey.get_scan_min_key(),
                                    scanKey.get_scan_max_key(), scanKey.get_scan_limit(), scanKey.get_scan_res_vec());
             if (success == false) {
+                t_local_work.end();
                 process_net_request();
                 return true;
             }
@@ -422,6 +425,7 @@ class GradusTransaction {
                                                 insertKey.get_key(), insertKey.get_value());
             if (success == false) {
                 this->set_abort_source(GradusAbortSource::INSERT);
+                t_local_work.end();
                 process_net_request();
                 return true;
             }
@@ -440,12 +444,14 @@ class GradusTransaction {
                 deleteRequestHandler(deleteKey.get_table_id(), deleteKey.get_partition_id(), i, deleteKey.get_key());
             if (success == false) {
                 this->set_abort_source(GradusAbortSource::DELETE);
+                t_local_work.end();
                 process_net_request();
                 return true;
             }
             deleteSet[i].set_processed();
         }
 
+        t_local_work.end();
         process_net_request();
         return ret;
     }

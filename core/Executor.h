@@ -126,6 +126,8 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     setupHandlers(*transaction);
                 }
 
+                const auto local_work_before = transaction->get_local_work_time();
+                const auto remote_work_before = transaction->get_remote_work_time();
                 context.global_ebr_meta->enter_critical_section();
                 auto result = transaction->execute(id);
                 if (result == TransactionResult::READY_TO_COMMIT) {
@@ -214,6 +216,8 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     random.set_seed(last_seed);
                     retry_transaction = true;
                 }
+                record_transaction_runtime_stats(transaction->get_local_work_time() - local_work_before,
+                                                 transaction->get_remote_work_time() - remote_work_before);
             }
             
         } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);

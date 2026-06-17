@@ -210,6 +210,8 @@ template <class Workload> class StarExecutor : public Worker {
                     setupHandlers(*transaction, protocol);
                 }
 
+                const auto local_work_before = transaction->get_local_work_time();
+                const auto remote_work_before = transaction->get_remote_work_time();
                 auto result = transaction->execute(id);
                 if (result == TransactionResult::READY_TO_COMMIT) {
                     bool commit = protocol.commit(*transaction, sync_messages, async_messages);
@@ -217,6 +219,8 @@ template <class Workload> class StarExecutor : public Worker {
                     if (commit) {
                         n_commit.fetch_add(1);
                         retry_transaction = false;
+                        record_transaction_runtime_stats(transaction->get_local_work_time() - local_work_before,
+                                                         transaction->get_remote_work_time() - remote_work_before);
                         q.push(std::move(transaction));
                     } else {
                         if (transaction->abort_lock) {
@@ -227,9 +231,13 @@ template <class Workload> class StarExecutor : public Worker {
                         }
                         random.set_seed(last_seed);
                         retry_transaction = true;
+                        record_transaction_runtime_stats(transaction->get_local_work_time() - local_work_before,
+                                                         transaction->get_remote_work_time() - remote_work_before);
                     }
                 } else {
                     n_abort_no_retry.fetch_add(1);
+                    record_transaction_runtime_stats(transaction->get_local_work_time() - local_work_before,
+                                                     transaction->get_remote_work_time() - remote_work_before);
                 }
             } while (retry_transaction);
 

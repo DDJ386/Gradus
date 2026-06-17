@@ -214,6 +214,11 @@ class HStoreExecutor : public Executor<Workload, HStore<typename Workload::Datab
 
     using StorageType = typename WorkloadType::StorageType;
 
+    void record_txn_breakdown_stats(TransactionType& txn) {
+        this->record_transaction_runtime_stats(txn);
+        base_type::record_txn_breakdown_stats(txn);
+    }
+
     int this_cluster_worker_id;
     int replica_cluster_worker_id = -1;
     struct Lock {

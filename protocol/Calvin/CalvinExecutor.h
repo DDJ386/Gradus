@@ -765,6 +765,7 @@ template <class Workload> class CalvinExecutor : public Worker {
     }
 
     void record_txn_breakdown_stats(TransactionType& txn) {
+        record_transaction_runtime_stats(txn);
         if (txn.is_single_partition()) {
             local_txn_stall_time_pct.add(txn.get_stall_time());
             local_txn_commit_work_time_pct.add(txn.get_commit_work_time());

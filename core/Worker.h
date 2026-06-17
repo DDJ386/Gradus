@@ -44,6 +44,15 @@ class Worker {
 
     virtual Message* pop_message() = 0;
 
+    void record_transaction_runtime_stats(uint64_t local_work_time, uint64_t remote_work_time) {
+        last_window_local_work_time.fetch_add(local_work_time);
+        last_window_remote_work_time.fetch_add(remote_work_time);
+    }
+
+    template <class Transaction> void record_transaction_runtime_stats(Transaction& txn) {
+        record_transaction_runtime_stats(txn.get_local_work_time(), txn.get_remote_work_time());
+    }
+
   public:
     std::size_t coordinator_id;
     std::size_t id;
@@ -63,6 +72,8 @@ class Worker {
     std::atomic<uint64_t> last_window_queued_lock_req_latency{0};
     std::atomic<uint64_t> last_window_lock_req_latency{0};
     std::atomic<uint64_t> last_window_active_txns{0};
+    std::atomic<uint64_t> last_window_local_work_time{0};
+    std::atomic<uint64_t> last_window_remote_work_time{0};
 
     // Pasha statistics
     std::atomic<uint64_t> n_local_access{0}, n_local_cxl_access{0}, n_remote_access{0}, n_remote_access_with_req{0};

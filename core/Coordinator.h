@@ -203,6 +203,8 @@ class Coordinator {
             uint64_t total_queued_lock_latency = 0;
             uint64_t total_active_txns = 0;
             uint64_t total_lock_latency = 0;
+            uint64_t total_local_work_time = 0;
+            uint64_t total_remote_work_time = 0;
             uint64_t n_failed_read_lock = 0, n_failed_write_lock = 0, n_failed_no_cmd = 0, n_failed_cmd_not_ready = 0;
             uint64_t n_local_access = 0, n_local_cxl_access = 0, n_remote_access = 0, n_remote_access_with_req = 0;
             uint64_t n_data_move_in = 0, n_data_move_out = 0;
@@ -294,6 +296,12 @@ class Coordinator {
                 total_lock_latency += workers[i]->last_window_lock_req_latency.load();
                 total_active_txns += workers[i]->last_window_active_txns.load();
 
+                total_local_work_time += workers[i]->last_window_local_work_time.load();
+                workers[i]->last_window_local_work_time.store(0);
+
+                total_remote_work_time += workers[i]->last_window_remote_work_time.load();
+                workers[i]->last_window_remote_work_time.store(0);
+
                 n_local_access += workers[i]->n_local_access.load();
                 workers[i]->n_local_access.store(0);
 
@@ -312,9 +320,13 @@ class Coordinator {
             num_data_move_out.store(0);
             num_data_move_in.store(0);
 
+            const auto n_total_txn = n_commit + n_abort_no_retry + n_abort_lock + n_abort_read_validation
+                                     + n_abort_insert + n_abort_delete + n_abort_ownership;
+            const auto avg_local_work_time = n_total_txn == 0 ? 0.0 : 1.0 * total_local_work_time / n_total_txn;
+            const auto avg_remote_work_time = n_total_txn == 0 ? 0.0 : 1.0 * total_remote_work_time / n_total_txn;
+
             LOG(INFO) << "commit: " << n_commit << " abort: "
-                      << n_abort_no_retry + n_abort_lock + n_abort_read_validation + n_abort_insert + n_abort_delete
-                             + n_abort_ownership
+                      << n_total_txn - n_commit
                       << " (" << n_abort_no_retry << "/" << n_abort_lock << "/" << n_abort_read_validation << "/"
                       << n_abort_insert << "/" << n_abort_delete << "/" << n_abort_ownership
                       << "), persistence latency " << total_persistence_latency / (workers.size() - 1)
@@ -324,6 +336,8 @@ class Coordinator {
                       << total_active_txns / (workers.size() - 1) << ", n_failed_read_lock " << n_failed_read_lock
                       << ", n_failed_write_lock " << n_failed_write_lock << ", n_failed_cmd_not_ready "
                       << n_failed_cmd_not_ready << ", n_failed_no_cmd " << n_failed_no_cmd
+                      << ", avg local_work: " << avg_local_work_time << " us"
+                      << ", avg message_wait: " << avg_remote_work_time << " us"
                       << ", network size: " << n_network_size
                       << ", avg network size: " << 1.0 * n_network_size / n_commit
                       << ", si_in_serializable: " << n_si_in_serializable << " "

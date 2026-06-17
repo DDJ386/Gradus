@@ -537,6 +537,8 @@ template <class Workload> class GradusExecutor : public Worker {
             }
 
             context.global_ebr_meta->enter_critical_section();
+            const auto local_work_before = transaction->get_local_work_time();
+            const auto remote_work_before = transaction->get_remote_work_time();
             auto result = transaction->execute(id);
             if (result == TransactionResult::READY_TO_COMMIT) {
                 bool commit = protocol.commit(*transaction, messages);
@@ -585,16 +587,8 @@ template <class Workload> class GradusExecutor : public Worker {
                 random.set_seed(last_seed);
                 retry_transaction = true;
             }
-            handle_request_time.add(transaction->get_handle_request_time());
-            local_work_time.add(transaction->get_local_work_time());
-            remote_work_time.add(transaction->get_remote_work_time());
-            commit_acquire_lock_time.add(transaction->get_commit_acquire_lock_time());
-            read_validation_time.add(transaction->get_read_validation_time());
-            insert_prepare_time.add(transaction->get_insert_prepare_time());
-            commit_prepare_time.add(transaction->get_commit_prepare_time());
-            commit_work_time.add(transaction->get_commit_work_time());
-            commit_write_back_time.add(transaction->get_commit_write_back_time());
-            commit_unlock_time.add(transaction->get_commit_unlock_time());
+            record_transaction_runtime_stats(transaction->get_local_work_time() - local_work_before,
+                                             transaction->get_remote_work_time() - remote_work_before);
 
             handle_hotset_rebuild_if_needed();
 
@@ -613,15 +607,6 @@ template <class Workload> class GradusExecutor : public Worker {
         n_complete_workers.fetch_add(1);
 
         context.global_ebr_meta->print_statistics();
-
-        LOG(INFO) << "Executor " << id << " Gradus profiling summary: local_work=" << local_work_time.avg()
-                  << "us remote_work=" << remote_work_time.avg() << "us handle_request=" << handle_request_time.avg()
-                  << "us commit_prepare=" << commit_prepare_time.avg() << "us commit_work=" << commit_work_time.avg()
-                  << "us commit_write_back=" << commit_write_back_time.avg()
-                  << "us commit_unlock=" << commit_unlock_time.avg()
-                  << "us commit_acquire_lock=" << commit_acquire_lock_time.avg()
-                  << "us read_validation=" << read_validation_time.avg()
-                  << "us insert_prepare=" << insert_prepare_time.avg() << "us.";
 
         LOG(INFO) << "Executor " << id << " exits.";
     }
@@ -852,8 +837,6 @@ template <class Workload> class GradusExecutor : public Worker {
     // statistics records
     std::vector<uint64_t> message_stats;
     std::vector<uint64_t> message_sizes;
-    Percentile<uint64_t> handle_request_time, local_work_time, remote_work_time, commit_prepare_time, commit_work_time,
-        commit_write_back_time, commit_unlock_time, commit_acquire_lock_time, read_validation_time, insert_prepare_time;
 };
 
 } // namespace star

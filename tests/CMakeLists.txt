@@ -13,3 +13,7 @@ add_test(NAME btree_olc_public_api_test COMMAND btree_olc_public_api_test)
 add_executable(btree_olc_stress_test btree_olc_stress_test.cpp)
 target_link_libraries(btree_olc_stress_test PRIVATE tigon_build_options)
 add_test(NAME btree_olc_stress_test COMMAND btree_olc_stress_test)
+
+add_executable(worker_runtime_stats_test worker_runtime_stats_test.cpp)
+target_link_libraries(worker_runtime_stats_test PRIVATE tigon_build_options)
+add_test(NAME worker_runtime_stats_test COMMAND worker_runtime_stats_test)
