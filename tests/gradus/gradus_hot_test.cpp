@@ -244,8 +244,7 @@ void test_sampler_zero_decay_matches_clear_behavior() {
 void test_context_defaults_to_gradus_sample_decay() {
     star::Context context;
     CHECK(context.gradus_hotset_sample_decay_factor == 0.8);
-    CHECK(context.gradus_hotset_heap_shard_count == 64);
-    CHECK(context.gradus_hotset_sample_ring_capacity == 128);
+    CHECK(context.gradus_hotset_sample_ring_capacity == 1024);
 }
 
 void test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count() {

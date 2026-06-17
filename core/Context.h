@@ -137,10 +137,9 @@ class Context {
     uint64_t gradus_hotset_window_ms = 1000;
     uint64_t gradus_hotset_heap_capacity = 1024;
     uint64_t gradus_hotset_size = 1024;
-    uint64_t gradus_hotset_sample_ring_capacity = 128;
+    uint64_t gradus_hotset_sample_ring_capacity = 1024;
     uint64_t gradus_hotset_sketch_width = 2048;
     uint64_t gradus_hotset_sketch_depth = 4;
-    uint64_t gradus_hotset_heap_shard_count = 64;
     double gradus_hotset_sample_decay_factor = 0.8;
     double gradus_hotset_reuse_difference_rate = 0.05;
     GradusHotRuntime* gradus_hot_runtime = nullptr;
