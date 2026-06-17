@@ -16,6 +16,7 @@ BASE_TPCC_ARGS = {
     "use_cxl_transport": True,
     "cxl_trans_entry_size": 512,
     "cxl_trans_entry_num": 1024,
+    "hw_cc_budget": 1024 * 1024 * 40,
     "query_type": "mixed",
     "check_consistency": False,
     "gradus_hotset_window_ms": 3000,
@@ -30,7 +31,7 @@ BASE_TPCC_ARGS = {
 
 MATRIX = {
     "protocol":[
-        # "TwoPLPasha",
+        "TwoPLPasha",
         "Gradus",
     ],
     ("neworder_remote_ratio", "payment_remote_ratio"): [
