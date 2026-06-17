@@ -16,7 +16,7 @@ BASE_TPCC_ARGS = {
     "use_cxl_transport": True,
     "cxl_trans_entry_size": 512,
     "cxl_trans_entry_num": 1024,
-    "hw_cc_budget": 1024 * 1024 * 40,
+    "hw_cc_budget": 1024 * 1024 * 20,
     "query_type": "mixed",
     "check_consistency": False,
     "gradus_hotset_window_ms": 3000,
@@ -46,7 +46,7 @@ MATRIX = {
     ("host_num", "worker_num"): [
         # (2, 8),
         # (4, 4),
-        (8, 2),
+        (8, 1),
     ],
     "gradus_hotset_sample_probability": [
         # 0.0,

@@ -164,6 +164,8 @@ class PolicyClock : public MigrationManager {
             ClockTrackerNode* clock_tracker_node = new ClockTrackerNode(table, key, row);
             clock_tracker_node->row_entity.migration_manager_meta = migration_policy_meta;
             clock_tracker.track(clock_tracker_node);
+            CHECK(migration_policy_meta != nullptr);
+            CHECK(reinterpret_cast<ClockMeta*>(migration_policy_meta)->second_chance == 0);
         }
         clock_tracker.unlock();
 
@@ -188,8 +190,8 @@ class PolicyClock : public MigrationManager {
                 migrated_row_entity victim_row_entity = victim->row_entity;
                 ClockMeta* clock_meta =
                     reinterpret_cast<ClockMeta*>(victim_row_entity.migration_manager_meta);
-                if (clock_meta->second_chance == 1) {
-                    clock_meta->second_chance = 0;
+                if (clock_meta->second_chance == 0) {
+                    clock_meta->second_chance = 1;
                     continue;
                 }
                 bool move_out_success = false;
@@ -198,6 +200,7 @@ class PolicyClock : public MigrationManager {
                 if (move_out_success == true) {
                     clock_tracker.move_forward_and_get_cursor();
                     clock_tracker.untrack(victim);
+                    delete victim;
                     // clock_tracker.reset_cursor();
                     if (HWcc->effective_usage() < hw_cc_budget) {
                         ret = true;

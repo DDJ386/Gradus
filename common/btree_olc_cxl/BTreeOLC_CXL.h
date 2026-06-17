@@ -595,10 +595,9 @@ class BPlusTree {
         typename std::enable_if<std::is_trivially_copyable<T>::value == true, void>::type
         __adjust_elements_in_erase(int pos) {
             memmove(keys_ + pos, keys_ + pos + 1, sizeof(KeyType) * (this->getCount() - pos - 1));
-            memmove(values_ + pos, values_ + pos + 1, sizeof(ValueType) * (this->getCount() - pos - 1));
-            // for (int i = 0; i < this->getCount() - pos - 1; i++) {
-            //     values_[pos + i] = values_[pos + 1 + i];
-            // }
+            for (int i = pos; i < this->getCount() - 1; i++) {
+                values_[i] = values_[i + 1];
+            }
             // for (uint16_t i = pos; i < this->getCount() - 1u; i++) {
             //     keys_[i] = keys_[i + 1];
             //     values_[i] = values_[i + 1];
