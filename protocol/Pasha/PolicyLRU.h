@@ -222,7 +222,7 @@ class PolicyLRU : public MigrationManager {
         bool ret = false;
 
         lru_tracker.lock();
-        if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
+        if (HWcc->effective_usage() < hw_cc_budget) {
             lru_tracker.unlock();
             return ret;
         }
@@ -240,7 +240,7 @@ class PolicyLRU : public MigrationManager {
                     lru_tracker.untrack(victim);
                     lru_tracker.reset_cur_victim();
                     delete victim->row_entity_ptr;
-                    if (HWcc->current_usage.load(std::memory_order_relaxed) < hw_cc_budget) {
+                    if (HWcc->effective_usage() < hw_cc_budget) {
                         ret = true;
                         break;
                     }

@@ -95,6 +95,12 @@ class CXL_EBR {
             local_ebr_meta.retired_objects[cur_local_epoch % max_epoch];
         retired_object object(ptr, size, cc_type);
         cur_retired_object_list.push_back(object);
+
+        if (cc_type == CXLCCType::HWcc) {
+            HWcc->retire_usage(size);
+        } else {
+            SWcc->retire_usage(size);
+        }
     }
 
     void enter_critical_section() {
@@ -164,9 +170,9 @@ class CXL_EBR {
                 for (uint64_t i = 0; i < retired_object_list_to_reclaim.size(); i++) {
                     auto& obj = retired_object_list_to_reclaim[i];
                     if (obj.cc_type == CXLCCType::HWcc) {
-                        HWcc->sub_usage(obj.size);
+                        HWcc->reclaim_usage(obj.size);
                     } else {
-                        SWcc->sub_usage(obj.size);
+                        SWcc->reclaim_usage(obj.size);
                     }
                     cxlalloc_free(obj.ptr);
                     gc_size += obj.size;

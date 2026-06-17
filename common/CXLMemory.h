@@ -279,7 +279,21 @@ struct MemoryUsage {
 
     void sub_usage(uint64_t usage) { current_usage.fetch_sub(usage); }
 
+    void retire_usage(uint64_t usage) { retired_usage.fetch_add(usage); }
+
+    void reclaim_usage(uint64_t usage) {
+        current_usage.fetch_sub(usage);
+        retired_usage.fetch_sub(usage);
+    }
+
+    uint64_t effective_usage() const {
+        uint64_t current = current_usage.load(std::memory_order_relaxed);
+        uint64_t retired = retired_usage.load(std::memory_order_relaxed);
+        return current > retired ? current - retired : 0;
+    }
+
     std::atomic<uint64_t> current_usage{0};
+    std::atomic<uint64_t> retired_usage{0};
     std::atomic<uint64_t> peak_usage{0};
 };
 

@@ -17,3 +17,7 @@ add_test(NAME btree_olc_stress_test COMMAND btree_olc_stress_test)
 add_executable(worker_runtime_stats_test worker_runtime_stats_test.cpp)
 target_link_libraries(worker_runtime_stats_test PRIVATE tigon_build_options)
 add_test(NAME worker_runtime_stats_test COMMAND worker_runtime_stats_test)
+
+add_executable(cxl_memory_usage_test cxl_memory_usage_test.cpp)
+target_link_libraries(cxl_memory_usage_test PRIVATE tigon_build_options)
+add_test(NAME cxl_memory_usage_test COMMAND cxl_memory_usage_test)
