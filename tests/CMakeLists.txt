@@ -1,3 +1,15 @@
 add_executable(gradus_hot_test gradus/gradus_hot_test.cpp)
 target_link_libraries(gradus_hot_test PRIVATE tigon_build_options)
 add_test(NAME gradus_hot_test COMMAND gradus_hot_test)
+
+add_executable(btree_olc_adjacent_lock_test btree_olc_adjacent_lock_test.cpp)
+target_link_libraries(btree_olc_adjacent_lock_test PRIVATE tigon_build_options)
+add_test(NAME btree_olc_adjacent_lock_test COMMAND btree_olc_adjacent_lock_test)
+
+add_executable(btree_olc_public_api_test btree_olc_public_api_test.cpp)
+target_link_libraries(btree_olc_public_api_test PRIVATE tigon_build_options)
+add_test(NAME btree_olc_public_api_test COMMAND btree_olc_public_api_test)
+
+add_executable(btree_olc_stress_test btree_olc_stress_test.cpp)
+target_link_libraries(btree_olc_stress_test PRIVATE tigon_build_options)
+add_test(NAME btree_olc_stress_test COMMAND btree_olc_stress_test)

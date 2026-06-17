@@ -6,11 +6,11 @@ from .runners.utilities import kill_exps, clear_cxl_memory
 
 
 BASE_TPCC_ARGS = {
-    "partition_num": 16,
+    "partition_num": 8,
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
-    "time_to_run": 23,
+    "time_to_run": 30,
     "time_to_warmup": 20,
     "time_to_cooldown": 0,
     "use_cxl_transport": True,
@@ -61,8 +61,8 @@ MATRIX = {
         # (0, 0),
         # (8192, 16384),
         # (32768, 65536),
-        (65536, 131072),
-        # (131072, 262144),
+        # (65536, 131072),
+        (131072, 262144),
         # (262144, 524288),
         # (524288, 1048576),
         # (1048576, 2097152),

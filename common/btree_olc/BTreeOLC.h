@@ -169,7 +169,7 @@ class BPlusTree {
         }
 
         void readUnlockOrRestart(uint64_t startRead, bool& needRestart, bool ebr = true) {
-            needRestart = (((startRead ^ word.load()) & kVersionMask) != 0);
+            needRestart = needRestart || (((startRead ^ word.load()) & kVersionMask) != 0);
         }
     };
 
@@ -381,6 +381,8 @@ class BPlusTree {
 
             this->setCount(this->getCount() - newLeaf->getCount());
             next_ = newLeaf;
+            if (newLeaf->next_)
+                newLeaf->next_->pre_ = newLeaf;
 
             for (uint16_t i = 0; i < newLeaf->getCount(); i++) {
                 std::construct_at(&newLeaf->keys_[i], std::move(keys_[i + this->getCount()]));
@@ -1517,6 +1519,8 @@ class BPlusTree {
                     nextLeaf->writeLockOrRestart(needRestart);
                     if (needRestart == true) {
                         leaf->writeUnlock();
+                        if (prevLeaf)
+                            prevLeaf->writeUnlock();
                         goto restart;
                     }
                     next_key = &nextLeaf->keys_[0];
@@ -2464,8 +2468,10 @@ class BPlusTree {
         if (parentNeedMerge) {
             stack.pop_back();
             parentVersion = parentNode->readLockOrRestart(restart);
-            stack.back().version = parentVersion;
-            EraseMerge(stack);
+            if (!restart) {
+                stack.back().version = parentVersion;
+                EraseMerge(stack);
+            }
         }
         return true;
     }
@@ -2695,10 +2701,51 @@ class BPlusTree {
 
         unsigned pos = leafNode->lowerBound(deleteKey, keyComp_);
         bool success = false;
+        std::vector<BTreeInner*> separator_update_locks;
+        BTreeInner* separator_update_node = nullptr;
+        int separator_update_pos = -1;
+        auto unlock_separator_update_path = [&]() {
+            for (auto it = separator_update_locks.rbegin(); it != separator_update_locks.rend(); ++it) {
+                (*it)->writeUnlock();
+            }
+            separator_update_locks.clear();
+            separator_update_node = nullptr;
+            separator_update_pos = -1;
+        };
+        auto lock_separator_update_path = [&](bool deleting_leaf_max_key) {
+            if (!deleting_leaf_max_key || stack.size() <= 1) {
+                return true;
+            }
+
+            for (int stack_pos = static_cast<int>(stack.size()) - 1; stack_pos > 0; --stack_pos) {
+                auto* ancestor = static_cast<BTreeInner*>(stack[stack_pos - 1].node);
+                uint64_t ancestor_version = stack[stack_pos - 1].version;
+                ancestor->upgradeToWriteLockOrRestart(ancestor_version, needRestart);
+                if (needRestart) {
+                    unlock_separator_update_path();
+                    return false;
+                }
+                separator_update_locks.push_back(ancestor);
+
+                int child_pos = stack[stack_pos].pos;
+                if (child_pos >= 0 && child_pos < ancestor->getCount()) {
+                    separator_update_node = ancestor;
+                    separator_update_pos = child_pos;
+                    return true;
+                }
+            }
+            return true;
+        };
+        auto apply_separator_update = [&]() {
+            if (separator_update_node != nullptr && separator_update_pos >= 0 && leafNode->getCount() > 0) {
+                separator_update_node->keys_[separator_update_pos] = leafNode->getMaxKey();
+            }
+        };
 
         if (pos < leafNode->getCount() && saved_success == false) {
             const KeyType& key = leafNode->keys_[pos];
             if (keyComp_(key, deleteKey) == 0) {
+                bool deleting_leaf_max_key = pos == leafNode->getCount() - 1;
                 if constexpr (lock_adjacent) {
                     BTreeLeaf* leaf = leafNode;
                     BTreeLeaf *prevLeaf = nullptr, *nextLeaf = nullptr;
@@ -2748,10 +2795,20 @@ class BPlusTree {
 
                     bool should_remove = processor(prev_key, prev_value, cur_key, cur_value, next_key, next_value);
                     if (should_remove) {
+                        if (!lock_separator_update_path(deleting_leaf_max_key)) {
+                            if (prevLeaf)
+                                prevLeaf->writeUnlock();
+                            if (nextLeaf)
+                                nextLeaf->writeUnlock();
+                            leafNode->writeUnlock();
+                            goto restart;
+                        }
                         success = leafNode->erase(pos, keyComp_, valueComp_, false);
                         if (success) {
                             stats_.num_items--;
+                            apply_separator_update();
                         }
+                        unlock_separator_update_path();
                     }
 
                     if (prevLeaf)
@@ -2762,10 +2819,16 @@ class BPlusTree {
                     const ValueType& value = leafNode->values_[pos];
                     bool should_remove = processor(value);
                     if (should_remove) {
+                        if (!lock_separator_update_path(deleting_leaf_max_key)) {
+                            leafNode->writeUnlock();
+                            goto restart;
+                        }
                         success = leafNode->erase(pos, keyComp_, valueComp_, false);
                         if (success) {
                             stats_.num_items--;
+                            apply_separator_update();
                         }
+                        unlock_separator_update_path();
                     }
                 }
 
