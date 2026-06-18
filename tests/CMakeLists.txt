@@ -22,6 +22,10 @@ add_executable(worker_runtime_stats_test worker_runtime_stats_test.cpp)
 target_link_libraries(worker_runtime_stats_test PRIVATE tigon_build_options)
 add_test(NAME worker_runtime_stats_test COMMAND worker_runtime_stats_test)
 
+add_executable(worker_partition_selector_test worker_partition_selector_test.cpp)
+target_link_libraries(worker_partition_selector_test PRIVATE tigon_build_options)
+add_test(NAME worker_partition_selector_test COMMAND worker_partition_selector_test)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cxl_memory_usage_test.cpp")
     add_executable(cxl_memory_usage_test cxl_memory_usage_test.cpp)
     target_link_libraries(cxl_memory_usage_test PRIVATE tigon_build_options)

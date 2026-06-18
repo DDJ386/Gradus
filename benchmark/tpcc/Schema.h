@@ -114,7 +114,6 @@ const { return star::hash(k.W_ID); }
 }
 */
 
-#define DISTRICT_PER_WAREHOUSE    10
 #define DISTRICT_KEY_FIELDS(x, y) x(int32_t, D_W_ID) y(int32_t, D_ID)
 #define DISTRICT_VALUE_FIELDS(x, y)                                                                                    \
     x(FixedString<10>, D_NAME) y(FixedString<20>, D_STREET_1) y(FixedString<20>, D_STREET_2)                           \

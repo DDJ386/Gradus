@@ -12,6 +12,7 @@
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "core/Worker.h"
+#include "core/WorkerPartitionSelector.h"
 #include "glog/logging.h"
 
 #include <chrono>
@@ -33,21 +34,16 @@ template <class Workload, class Protocol> class Executor : public Worker {
 
     using StorageType = typename WorkloadType::StorageType;
 
-    Executor(std::size_t coordinator_id,
-             std::size_t id,
-             DatabaseType& db,
-             const ContextType& context,
-             std::atomic<uint32_t>& worker_status,
-             std::atomic<uint32_t>& n_complete_workers,
+    Executor(std::size_t coordinator_id, std::size_t id, DatabaseType& db, const ContextType& context,
+             std::atomic<uint32_t>& worker_status, std::atomic<uint32_t>& n_complete_workers,
              std::atomic<uint32_t>& n_started_workers)
         : Worker(coordinator_id, id), db(db), context(context), worker_status(worker_status),
           n_complete_workers(n_complete_workers), n_started_workers(n_started_workers),
-          partitioner(PartitionerFactory::create_partitioner(
-              context.partitioner, coordinator_id, context.coordinator_num)),
+          partitioner(
+              PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num)),
           random(reinterpret_cast<uint64_t>(this)), protocol(db, context, *partitioner),
           workload(coordinator_id, db, random, *partitioner),
-          delay(std::make_unique<SameDelay>(
-              coordinator_id, context.coordinator_num, context.delay_time)) {
+          delay(std::make_unique<SameDelay>(coordinator_id, context.coordinator_num, context.delay_time)) {
         for (auto i = 0u; i < context.coordinator_num; i++) {
             sync_messages.emplace_back(std::make_unique<Message>());
             init_message(sync_messages[i].get(), i);
@@ -84,8 +80,8 @@ template <class Workload, class Protocol> class Executor : public Worker {
 
             while (!q.empty()) {
                 auto& ptr = q.front();
-                auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
-                                   std::chrono::steady_clock::now() - ptr->startTime)
+                auto latency = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()
+                                                                                     - ptr->startTime)
                                    .count();
                 commit_latency.add(latency);
                 q.pop();
@@ -128,10 +124,9 @@ template <class Workload, class Protocol> class Executor : public Worker {
                                 n_local.fetch_add(1);
                             }
 
-                            auto latency =
-                                std::chrono::duration_cast<std::chrono::microseconds>(
-                                    std::chrono::steady_clock::now() - transaction->startTime)
-                                    .count();
+                            auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                                               std::chrono::steady_clock::now() - transaction->startTime)
+                                               .count();
                             write_latency.add(latency);
                             if (transaction->distributed_transaction) {
                                 dist_latency.add(latency);
@@ -150,8 +145,8 @@ template <class Workload, class Protocol> class Executor : public Worker {
                                 n_abort_read_validation.fetch_add(1);
                             }
                             if (context.sleep_on_retry) {
-                                std::this_thread::sleep_for(std::chrono::microseconds(
-                                    random.uniform_dist(0, context.sleep_time)));
+                                std::this_thread::sleep_for(
+                                    std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
                             }
                             random.set_seed(last_seed);
                             retry_transaction = true;
@@ -190,18 +185,14 @@ template <class Workload, class Protocol> class Executor : public Worker {
     }
 
     void onExit() override {
-        LOG(INFO) << "Worker " << id << " latency: " << commit_latency.nth(50) << " us (50%) "
-                  << commit_latency.nth(75) << " us (75%) " << commit_latency.nth(95)
-                  << " us (95%) " << commit_latency.nth(99)
-                  << " us (99%). write latency: " << write_latency.nth(50) << " us (50%) "
-                  << write_latency.nth(75) << " us (75%) " << write_latency.nth(95) << " us (95%) "
-                  << write_latency.nth(99)
-                  << " us (99%). dist txn latency: " << dist_latency.nth(50) << " us (50%) "
-                  << dist_latency.nth(75) << " us (75%) " << dist_latency.nth(95) << " us (95%) "
-                  << dist_latency.nth(99)
-                  << " us (99%). local txn latency: " << local_latency.nth(50) << " us (50%) "
-                  << local_latency.nth(75) << " us (75%) " << local_latency.nth(95) << " us (95%) "
-                  << local_latency.nth(99) << " us (99%).";
+        LOG(INFO) << "Worker " << id << " latency: " << commit_latency.nth(50) << " us (50%) " << commit_latency.nth(75)
+                  << " us (75%) " << commit_latency.nth(95) << " us (95%) " << commit_latency.nth(99)
+                  << " us (99%). write latency: " << write_latency.nth(50) << " us (50%) " << write_latency.nth(75)
+                  << " us (75%) " << write_latency.nth(95) << " us (95%) " << write_latency.nth(99)
+                  << " us (99%). dist txn latency: " << dist_latency.nth(50) << " us (50%) " << dist_latency.nth(75)
+                  << " us (75%) " << dist_latency.nth(95) << " us (95%) " << dist_latency.nth(99)
+                  << " us (99%). local txn latency: " << local_latency.nth(50) << " us (50%) " << local_latency.nth(75)
+                  << " us (75%) " << local_latency.nth(95) << " us (95%) " << local_latency.nth(99) << " us (99%).";
 
         if (id == 0) {
             for (auto i = 0u; i < message_stats.size(); i++) {
@@ -218,10 +209,11 @@ template <class Workload, class Protocol> class Executor : public Worker {
         if (context.partitioner == "pb") {
             partition_id = random.uniform_dist(0, context.partition_num - 1);
         } else {
-            auto partition_num_per_node = context.partition_num / context.coordinator_num;
-            partition_id =
-                random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num
-                + coordinator_id;
+            const auto choice_count =
+                worker_partition_choice_count(context.partition_num, context.coordinator_num, id, context.worker_num);
+            const auto choice_index = choice_count == 1 ? 0 : random.uniform_dist(0, choice_count - 1);
+            partition_id = select_worker_partition(context.partition_num, context.coordinator_num, coordinator_id, id,
+                                                   context.worker_num, choice_index);
         }
         CHECK(partitioner->has_master_partition(partition_id));
         return partition_id;
@@ -263,12 +255,9 @@ template <class Workload, class Protocol> class Executor : public Worker {
                 MessagePiece messagePiece = *it;
                 auto type = messagePiece.get_message_type();
                 DCHECK(type < messageHandlers.size());
-                ITable* table =
-                    db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
+                ITable* table = db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
 
-                messageHandlers[type](messagePiece,
-                                      *sync_messages[message->get_source_node_id()],
-                                      *table,
+                messageHandlers[type](messagePiece, *sync_messages[message->get_source_node_id()], *table,
                                       transaction.get());
                 message_stats[type]++;
                 message_sizes[type] += messagePiece.get_message_length();
@@ -331,8 +320,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
     Percentile<int64_t> dist_latency, local_latency;
     std::unique_ptr<TransactionType> transaction;
     std::vector<std::unique_ptr<Message>> sync_messages, async_messages;
-    std::vector<std::function<void(MessagePiece, Message&, ITable&, TransactionType*)>>
-        messageHandlers;
+    std::vector<std::function<void(MessagePiece, Message&, ITable&, TransactionType*)>> messageHandlers;
     std::vector<std::size_t> message_stats, message_sizes;
     LockfreeQueue<Message*> in_queue, out_queue;
 };

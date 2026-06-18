@@ -16,6 +16,8 @@
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "core/Worker.h"
+#include "core/WorkerPartitionSelector.h"
+
 #include "glog/logging.h"
 
 #include <chrono>
@@ -301,10 +303,11 @@ template <class Workload, class Protocol> class Executor : public Worker {
         if (context.partitioner == "pb") {
             partition_id = random.uniform_dist(0, context.partition_num - 1);
         } else {
-            auto partition_num_per_node = context.partition_num / context.coordinator_num;
-            partition_id = (id % partition_num_per_node) * context.coordinator_num + coordinator_id;
-                // random.uniform_dist(0, partition_num_per_node - 1) * context.coordinator_num
-                // + coordinator_id;
+            const auto choice_count =
+                worker_partition_choice_count(context.partition_num, context.coordinator_num, id, context.worker_num);
+            const auto choice_index = choice_count == 1 ? 0 : random.uniform_dist(0, choice_count - 1);
+            partition_id = select_worker_partition(context.partition_num, context.coordinator_num, coordinator_id, id,
+                                                   context.worker_num, choice_index);
         }
         CHECK(partitioner->has_master_partition(partition_id));
         return partition_id;
