@@ -817,7 +817,6 @@ class GradusHotSharedState {
             }
             if (!done) {
                 while_waiting();
-                std::this_thread::yield();
             }
         }
         return;
@@ -895,9 +894,8 @@ class GradusHotRuntime {
         sample_rings[worker_id]->push(key, partition_id);
     }
 
-    template <typename ContextType, typename DatabaseType, typename PartitionerType, typename WaitCallback>
-    void maybe_rebuild_hotset(const ContextType& context, const DatabaseType& db, const PartitionerType& partitioner,
-                              WaitCallback&& while_waiting) {
+    template <typename ContextType, typename DatabaseType, typename PartitionerType>
+    void maybe_rebuild_hotset(const ContextType& context, const DatabaseType& db, const PartitionerType& partitioner) {
         if (gradus_hot_shared_state == nullptr || context.gradus_hotset_window_ms == 0
             || context.gradus_hotset_size == 0) {
             return;
@@ -912,15 +910,25 @@ class GradusHotRuntime {
         }
         last_rebuild_time = now;
 
+        auto* shared_state = gradus_hot_shared_state;
+        auto busy_wait = [] { __builtin_ia32_pause(); };
+        auto drain_while_waiting = [this] {
+            drain_worker_sample_buffers();
+            __builtin_ia32_pause();
+        };
+
+        const auto rebuild_enter_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
+        shared_state->barrier(context.coordinator_id, rebuild_enter_epoch, drain_while_waiting);
+        drain_worker_sample_buffers();
+
         GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
 
         // stage1: all samplers publish their samples and wait for each other
-        auto* shared_state = gradus_hot_shared_state;
         shared_state->publish_samples_or_reuse(context.coordinator_id, old_hotset, sampler.samples(), sampler.size(),
                                                context.gradus_hotset_reuse_difference_rate);
 
         const auto samples_published_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, samples_published_epoch, while_waiting);
+        shared_state->barrier(context.coordinator_id, samples_published_epoch, busy_wait);
         if (shared_state->all_hosts_reused_samples()) {
             sampler.decay(context.gradus_hotset_sample_decay_factor);
             return;
@@ -1086,11 +1094,11 @@ class GradusHotRuntime {
         blocked_workers.store(0, std::memory_order_release);
         blocking.store(true, std::memory_order_release);
         while (blocked_workers.load(std::memory_order_acquire) < worker_num) {
-            while_waiting();
+            busy_wait();
         }
 
         const auto workers_blocked_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, workers_blocked_epoch, while_waiting);
+        shared_state->barrier(context.coordinator_id, workers_blocked_epoch, busy_wait);
         sampler.decay(context.gradus_hotset_sample_decay_factor);
 
         auto make_hot_slot_snapshot_from_owner = [&](const GradusHotCandidate& candidate) {
@@ -1176,7 +1184,7 @@ class GradusHotRuntime {
         GradusHelper::sfence();
 
         const auto hot_slots_initialized_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, hot_slots_initialized_epoch, while_waiting);
+        shared_state->barrier(context.coordinator_id, hot_slots_initialized_epoch, busy_wait);
 
         // stage5: every coordinator constructs its own local hotset from the initialized shared slots
         GradusHotSet* new_hotset = nullptr;
@@ -1244,12 +1252,12 @@ class GradusHotRuntime {
 
     GradusHotSet* hotset() const { return current_hotset.load(std::memory_order_acquire); }
 
-    template <typename WaitCallback>
-    void shutdown_rebuild_thread(std::size_t coordinator_id, WaitCallback&& while_waiting) {
+    void shutdown_rebuild_thread(std::size_t coordinator_id) {
         if (gradus_hot_shared_state == nullptr) {
             return;
         }
-        gradus_hot_shared_state->barrier(coordinator_id, std::numeric_limits<uint64_t>::max(), while_waiting);
+        gradus_hot_shared_state->barrier(coordinator_id, std::numeric_limits<uint64_t>::max(),
+                                         [] { __builtin_ia32_pause(); });
     }
 
   private:
@@ -1299,13 +1307,13 @@ class GradusHotRebuildThread {
             while (!stop_requested.load(std::memory_order_acquire)) {
                 auto* runtime = context.gradus_hot_runtime;
                 if (runtime != nullptr && !partitioner->is_backup()) {
-                    runtime->maybe_rebuild_hotset(context, db, *partitioner, [] { std::this_thread::yield(); });
+                    runtime->maybe_rebuild_hotset(context, db, *partitioner);
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
 
             if (auto* runtime = context.gradus_hot_runtime; runtime != nullptr) {
-                runtime->shutdown_rebuild_thread(coordinator_id, [] { std::this_thread::yield(); });
+                runtime->shutdown_rebuild_thread(coordinator_id);
             }
 
             LOG(INFO) << "Gradus hotset rebuild thread exits.";

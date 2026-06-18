@@ -124,34 +124,33 @@ star::GradusHotEntry make_hot_entry(star::GradusHotMetadata& metadata, std::uint
 template <typename DatabaseType, typename PartitionerType>
 void maybe_rebuild_hotset_with_workers(star::GradusHotRuntime& runtime, const star::Context& context,
                                        const DatabaseType& db, const PartitionerType& partitioner) {
-    std::atomic<std::size_t> wait_callbacks{0};
     std::atomic<bool> rebuild_returned{false};
     std::thread rebuild_thread([&] {
-        runtime.maybe_rebuild_hotset(context, db, partitioner, [&] {
-            wait_callbacks.fetch_add(1, std::memory_order_acq_rel);
-            std::this_thread::yield();
-        });
+        runtime.maybe_rebuild_hotset(context, db, partitioner);
         rebuild_returned.store(true, std::memory_order_release);
     });
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-    while (wait_callbacks.load(std::memory_order_acquire) == 0 && !rebuild_returned.load(std::memory_order_acquire)
-           && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::yield();
-    }
-
     std::vector<std::thread> blocked_workers;
-    if (wait_callbacks.load(std::memory_order_acquire) > 0 && !rebuild_returned.load(std::memory_order_acquire)) {
-        blocked_workers.reserve(context.worker_num);
-        for (std::size_t worker_id = 0; worker_id < context.worker_num; ++worker_id) {
-            blocked_workers.emplace_back([&runtime, worker_id] { runtime.wait_if_rebuilding(worker_id, [] {}); });
-        }
+    blocked_workers.reserve(context.worker_num);
+    for (std::size_t worker_id = 0; worker_id < context.worker_num; ++worker_id) {
+        blocked_workers.emplace_back([&runtime, &rebuild_returned, worker_id] {
+            bool blocked = false;
+            while (!blocked && !rebuild_returned.load(std::memory_order_acquire)) {
+                runtime.wait_if_rebuilding(worker_id, [&] {
+                    blocked = true;
+                    __builtin_ia32_pause();
+                });
+                if (!blocked) {
+                    std::this_thread::yield();
+                }
+            }
+        });
     }
 
+    rebuild_thread.join();
     for (auto& worker : blocked_workers) {
         worker.join();
     }
-    rebuild_thread.join();
     CHECK(rebuild_returned.load(std::memory_order_acquire));
 }
 
@@ -1038,24 +1037,15 @@ void test_remote_rebuild_uses_owner_published_shared_slots() {
 
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
-    std::atomic<bool> callback_seen{false};
     std::atomic<bool> rebuild_returned{false};
 
     std::thread rebuild_thread([&] {
-        runtime.maybe_rebuild_hotset(context, db, partitioner, [&] {
-            callback_seen.store(true, std::memory_order_release);
-            std::this_thread::yield();
-        });
+        runtime.maybe_rebuild_hotset(context, db, partitioner);
         rebuild_returned.store(true, std::memory_order_release);
     });
 
     shared_state.barrier(0, 1, [] {});
-
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-    while (!callback_seen.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::yield();
-    }
-    CHECK(callback_seen.load(std::memory_order_acquire));
+    shared_state.barrier(0, 2, [] {});
 
     std::atomic<bool> worker_blocked{false};
     std::thread blocked_worker([&] {
@@ -1065,9 +1055,9 @@ void test_remote_rebuild_uses_owner_published_shared_slots() {
         }
     });
 
-    shared_state.barrier(0, 2, [] {});
-    shared_state.publish_hot_slot(0, 0, true, 0, star::cxl_pointer_to_offset(owner_value.get()));
     shared_state.barrier(0, 3, [] {});
+    shared_state.publish_hot_slot(0, 0, true, 0, star::cxl_pointer_to_offset(owner_value.get()));
+    shared_state.barrier(0, 4, [] {});
 
     const auto return_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
     while (!rebuild_returned.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < return_deadline) {
@@ -1113,25 +1103,34 @@ void test_rebuild_blocks_workers_before_populating_new_hotset() {
 
     star::HashPartitioner partitioner(0, 1);
 
-    std::atomic<std::size_t> wait_callbacks{0};
     std::atomic<bool> rebuild_returned{false};
     std::thread rebuild_thread([&] {
-        runtime.maybe_rebuild_hotset(context, db, partitioner, [&] {
-            wait_callbacks.fetch_add(1, std::memory_order_acq_rel);
-            std::this_thread::yield();
-        });
+        runtime.maybe_rebuild_hotset(context, db, partitioner);
         rebuild_returned.store(true, std::memory_order_release);
     });
 
+    std::atomic<bool> worker_0_blocked{false};
+    std::atomic<bool> worker_1_blocked{false};
+    std::thread blocked_worker_0([&] {
+        while (!worker_0_blocked.load(std::memory_order_acquire) && !rebuild_returned.load(std::memory_order_acquire)) {
+            runtime.wait_if_rebuilding(0, [&] { worker_0_blocked.store(true, std::memory_order_release); });
+            std::this_thread::yield();
+        }
+    });
+    std::thread blocked_worker_1([&] {
+        while (!worker_1_blocked.load(std::memory_order_acquire) && !rebuild_returned.load(std::memory_order_acquire)) {
+            runtime.wait_if_rebuilding(1, [&] { worker_1_blocked.store(true, std::memory_order_release); });
+            std::this_thread::yield();
+        }
+    });
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-    while (wait_callbacks.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < deadline) {
+    while ((!worker_0_blocked.load(std::memory_order_acquire) || !worker_1_blocked.load(std::memory_order_acquire))
+           && std::chrono::steady_clock::now() < deadline) {
+        CHECK(db.table.get_search_count() == 0);
         std::this_thread::yield();
     }
-    CHECK(wait_callbacks.load(std::memory_order_acquire) > 0);
-    CHECK(db.table.get_search_count() == 0);
-
-    std::thread blocked_worker_0([&] { runtime.wait_if_rebuilding(0, [] {}); });
-    std::thread blocked_worker_1([&] { runtime.wait_if_rebuilding(1, [] {}); });
+    CHECK(worker_0_blocked.load(std::memory_order_acquire));
+    CHECK(worker_1_blocked.load(std::memory_order_acquire));
     blocked_worker_0.join();
     blocked_worker_1.join();
     rebuild_thread.join();
@@ -1600,23 +1599,15 @@ void test_worker_sample_ring_overwrites_oldest_candidates() {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     star::HashPartitioner partitioner(0, 1);
-    std::atomic<std::size_t> wait_callbacks{0};
+    std::atomic<bool> rebuild_returned{false};
     std::thread rebuild_thread([&] {
-        runtime.maybe_rebuild_hotset(context, db, partitioner, [&] {
-            wait_callbacks.fetch_add(1, std::memory_order_acq_rel);
-            std::this_thread::yield();
-        });
+        runtime.maybe_rebuild_hotset(context, db, partitioner);
+        rebuild_returned.store(true, std::memory_order_release);
     });
-
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-    while (wait_callbacks.load(std::memory_order_acquire) == 0 && std::chrono::steady_clock::now() < deadline) {
-        std::this_thread::yield();
-    }
-    CHECK(wait_callbacks.load(std::memory_order_acquire) > 0);
 
     std::atomic<bool> worker_blocked{false};
     std::thread blocked_worker([&] {
-        while (!worker_blocked.load(std::memory_order_acquire)) {
+        while (!worker_blocked.load(std::memory_order_acquire) && !rebuild_returned.load(std::memory_order_acquire)) {
             runtime.wait_if_rebuilding(0, [&] { worker_blocked.store(true, std::memory_order_release); });
             std::this_thread::yield();
         }
@@ -1697,27 +1688,17 @@ void test_rebuild_thread_shutdown_epoch_unblocks_inflight_rebuild_barrier() {
     star::GradusHotRuntime runtime_0(0, 1, 16, 2, kTestSampleRingCapacity, &shared_state, 0);
     star::GradusHotRuntime runtime_1(0, 1, 16, 2, kTestSampleRingCapacity, &shared_state, 1);
 
-    std::atomic<bool> host_0_waited{false};
     std::atomic<bool> host_0_returned{false};
 
     std::thread host_0_shutdown([&] {
-        runtime_0.shutdown_rebuild_thread(0, [&] {
-            host_0_waited.store(true, std::memory_order_release);
-            std::this_thread::yield();
-        });
+        runtime_0.shutdown_rebuild_thread(0);
         host_0_returned.store(true, std::memory_order_release);
     });
 
-    const auto wait_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
-    while (!host_0_waited.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < wait_deadline) {
-        std::this_thread::yield();
-    }
-    CHECK(host_0_waited.load(std::memory_order_acquire));
-
-    shared_state.barrier(1, 1, [] {});
+    shared_state.barrier(1, 1, [] { __builtin_ia32_pause(); });
     CHECK(!host_0_returned.load(std::memory_order_acquire));
 
-    runtime_1.shutdown_rebuild_thread(1, [] {});
+    runtime_1.shutdown_rebuild_thread(1);
     host_0_shutdown.join();
     CHECK(host_0_returned.load(std::memory_order_acquire));
 }
@@ -1746,14 +1727,20 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     GradusHotNeverMasterPartitioner partitioner;
-    std::thread rebuild_thread(
-        [&] { runtime.maybe_rebuild_hotset(context, db, partitioner, [] { std::this_thread::yield(); }); });
+    std::thread rebuild_thread([&] { runtime.maybe_rebuild_hotset(context, db, partitioner); });
 
     shared_state.barrier(1, 1, [] {});
-    std::thread blocked_worker([&] { runtime.wait_if_rebuilding(0, [] {}); });
     shared_state.barrier(1, 2, [] {});
-    shared_state.publish_hot_slot(1, 0, false, 0, 0);
+    std::atomic<bool> worker_blocked{false};
+    std::thread blocked_worker([&] {
+        while (!worker_blocked.load(std::memory_order_acquire)) {
+            runtime.wait_if_rebuilding(0, [&] { worker_blocked.store(true, std::memory_order_release); });
+            std::this_thread::yield();
+        }
+    });
     shared_state.barrier(1, 3, [] {});
+    shared_state.publish_hot_slot(1, 0, false, 0, 0);
+    shared_state.barrier(1, 4, [] {});
     rebuild_thread.join();
     blocked_worker.join();
 
