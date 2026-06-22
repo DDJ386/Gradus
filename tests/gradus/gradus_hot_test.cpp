@@ -95,8 +95,8 @@ const star::GradusHotSample* find_sample(const std::vector<star::GradusHotSample
     return it == samples.end() ? nullptr : &*it;
 }
 
-const star::GradusHotSampleCandidate*
-find_candidate(const std::vector<star::GradusHotSampleCandidate>& samples, const star::GradusHotKey& key) {
+const star::GradusHotSampleCandidate* find_candidate(const std::vector<star::GradusHotSampleCandidate>& samples,
+                                                     const star::GradusHotKey& key) {
     auto it = std::find_if(samples.begin(), samples.end(), [&](const auto& sample) { return sample.key == key; });
     return it == samples.end() ? nullptr : &*it;
 }
@@ -385,6 +385,31 @@ void test_sample_ring_reuses_slots_after_drain() {
     CHECK(second_drain.size() == 1);
     CHECK(second_drain[0].key == third);
     CHECK(second_drain[0].partition_id == 33);
+}
+
+void test_hot_sample_ring_drain_bounded_respects_limit() {
+    star::GradusHotSampleRingBuffer ring(8);
+
+    const auto key1 = make_hot_key(7030);
+    const auto key2 = make_hot_key(7031);
+    const auto key3 = make_hot_key(7032);
+
+    ring.push(key1, 41);
+    ring.push(key2, 42);
+    ring.push(key3, 43);
+
+    std::vector<star::GradusHotSampleCandidate> first_batch;
+    const auto first_count = ring.drain_bounded(2, [&](const auto& sample) { first_batch.push_back(sample); });
+    CHECK(first_count == 2);
+    CHECK(first_batch.size() == 2);
+    CHECK(first_batch[0].key == key1);
+    CHECK(first_batch[1].key == key2);
+
+    std::vector<star::GradusHotSampleCandidate> second_batch;
+    const auto second_count = ring.drain_bounded(8, [&](const auto& sample) { second_batch.push_back(sample); });
+    CHECK(second_count == 1);
+    CHECK(second_batch.size() == 1);
+    CHECK(second_batch[0].key == key3);
 }
 
 void test_sample_ring_concurrent_push_and_drain_produces_valid_samples() {
@@ -1429,7 +1454,7 @@ void test_rebuild_replacement_recycles_removed_candidate_slot() {
     delete second_hotset;
 }
 
-void test_rebuild_replacement_reinserts_leftover_removed_candidates() {
+void test_replacement_rebuild_does_not_fill_with_removed_candidates() {
     ensure_cxlalloc_initialized();
 
     GradusHotScanTestDatabase db;
@@ -1476,10 +1501,8 @@ void test_rebuild_replacement_reinserts_leftover_removed_candidates() {
     auto* second_hotset = runtime.hotset();
     CHECK(second_hotset != nullptr);
     CHECK(second_hotset != first_hotset);
-    CHECK(second_hotset->size() == 3);
+    CHECK(second_hotset->size() == 1);
     CHECK(second_hotset->find(old_a) == nullptr);
-    CHECK(second_hotset->find(old_b)->metadata == shared_state.metadata_slot(0, 1));
-    CHECK(second_hotset->find(old_c)->metadata == shared_state.metadata_slot(0, 2));
     CHECK(second_hotset->find(new_d)->metadata == shared_state.metadata_slot(0, 0));
 
     delete second_hotset;
@@ -1524,6 +1547,56 @@ void test_rebuild_reuse_difference_rate_comes_from_context() {
     CHECK(second_hotset != first_hotset);
 
     delete second_hotset;
+}
+
+void test_rebuild_rotates_published_sample_buffers() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_hotset_heap_capacity = 1;
+    context.gradus_hotset_size = 1;
+    context.gradus_hotset_reuse_difference_rate = 0.0;
+
+    star::GradusHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
+    auto* first_buffer = shared_state.sample_buffer(0, 0);
+    auto* second_buffer = shared_state.sample_buffer(0, 1);
+    CHECK(first_buffer != second_buffer);
+
+    star::GradusHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
+                                   kTestSampleRingCapacity, &shared_state, context.coordinator_id);
+    star::HashPartitioner partitioner(0, 1);
+
+    const auto first_key = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
+    const auto second_key = make_hot_key(GradusHotScanTestTable::kKey + 1, GradusHotScanTestTable::kTableId);
+
+    runtime.enqueue_sample(0, first_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    CHECK(shared_state.published_sample_buffer(0) == first_buffer);
+    CHECK(shared_state.sample_count(0) == 1);
+    CHECK(first_buffer[0].key == first_key);
+
+    runtime.enqueue_sample(0, second_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    CHECK(shared_state.published_sample_buffer(0) == second_buffer);
+    CHECK(shared_state.sample_count(0) == 1);
+    CHECK(second_buffer[0].key == second_key);
+    CHECK(first_buffer[0].key == first_key);
+
+    delete runtime.hotset();
 }
 
 void test_rebuild_binds_hotset_size_to_heap_capacity_times_host_count() {
@@ -2327,6 +2400,7 @@ int main() {
     test_sample_ring_drains_in_insertion_order_before_full();
     test_sample_ring_overwrites_oldest_entries();
     test_sample_ring_reuses_slots_after_drain();
+    test_hot_sample_ring_drain_bounded_respects_limit();
     test_sample_ring_concurrent_push_and_drain_produces_valid_samples();
     test_sampler_snapshot_preserves_heap_order_for_equal_counters();
     test_sampler_replaces_coldest_entry_in_single_heap();
@@ -2341,8 +2415,9 @@ int main() {
     test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot();
     test_rebuild_extends_old_hotset_when_union_fits_capacity();
     test_rebuild_replacement_recycles_removed_candidate_slot();
-    test_rebuild_replacement_reinserts_leftover_removed_candidates();
+    test_replacement_rebuild_does_not_fill_with_removed_candidates();
     test_rebuild_reuse_difference_rate_comes_from_context();
+    test_rebuild_rotates_published_sample_buffers();
     test_rebuild_binds_hotset_size_to_heap_capacity_times_host_count();
     test_worker_sample_ring_overwrites_oldest_candidates();
     test_rebuild_preserves_local_table_ownership();

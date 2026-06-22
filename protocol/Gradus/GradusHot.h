@@ -483,9 +483,9 @@ class GradusHotSampleRingBuffer {
         tail.store(index + 1, std::memory_order_release);
     }
 
-    template <typename Callback> void drain(Callback&& callback) {
-        if (capacity == 0) {
-            return;
+    template <typename Callback> std::size_t drain_bounded(std::size_t max_items, Callback&& callback) {
+        if (capacity == 0 || max_items == 0) {
+            return 0;
         }
 
         std::vector<GradusHotSampleCandidate> drained;
@@ -493,9 +493,11 @@ class GradusHotSampleRingBuffer {
         const auto head_snapshot = head.load(std::memory_order_relaxed);
         const auto window = std::min<uint64_t>(end, capacity);
         const auto start = std::max<uint64_t>(head_snapshot, end - window);
-        drained.reserve(static_cast<std::size_t>(end - start));
+        const auto bounded_end = std::min<uint64_t>(end, start + static_cast<uint64_t>(max_items));
+        drained.reserve(static_cast<std::size_t>(bounded_end - start));
+        uint64_t next_head = head_snapshot;
 
-        for (uint64_t index = start; index < end; ++index) {
+        for (uint64_t index = start; index < bounded_end; ++index) {
             auto& slot = entries[index % capacity];
             auto expected = make_state(index, SlotState::Full);
             if (!slot.state.compare_exchange_strong(expected, make_state(index, SlotState::Reading),
@@ -505,13 +507,19 @@ class GradusHotSampleRingBuffer {
 
             drained.push_back(slot.sample);
             slot.state.store(make_state(index, SlotState::Consumed), std::memory_order_release);
+            next_head = index + 1;
         }
 
-        head.store(end, std::memory_order_release);
+        head.store(next_head, std::memory_order_release);
 
         for (const auto& sample : drained) {
             callback(sample);
         }
+        return drained.size();
+    }
+
+    template <typename Callback> void drain(Callback&& callback) {
+        drain_bounded(capacity, std::forward<Callback>(callback));
     }
 
   private:
@@ -573,12 +581,16 @@ class GradusHotSampler {
 
     [[nodiscard]] const GradusHotSample* samples() const { return entries; }
 
+    void clear() {
+        entry_count = 0;
+        positions.clear();
+        sketch.clear();
+    }
+
     void decay(double factor) {
         CHECK(factor >= 0 && factor <= 1);
         if (factor == 0) {
-            entry_count = 0;
-            positions.clear();
-            sketch.clear();
+            clear();
             return;
         }
         for (std::size_t i = 0; i < entry_count; ++i) {
@@ -683,39 +695,57 @@ struct GradusHotCandidate {
 class GradusHotSharedState {
   public:
     static constexpr std::size_t MAX_HOSTS = 64;
+    static constexpr std::size_t SAMPLE_BUFFER_COUNT = 2;
 
     GradusHotSharedState(std::size_t host_num, std::size_t sample_capacity)
         : host_num(host_num), sample_capacity(sample_capacity) {
         CHECK(host_num > 0 && host_num <= MAX_HOSTS);
         for (std::size_t i = 0; i < MAX_HOSTS; ++i) {
-            sample_offsets[i].store(0, std::memory_order_relaxed);
+            for (std::size_t buffer_id = 0; buffer_id < SAMPLE_BUFFER_COUNT; ++buffer_id) {
+                sample_offsets[i][buffer_id].store(0, std::memory_order_relaxed);
+            }
             metadata_offsets[i].store(0, std::memory_order_relaxed);
             value_offset_offsets[i].store(0, std::memory_order_relaxed);
             sample_counts[i].store(0, std::memory_order_relaxed);
+            published_sample_buffer_ids[i].store(0, std::memory_order_relaxed);
             sample_reuses[i].store(false, std::memory_order_relaxed);
             barrier_epochs[i].store(0, std::memory_order_relaxed);
         }
         for (std::size_t host = 0; host < host_num; ++host) {
-            auto* samples = CXLSWccAllocator<GradusHotSample>::allocate(sample_capacity).get();
+            for (std::size_t buffer_id = 0; buffer_id < SAMPLE_BUFFER_COUNT; ++buffer_id) {
+                auto* samples = CXLSWccAllocator<GradusHotSample>::allocate(sample_capacity).get();
+                for (std::size_t i = 0; i < this->sample_capacity; ++i) {
+                    new (&samples[i]) GradusHotSample();
+                }
+                set_sample_buffer(host, buffer_id, samples);
+            }
             auto* metadata = CXLHWccAllocator<GradusHotMetadata>::allocate(sample_capacity).get();
             auto* value_offsets = CXLSWccAllocator<uint64_t>::allocate(sample_capacity).get();
             for (std::size_t i = 0; i < this->sample_capacity; ++i) {
-                new (&samples[i]) GradusHotSample();
                 new (&metadata[i]) GradusHotMetadata();
                 value_offsets[i] = 0;
             }
-            set_sample_buffer(host, samples);
             set_metadata_buffer(host, metadata);
             set_value_offset_buffer(host, value_offsets);
         }
     }
 
-    GradusHotSample* sample_buffer(std::size_t host_id) const {
+    GradusHotSample* sample_buffer(std::size_t host_id, std::size_t buffer_id) const {
         CHECK(host_id < host_num);
-        auto offset = sample_offsets[host_id].load(std::memory_order_acquire);
+        CHECK(buffer_id < SAMPLE_BUFFER_COUNT);
+        auto offset = sample_offsets[host_id][buffer_id].load(std::memory_order_acquire);
         CHECK(offset != 0);
         return reinterpret_cast<GradusHotSample*>(cxl_offset_to_pointer(offset));
     }
+
+    GradusHotSample* published_sample_buffer(std::size_t host_id) const {
+        CHECK(host_id < host_num);
+        GradusHelper::clflush(&published_sample_buffer_ids[host_id], sizeof(published_sample_buffer_ids[host_id]));
+        const auto buffer_id = published_sample_buffer_ids[host_id].load(std::memory_order_acquire);
+        return sample_buffer(host_id, buffer_id);
+    }
+
+    GradusHotSample* sample_buffer(std::size_t host_id) const { return published_sample_buffer(host_id); }
 
     GradusHotMetadata* metadata_buffer(std::size_t host_id) const {
         CHECK(host_id < host_num);
@@ -758,11 +788,15 @@ class GradusHotSharedState {
         return *value_offset_ptr;
     }
 
-    void publish_sample_buffer(std::size_t host_id, std::size_t count) {
+    void publish_sample_buffer(std::size_t host_id, std::size_t buffer_id, std::size_t count) {
         CHECK(host_id < host_num);
+        CHECK(buffer_id < SAMPLE_BUFFER_COUNT);
         CHECK(count <= sample_capacity);
-        auto* buffer = sample_buffer(host_id);
+        auto* buffer = sample_buffer(host_id, buffer_id);
         GradusHelper::clwb_no_fence(buffer, sizeof(GradusHotSample) * count);
+        published_sample_buffer_ids[host_id].store(static_cast<uint8_t>(buffer_id), std::memory_order_release);
+        GradusHelper::clwb_no_fence(&published_sample_buffer_ids[host_id],
+                                    sizeof(published_sample_buffer_ids[host_id]));
         sample_counts[host_id].store(count, std::memory_order_release);
         GradusHelper::clwb_no_fence(&sample_counts[host_id], sizeof(sample_counts[host_id]));
         sample_reuses[host_id].store(false, std::memory_order_release);
@@ -770,13 +804,21 @@ class GradusHotSharedState {
         GradusHelper::sfence();
     }
 
-    bool publish_samples_or_reuse(std::size_t host_id, GradusHotSet* hotset, const GradusHotSample* samples,
-                                  std::size_t count, double reuse_difference_rate) {
+    void publish_sample_buffer(std::size_t host_id, std::size_t count) {
         CHECK(host_id < host_num);
+        GradusHelper::clflush(&published_sample_buffer_ids[host_id], sizeof(published_sample_buffer_ids[host_id]));
+        const auto buffer_id = published_sample_buffer_ids[host_id].load(std::memory_order_acquire);
+        publish_sample_buffer(host_id, buffer_id, count);
+    }
+
+    bool publish_samples_or_reuse(std::size_t host_id, std::size_t buffer_id, GradusHotSet* hotset,
+                                  const GradusHotSample* samples, std::size_t count, double reuse_difference_rate) {
+        CHECK(host_id < host_num);
+        CHECK(buffer_id < SAMPLE_BUFFER_COUNT);
         CHECK(count <= sample_capacity);
-        CHECK(samples == sample_buffer(host_id));
+        CHECK(samples == sample_buffer(host_id, buffer_id));
         const bool can_reuse = samples_are_close_to_hotset(host_id, hotset, samples, count, reuse_difference_rate);
-        publish_sample_buffer(host_id, count);
+        publish_sample_buffer(host_id, buffer_id, count);
         if (can_reuse) {
             sample_reuses[host_id].store(true, std::memory_order_release);
             GradusHelper::clwb(&sample_reuses[host_id], sizeof(sample_reuses[host_id]));
@@ -827,9 +869,10 @@ class GradusHotSharedState {
     std::size_t capacity() const { return sample_capacity; }
 
   private:
-    void set_sample_buffer(std::size_t host_id, GradusHotSample* samples) {
+    void set_sample_buffer(std::size_t host_id, std::size_t buffer_id, GradusHotSample* samples) {
         CHECK(host_id < host_num);
-        sample_offsets[host_id].store(cxl_pointer_to_offset(samples), std::memory_order_release);
+        CHECK(buffer_id < SAMPLE_BUFFER_COUNT);
+        sample_offsets[host_id][buffer_id].store(cxl_pointer_to_offset(samples), std::memory_order_release);
     }
 
     void set_metadata_buffer(std::size_t host_id, GradusHotMetadata* metadata) {
@@ -866,10 +909,11 @@ class GradusHotSharedState {
 
     std::size_t host_num;
     std::size_t sample_capacity;
-    std::atomic<uint64_t> sample_offsets[MAX_HOSTS];
+    std::atomic<uint64_t> sample_offsets[MAX_HOSTS][SAMPLE_BUFFER_COUNT];
     std::atomic<uint64_t> metadata_offsets[MAX_HOSTS];
     std::atomic<uint64_t> value_offset_offsets[MAX_HOSTS];
     std::atomic<uint64_t> sample_counts[MAX_HOSTS];
+    std::atomic<uint8_t> published_sample_buffer_ids[MAX_HOSTS];
     std::atomic<bool> sample_reuses[MAX_HOSTS];
     std::atomic<uint64_t> barrier_epochs[MAX_HOSTS];
 };
@@ -879,10 +923,14 @@ class GradusHotRuntime {
     GradusHotRuntime(std::size_t worker_num, std::size_t sample_capacity, std::size_t sketch_width,
                      std::size_t sketch_depth, std::size_t sample_ring_capacity,
                      GradusHotSharedState* gradus_hot_shared_state, std::size_t host_id)
-        : worker_num(worker_num),
-          sampler(sample_buffer_for(gradus_hot_shared_state, host_id), sample_capacity, sketch_width, sketch_depth),
-          last_rebuild_time(std::chrono::steady_clock::now()), gradus_hot_shared_state(gradus_hot_shared_state) {
+        : worker_num(worker_num), last_rebuild_time(std::chrono::steady_clock::now()),
+          gradus_hot_shared_state(gradus_hot_shared_state) {
         CHECK(worker_num <= MAX_WORKERS);
+        for (std::size_t buffer_id = 0; buffer_id < GradusHotSharedState::SAMPLE_BUFFER_COUNT; ++buffer_id) {
+            samplers[buffer_id] =
+                std::make_unique<GradusHotSampler>(sample_buffer_for(gradus_hot_shared_state, host_id, buffer_id),
+                                                   sample_capacity, sketch_width, sketch_depth);
+        }
         sample_rings.reserve(worker_num);
         for (std::size_t i = 0; i < worker_num; ++i) {
             sample_rings.emplace_back(std::make_unique<GradusHotSampleRingBuffer>(sample_ring_capacity));
@@ -900,7 +948,7 @@ class GradusHotRuntime {
             || context.gradus_hotset_size == 0) {
             return;
         }
-        drain_worker_sample_buffers();
+        drain_worker_sample_buffers_bounded(kNormalDrainBudget);
 
         const auto now = std::chrono::steady_clock::now();
         if (last_rebuild_time.time_since_epoch().count() != 0
@@ -911,329 +959,37 @@ class GradusHotRuntime {
         last_rebuild_time = now;
 
         auto* shared_state = gradus_hot_shared_state;
-        auto busy_wait = [] { __builtin_ia32_pause(); };
-        auto drain_while_waiting = [this] {
-            drain_worker_sample_buffers();
-            __builtin_ia32_pause();
-        };
 
-        const auto rebuild_enter_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, rebuild_enter_epoch, drain_while_waiting);
-        drain_worker_sample_buffers();
+        shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
         GradusHotSet* old_hotset = current_hotset.load(std::memory_order_acquire);
 
-        // stage1: all samplers publish their samples and wait for each other
-        shared_state->publish_samples_or_reuse(context.coordinator_id, old_hotset, sampler.samples(), sampler.size(),
-                                               context.gradus_hotset_reuse_difference_rate);
-
-        const auto samples_published_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, samples_published_epoch, busy_wait);
+        publish_active_sampler_or_reuse_and_rotate(context, *shared_state, old_hotset);
+        shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
         if (shared_state->all_hosts_reused_samples()) {
-            sampler.decay(context.gradus_hotset_sample_decay_factor);
             return;
         }
 
-        struct HotSlotSnapshot {
-            std::size_t owner;
-            std::size_t slot;
-            bool valid;
-            uint16_t ownership;
-            uint64_t value_offset;
-        };
+        auto plan = choose_rebuild_plan(context, *shared_state, partitioner);
+        const bool insert_only = can_insert_only(context, *shared_state, old_hotset, plan);
+        assign_slots(*shared_state, old_hotset, plan, insert_only);
 
-        // stage2: collect published samples and choose the deterministic hot-key set H
-        auto [candidates, inserted_candidates, insert_only] = [&shared_state, &partitioner, &context, old_hotset,
-                                                               this]() {
-            std::unordered_map<GradusHotKey, std::pair<uint64_t, uint64_t>, GradusHotKeyHash> key_partitions;
-            key_partitions.reserve(shared_state->hosts() * shared_state->capacity());
-            for (std::size_t host = 0; host < shared_state->hosts(); ++host) {
-                const GradusHotSample* buffer = shared_state->sample_buffer(host);
-                const auto count = std::min(shared_state->sample_count(host), shared_state->capacity());
-                for (std::size_t i = 0; i < count; ++i) {
-                    const auto& sample = buffer[i];
-                    auto [it, inserted] =
-                        key_partitions.try_emplace(sample.key, std::make_pair(sample.partition_id, 0));
-                    CHECK(inserted || it->second.first == sample.partition_id);
-                    it->second.second += sample.counter;
-                }
-            }
-
-            const auto hotset_capacity =
-                std::min(context.gradus_hotset_size, shared_state->hosts() * shared_state->capacity());
-
-            std::vector<GradusHotCandidate> sampled_candidates;
-            sampled_candidates.reserve(key_partitions.size());
-            for (const auto& [key, partition_info] : key_partitions) {
-                const auto owner = partitioner.master_coordinator(partition_info.first);
-                CHECK(owner < shared_state->hosts());
-                sampled_candidates.push_back(GradusHotCandidate{key, partition_info.first, partition_info.second, owner,
-                                                                GradusHotCandidate::UNASSIGNED_SLOT});
-            }
-
-            std::sort(sampled_candidates.begin(), sampled_candidates.end(), [](const auto& lhs, const auto& rhs) {
-                if (lhs.score != rhs.score) {
-                    return lhs.score > rhs.score;
-                }
-                return lhs.key < rhs.key;
-            });
-            if (sampled_candidates.size() > hotset_capacity) {
-                sampled_candidates.resize(hotset_capacity);
-            }
-
-            std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> sampled_positions;
-            sampled_positions.reserve(sampled_candidates.size());
-            for (std::size_t i = 0; i < sampled_candidates.size(); ++i) {
-                sampled_positions.emplace(sampled_candidates[i].key, i);
-            }
-
-            std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> cached_positions;
-            cached_positions.reserve(cached_hot_candidates.size());
-            std::array<std::size_t, GradusHotSharedState::MAX_HOSTS> next_slot_by_owner{};
-            for (std::size_t i = 0; i < cached_hot_candidates.size(); ++i) {
-                const auto& candidate = cached_hot_candidates[i];
-                CHECK(candidate.owner < shared_state->hosts());
-                CHECK(candidate.slot < shared_state->capacity());
-                cached_positions.emplace(candidate.key, i);
-                next_slot_by_owner[candidate.owner] = std::max(next_slot_by_owner[candidate.owner], candidate.slot + 1);
-            }
-
-            std::vector<GradusHotCandidate> retained_candidates;
-            std::vector<GradusHotCandidate> inserted_candidates;
-            retained_candidates.reserve(sampled_candidates.size());
-            inserted_candidates.reserve(sampled_candidates.size());
-            for (const auto& sampled_candidate : sampled_candidates) {
-                auto cached_it = cached_positions.find(sampled_candidate.key);
-                if (cached_it == cached_positions.end()) {
-                    inserted_candidates.push_back(sampled_candidate);
-                    continue;
-                }
-
-                auto retained_candidate = cached_hot_candidates[cached_it->second];
-                CHECK(retained_candidate.owner == sampled_candidate.owner);
-                retained_candidate.partition_id = sampled_candidate.partition_id;
-                retained_candidate.score = sampled_candidate.score;
-                retained_candidates.push_back(retained_candidate);
-            }
-
-            std::vector<GradusHotCandidate> removed_candidates;
-            removed_candidates.reserve(cached_hot_candidates.size());
-            for (const auto& cached_candidate : cached_hot_candidates) {
-                if (sampled_positions.find(cached_candidate.key) == sampled_positions.end()) {
-                    removed_candidates.push_back(cached_candidate);
-                }
-            }
-            std::sort(removed_candidates.begin(), removed_candidates.end(), [](const auto& lhs, const auto& rhs) {
-                if (lhs.owner != rhs.owner) {
-                    return lhs.owner < rhs.owner;
-                }
-                return lhs.slot < rhs.slot;
-            });
-
-            const auto union_size = retained_candidates.size() + inserted_candidates.size() + removed_candidates.size();
-            bool insert_only = (old_hotset != nullptr) && (union_size < hotset_capacity);
-            for (std::size_t owner = 0; owner < shared_state->hosts(); ++owner) {
-                std::size_t inserted_count = 0;
-                for (const auto& candidate : inserted_candidates) {
-                    if (candidate.owner == owner) {
-                        ++inserted_count;
-                    }
-                }
-                if (next_slot_by_owner[owner] + inserted_count > shared_state->capacity()) {
-                    insert_only = false;
-                }
-            }
-
-            if (insert_only) {
-                for (auto& candidate : inserted_candidates) {
-                    CHECK(candidate.slot == GradusHotCandidate::UNASSIGNED_SLOT);
-                    candidate.slot = next_slot_by_owner[candidate.owner]++;
-                    CHECK(candidate.slot < shared_state->capacity());
-                }
-
-                std::vector<GradusHotCandidate> candidates = cached_hot_candidates;
-                candidates.reserve(union_size);
-                candidates.insert(candidates.end(), inserted_candidates.begin(), inserted_candidates.end());
-                return std::make_tuple(std::move(candidates), std::move(inserted_candidates), true);
-            }
-
-            std::array<std::vector<GradusHotCandidate>, GradusHotSharedState::MAX_HOSTS> removed_by_owner;
-            for (const auto& candidate : removed_candidates) {
-                removed_by_owner[candidate.owner].push_back(candidate);
-            }
-            std::array<std::size_t, GradusHotSharedState::MAX_HOSTS> recycled_position_by_owner{};
-
-            std::vector<GradusHotCandidate> candidates;
-            candidates.reserve(hotset_capacity);
-            candidates.insert(candidates.end(), retained_candidates.begin(), retained_candidates.end());
-            for (auto& candidate : inserted_candidates) {
-                CHECK(candidate.slot == GradusHotCandidate::UNASSIGNED_SLOT);
-                auto& removed_for_owner = removed_by_owner[candidate.owner];
-                auto& recycled_position = recycled_position_by_owner[candidate.owner];
-                if (recycled_position < removed_for_owner.size()) {
-                    candidate.slot = removed_for_owner[recycled_position++].slot;
-                } else {
-                    candidate.slot = next_slot_by_owner[candidate.owner]++;
-                }
-                CHECK(candidate.slot < shared_state->capacity());
-                candidates.push_back(candidate);
-            }
-
-            for (std::size_t owner = 0; owner < shared_state->hosts() && candidates.size() < hotset_capacity; ++owner) {
-                const auto& removed_for_owner = removed_by_owner[owner];
-                for (std::size_t i = recycled_position_by_owner[owner];
-                     i < removed_for_owner.size() && candidates.size() < hotset_capacity; ++i) {
-                    candidates.push_back(removed_for_owner[i]);
-                }
-            }
-
-            return std::make_tuple(std::move(candidates), std::move(inserted_candidates), false);
-        }();
-
-        // stage3: all samplers block workers before touching table metadata for the new hotset
-        blocked_workers.store(0, std::memory_order_release);
-        blocking.store(true, std::memory_order_release);
-        while (blocked_workers.load(std::memory_order_acquire) < worker_num) {
-            busy_wait();
-        }
-
-        const auto workers_blocked_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, workers_blocked_epoch, busy_wait);
-        sampler.decay(context.gradus_hotset_sample_decay_factor);
-
-        auto make_hot_slot_snapshot_from_owner = [&](const GradusHotCandidate& candidate) {
-            CHECK(candidate.owner == context.coordinator_id);
-
-            bool valid = false;
-            uint16_t ownership = 0;
-            uint64_t value_offset = 0;
-
-            if (old_hotset != nullptr) {
-                if (GradusHotEntry* old_entry = old_hotset->find(candidate.key); old_entry != nullptr) {
-                    auto& old_metadata = old_entry->hot_metadata();
-                    std::shared_lock latch(old_metadata);
-                    valid = old_metadata.is_valid();
-                    ownership = valid ? old_metadata.get_ownership() : 0;
-                    if (valid && old_entry->value != nullptr) {
-                        value_offset = cxl_pointer_to_offset(old_entry->value);
-                    }
-                    return HotSlotSnapshot{candidate.owner, candidate.slot, valid, ownership, value_offset};
-                }
-            }
-
-            auto* table = db.find_table(candidate.key.table_id, candidate.partition_id);
-            CHECK(table != nullptr);
-            auto [meta, data] = table->search(candidate.key.key_buffer.data());
-            if (meta == nullptr || data == nullptr) {
-                return HotSlotSnapshot{candidate.owner, candidate.slot, false, 0, 0};
-            }
-
-            auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
-            std::unique_lock lg(lmeta);
-            if (lmeta.is_valid()) {
-                valid = true;
-                value_offset = cxl_pointer_to_offset(data);
-                GradusHelper::clwb(data, table->value_size());
-            }
-            for (auto i = 0u; i < context.coordinator_num; ++i) {
-                if (lmeta.has_ownership(i)) {
-                    ownership |= (1 << i);
-                    lmeta.reset_ownership(i);
-                }
-                lmeta.set_shared();
-            }
-            return HotSlotSnapshot{candidate.owner, candidate.slot, valid, ownership, value_offset};
-        };
-
-        auto release_remote_cached_ownership = [&](const GradusHotKey& key, uint64_t partition_id) {
-            auto* table = db.find_table(key.table_id, partition_id);
-            CHECK(table != nullptr);
-            auto [meta, data] = table->search(key.key_buffer.data());
-            if (meta == nullptr) {
-                return;
-            }
-
-            auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
-            std::unique_lock latch(rmeta);
-            if (!rmeta.is_valid()) {
-                return;
-            }
-
-            const auto ownership = rmeta.get_ownership();
-            if (ownership >= GradusMetadataRemote::Ownership::SHARED) {
-                if (data != nullptr) {
-                    GradusHelper::clwb(data, table->value_size());
-                }
-                rmeta.set_ownership(GradusMetadataRemote::Ownership::NONE);
-            }
-        };
-
-        // stage4: initialize the shared metadata/value-offset slots before any local hash table is built
-        std::vector<HotSlotSnapshot> owned_slot_snapshots;
-        owned_slot_snapshots.reserve(inserted_candidates.size());
-        for (const auto& candidate : inserted_candidates) {
-            if (candidate.owner == context.coordinator_id) {
-                owned_slot_snapshots.push_back(make_hot_slot_snapshot_from_owner(candidate));
-            } else {
-                release_remote_cached_ownership(candidate.key, candidate.partition_id);
-            }
-        }
-        for (const auto& slot : owned_slot_snapshots) {
-            shared_state->publish_hot_slot(slot.owner, slot.slot, slot.valid, slot.ownership, slot.value_offset);
-        }
-        GradusHelper::sfence();
-
-        const auto hot_slots_initialized_epoch = current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1;
-        shared_state->barrier(context.coordinator_id, hot_slots_initialized_epoch, busy_wait);
-
-        // stage5: every coordinator constructs its own local hotset from the initialized shared slots
-        GradusHotSet* new_hotset = nullptr;
+        GradusHotSet* target_hotset = nullptr;
         if (insert_only) {
             CHECK(old_hotset != nullptr);
-            new_hotset = old_hotset;
+            target_hotset = old_hotset;
         } else {
-            new_hotset = new GradusHotSet(context.gradus_hotset_size);
+            target_hotset = build_replacement_hotset_with_retained(context, old_hotset, plan.retained);
         }
 
-        const auto insert_shared_slot = [&](GradusHotSet* hotset, const GradusHotCandidate& candidate) {
-            auto* metadata = shared_state->metadata_slot(candidate.owner, candidate.slot);
-            const auto value_offset = shared_state->hot_value_offset(candidate.owner, candidate.slot);
-            void* value = value_offset != 0 ? cxl_offset_to_pointer(value_offset) : nullptr;
-            return hotset->insert(candidate.key, GradusHotEntry(metadata, value));
-        };
+        block_local_workers();
+        shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
-        if (insert_only) {
-            for (const auto& candidate : inserted_candidates) {
-                if (!insert_shared_slot(new_hotset, candidate)) {
-                    CHECK(false) << "failed to insert new hot candidate into existing hotset";
-                }
-            }
-        } else {
-            for (const auto& candidate : candidates) {
-                if (old_hotset != nullptr) {
-                    if (auto* old_entry = old_hotset->find(candidate.key); old_entry != nullptr) {
-                        if (!new_hotset->insert(candidate.key, *old_entry)) {
-                            delete new_hotset;
-                            CHECK(false) << "failed to insert reused hot candidate";
-                        }
-                        continue;
-                    }
-                }
+        initialize_inserted_hot_slots(context, db, *shared_state, plan.inserted);
+        shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
-                if (!insert_shared_slot(new_hotset, candidate)) {
-                    delete new_hotset;
-                    CHECK(false) << "failed to insert deterministic hot candidate";
-                }
-            }
-        }
-        
-        // stage6: the initialized local hotset is published and workers are unblocked
-        current_hotset.store(new_hotset, std::memory_order_release);
-        blocking.store(false, std::memory_order_release);
-        if (old_hotset != nullptr && old_hotset != new_hotset) {
-            delete old_hotset;
-        }
-        cached_hot_candidates = std::move(candidates);
+        insert_initialized_candidates(*shared_state, target_hotset, plan.inserted);
+        publish_rebuild_result(old_hotset, target_hotset, std::move(plan), insert_only);
         return;
     }
 
@@ -1262,24 +1018,413 @@ class GradusHotRuntime {
 
   private:
     static constexpr std::size_t MAX_WORKERS = 256;
+    static constexpr std::size_t kNormalDrainBudget = 1024;
+    static constexpr std::size_t kBarrierDrainBudget = 128;
 
-    void record_sample(const GradusHotKey& key, uint64_t partition_id) { sampler.record_sample(key, partition_id); }
+    struct RebuildPlan {
+        std::vector<GradusHotCandidate> retained;
+        std::vector<GradusHotCandidate> inserted;
+        std::vector<GradusHotCandidate> removed;
+    };
 
-    void drain_worker_sample_buffers() {
+    struct HotSlotSnapshot {
+        std::size_t owner;
+        std::size_t slot;
+        bool valid;
+        uint16_t ownership;
+        uint64_t value_offset;
+    };
+
+    using SampleScoreMap = std::unordered_map<GradusHotKey, std::pair<uint64_t, uint64_t>, GradusHotKeyHash>;
+
+    GradusHotSampler& active_sampler() {
+        CHECK(active_sampler_id < samplers.size());
+        CHECK(samplers[active_sampler_id] != nullptr);
+        return *samplers[active_sampler_id];
+    }
+
+    const GradusHotSampler& active_sampler() const {
+        CHECK(active_sampler_id < samplers.size());
+        CHECK(samplers[active_sampler_id] != nullptr);
+        return *samplers[active_sampler_id];
+    }
+
+    void record_sample(const GradusHotKey& key, uint64_t partition_id) {
+        active_sampler().record_sample(key, partition_id);
+    }
+
+    std::size_t drain_worker_sample_buffers_bounded(std::size_t max_items) {
+        std::size_t drained = 0;
         for (auto& ring : sample_rings) {
-            ring->drain([this](const GradusHotSampleCandidate& sample) {
+            if (drained >= max_items) {
+                break;
+            }
+            drained += ring->drain_bounded(max_items - drained, [this](const GradusHotSampleCandidate& sample) {
                 this->record_sample(sample.key, sample.partition_id);
             });
         }
+        return drained;
     }
 
-    static GradusHotSample* sample_buffer_for(GradusHotSharedState* gradus_hot_shared_state, std::size_t host_id) {
+    void drain_samples_while_waiting() {
+        drain_worker_sample_buffers_bounded(kBarrierDrainBudget);
+        __builtin_ia32_pause();
+    }
+
+    uint64_t next_rebuild_epoch() { return current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1; }
+
+    template <typename ContextType>
+    void publish_active_sampler_or_reuse_and_rotate(const ContextType& context, GradusHotSharedState& shared_state,
+                                                    GradusHotSet* old_hotset) {
+        const auto published_sampler_id = active_sampler_id;
+        auto& published_sampler = active_sampler();
+        shared_state.publish_samples_or_reuse(context.coordinator_id, published_sampler_id, old_hotset,
+                                              published_sampler.samples(), published_sampler.size(),
+                                              context.gradus_hotset_reuse_difference_rate);
+        active_sampler_id = (active_sampler_id + 1) % GradusHotSharedState::SAMPLE_BUFFER_COUNT;
+        active_sampler().clear();
+    }
+
+    SampleScoreMap collect_and_merge_published_samples(const GradusHotSharedState& shared_state) const {
+        SampleScoreMap key_partitions;
+        key_partitions.reserve(shared_state.hosts() * shared_state.capacity());
+
+        for (std::size_t host = 0; host < shared_state.hosts(); ++host) {
+            const GradusHotSample* buffer = shared_state.published_sample_buffer(host);
+            const auto count = std::min(shared_state.sample_count(host), shared_state.capacity());
+            for (std::size_t i = 0; i < count; ++i) {
+                const auto& sample = buffer[i];
+                auto [it, inserted] = key_partitions.try_emplace(sample.key, std::make_pair(sample.partition_id, 0));
+                CHECK(inserted || it->second.first == sample.partition_id);
+                it->second.second += sample.counter;
+            }
+        }
+
+        return key_partitions;
+    }
+
+    template <typename ContextType, typename PartitionerType>
+    std::vector<GradusHotCandidate> build_sorted_sampled_candidates(const ContextType& context,
+                                                                    const GradusHotSharedState& shared_state,
+                                                                    const PartitionerType& partitioner,
+                                                                    const SampleScoreMap& key_partitions) const {
+        const auto hotset_capacity =
+            std::min(context.gradus_hotset_size, shared_state.hosts() * shared_state.capacity());
+
+        std::vector<GradusHotCandidate> sampled_candidates;
+        sampled_candidates.reserve(key_partitions.size());
+        for (const auto& [key, partition_info] : key_partitions) {
+            const auto owner = partitioner.master_coordinator(partition_info.first);
+            CHECK(owner < shared_state.hosts());
+            sampled_candidates.push_back(GradusHotCandidate{key, partition_info.first, partition_info.second, owner,
+                                                            GradusHotCandidate::UNASSIGNED_SLOT});
+        }
+
+        std::sort(sampled_candidates.begin(), sampled_candidates.end(), [](const auto& lhs, const auto& rhs) {
+            if (lhs.score != rhs.score) {
+                return lhs.score > rhs.score;
+            }
+            return lhs.key < rhs.key;
+        });
+        if (sampled_candidates.size() > hotset_capacity) {
+            sampled_candidates.resize(hotset_capacity);
+        }
+        return sampled_candidates;
+    }
+
+    RebuildPlan build_rebuild_plan_from_sampled(const std::vector<GradusHotCandidate>& sampled_candidates,
+                                                const GradusHotSharedState& shared_state) const {
+        std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> sampled_positions;
+        sampled_positions.reserve(sampled_candidates.size());
+        for (std::size_t i = 0; i < sampled_candidates.size(); ++i) {
+            sampled_positions.emplace(sampled_candidates[i].key, i);
+        }
+
+        std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> cached_positions;
+        cached_positions.reserve(cached_hot_candidates.size());
+        for (std::size_t i = 0; i < cached_hot_candidates.size(); ++i) {
+            const auto& candidate = cached_hot_candidates[i];
+            CHECK(candidate.owner < shared_state.hosts());
+            CHECK(candidate.slot < shared_state.capacity());
+            cached_positions.emplace(candidate.key, i);
+        }
+
+        RebuildPlan plan;
+        plan.retained.reserve(sampled_candidates.size());
+        plan.inserted.reserve(sampled_candidates.size());
+        plan.removed.reserve(cached_hot_candidates.size());
+
+        for (const auto& sampled_candidate : sampled_candidates) {
+            auto cached_it = cached_positions.find(sampled_candidate.key);
+            if (cached_it == cached_positions.end()) {
+                plan.inserted.push_back(sampled_candidate);
+                continue;
+            }
+
+            auto retained_candidate = cached_hot_candidates[cached_it->second];
+            CHECK(retained_candidate.owner == sampled_candidate.owner);
+            retained_candidate.partition_id = sampled_candidate.partition_id;
+            retained_candidate.score = sampled_candidate.score;
+            plan.retained.push_back(retained_candidate);
+        }
+
+        for (const auto& cached_candidate : cached_hot_candidates) {
+            if (sampled_positions.find(cached_candidate.key) == sampled_positions.end()) {
+                plan.removed.push_back(cached_candidate);
+            }
+        }
+
+        std::sort(plan.removed.begin(), plan.removed.end(), [](const auto& lhs, const auto& rhs) {
+            if (lhs.owner != rhs.owner) {
+                return lhs.owner < rhs.owner;
+            }
+            return lhs.slot < rhs.slot;
+        });
+
+        return plan;
+    }
+
+    template <typename ContextType, typename PartitionerType>
+    RebuildPlan choose_rebuild_plan(const ContextType& context, const GradusHotSharedState& shared_state,
+                                    const PartitionerType& partitioner) const {
+        auto key_partitions = collect_and_merge_published_samples(shared_state);
+        auto sampled_candidates = build_sorted_sampled_candidates(context, shared_state, partitioner, key_partitions);
+        return build_rebuild_plan_from_sampled(sampled_candidates, shared_state);
+    }
+
+    template <typename ContextType>
+    bool can_insert_only(const ContextType& context, const GradusHotSharedState& shared_state, GradusHotSet* old_hotset,
+                         const RebuildPlan& plan) const {
+        if (old_hotset == nullptr) {
+            return false;
+        }
+
+        const auto hotset_capacity =
+            std::min(context.gradus_hotset_size, shared_state.hosts() * shared_state.capacity());
+        const auto union_size = plan.retained.size() + plan.inserted.size() + plan.removed.size();
+        if (union_size >= hotset_capacity) {
+            return false;
+        }
+
+        std::array<std::size_t, GradusHotSharedState::MAX_HOSTS> next_slot_by_owner{};
+        for (const auto& candidate : cached_hot_candidates) {
+            next_slot_by_owner[candidate.owner] = std::max(next_slot_by_owner[candidate.owner], candidate.slot + 1);
+        }
+
+        for (std::size_t owner = 0; owner < shared_state.hosts(); ++owner) {
+            std::size_t inserted_count = 0;
+            for (const auto& candidate : plan.inserted) {
+                if (candidate.owner == owner) {
+                    ++inserted_count;
+                }
+            }
+            if (next_slot_by_owner[owner] + inserted_count > shared_state.capacity()) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    void assign_slots(const GradusHotSharedState& shared_state, GradusHotSet* old_hotset, RebuildPlan& plan,
+                      bool insert_only) const {
+        std::array<std::size_t, GradusHotSharedState::MAX_HOSTS> next_slot_by_owner{};
+        for (const auto& candidate : cached_hot_candidates) {
+            CHECK(candidate.owner < shared_state.hosts());
+            CHECK(candidate.slot < shared_state.capacity());
+            next_slot_by_owner[candidate.owner] = std::max(next_slot_by_owner[candidate.owner], candidate.slot + 1);
+        }
+
+        if (insert_only) {
+            CHECK(old_hotset != nullptr);
+            for (auto& candidate : plan.inserted) {
+                CHECK(candidate.slot == GradusHotCandidate::UNASSIGNED_SLOT);
+                candidate.slot = next_slot_by_owner[candidate.owner]++;
+                CHECK(candidate.slot < shared_state.capacity());
+            }
+            return;
+        }
+
+        std::array<std::vector<GradusHotCandidate>, GradusHotSharedState::MAX_HOSTS> removed_by_owner;
+        for (const auto& candidate : plan.removed) {
+            removed_by_owner[candidate.owner].push_back(candidate);
+        }
+        std::array<std::size_t, GradusHotSharedState::MAX_HOSTS> recycled_position_by_owner{};
+
+        for (auto& candidate : plan.inserted) {
+            CHECK(candidate.slot == GradusHotCandidate::UNASSIGNED_SLOT);
+            auto& removed_for_owner = removed_by_owner[candidate.owner];
+            auto& recycled_position = recycled_position_by_owner[candidate.owner];
+            if (recycled_position < removed_for_owner.size()) {
+                candidate.slot = removed_for_owner[recycled_position++].slot;
+            } else {
+                candidate.slot = next_slot_by_owner[candidate.owner]++;
+            }
+            CHECK(candidate.slot < shared_state.capacity());
+        }
+    }
+
+    template <typename ContextType>
+    GradusHotSet* build_replacement_hotset_with_retained(const ContextType& context, GradusHotSet* old_hotset,
+                                                         const std::vector<GradusHotCandidate>& retained) const {
+        auto* new_hotset = new GradusHotSet(context.gradus_hotset_size);
+        for (const auto& candidate : retained) {
+            if (!insert_retained_entry(new_hotset, old_hotset, candidate)) {
+                delete new_hotset;
+                CHECK(false) << "failed to insert retained hot candidate";
+            }
+        }
+        return new_hotset;
+    }
+
+    bool insert_retained_entry(GradusHotSet* new_hotset, GradusHotSet* old_hotset,
+                               const GradusHotCandidate& candidate) const {
+        CHECK(new_hotset != nullptr);
+        CHECK(old_hotset != nullptr);
+        auto* old_entry = old_hotset->find(candidate.key);
+        CHECK(old_entry != nullptr);
+        return new_hotset->insert(candidate.key, *old_entry);
+    }
+
+    void block_local_workers() {
+        blocked_workers.store(0, std::memory_order_release);
+        blocking.store(true, std::memory_order_release);
+        while (blocked_workers.load(std::memory_order_acquire) < worker_num) {
+            drain_samples_while_waiting();
+        }
+    }
+
+    template <typename ContextType, typename DatabaseType>
+    HotSlotSnapshot make_inserted_hot_slot_snapshot_from_owner(const ContextType& context, const DatabaseType& db,
+                                                               const GradusHotCandidate& candidate) {
+        CHECK(candidate.owner == context.coordinator_id);
+
+        bool valid = false;
+        uint16_t ownership = 0;
+        uint64_t value_offset = 0;
+
+        auto* table = db.find_table(candidate.key.table_id, candidate.partition_id);
+        CHECK(table != nullptr);
+        auto [meta, data] = table->search(candidate.key.key_buffer.data());
+        if (meta == nullptr || data == nullptr) {
+            return HotSlotSnapshot{candidate.owner, candidate.slot, false, 0, 0};
+        }
+
+        auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+        std::unique_lock lg(lmeta);
+        if (!lmeta.is_valid()) {
+            return HotSlotSnapshot{candidate.owner, candidate.slot, false, 0, 0};
+        }
+        valid = true;
+        value_offset = cxl_pointer_to_offset(data);
+        GradusHelper::clwb(data, table->value_size());
+        for (auto i = 0u; i < context.coordinator_num; ++i) {
+            if (lmeta.has_ownership(i)) {
+                ownership |= (1 << i);
+                lmeta.reset_ownership(i);
+            }
+            lmeta.set_shared();
+        }
+        return HotSlotSnapshot{candidate.owner, candidate.slot, valid, ownership, value_offset};
+    }
+
+    template <typename DatabaseType>
+    void release_remote_cached_ownership(const DatabaseType& db, const GradusHotKey& key, uint64_t partition_id) {
+        auto* table = db.find_table(key.table_id, partition_id);
+        CHECK(table != nullptr);
+        auto [meta, data] = table->search(key.key_buffer.data());
+        if (meta == nullptr) {
+            return;
+        }
+
+        auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+        std::unique_lock latch(rmeta);
+        if (!rmeta.is_valid()) {
+            return;
+        }
+
+        const auto ownership = rmeta.get_ownership();
+        if (ownership >= GradusMetadataRemote::Ownership::SHARED) {
+            if (data != nullptr) {
+                GradusHelper::clwb(data, table->value_size());
+            }
+            rmeta.set_ownership(GradusMetadataRemote::Ownership::NONE);
+        }
+    }
+
+    template <typename ContextType, typename DatabaseType>
+    void initialize_inserted_hot_slots(const ContextType& context, const DatabaseType& db,
+                                       GradusHotSharedState& shared_state,
+                                       const std::vector<GradusHotCandidate>& inserted) {
+        std::vector<HotSlotSnapshot> owned_slot_snapshots;
+        owned_slot_snapshots.reserve(inserted.size());
+
+        for (const auto& candidate : inserted) {
+            if (candidate.owner == context.coordinator_id) {
+                owned_slot_snapshots.push_back(make_inserted_hot_slot_snapshot_from_owner(context, db, candidate));
+            } else {
+                release_remote_cached_ownership(db, candidate.key, candidate.partition_id);
+            }
+        }
+
+        for (const auto& slot : owned_slot_snapshots) {
+            shared_state.publish_hot_slot(slot.owner, slot.slot, slot.valid, slot.ownership, slot.value_offset);
+        }
+        GradusHelper::sfence();
+    }
+
+    bool insert_shared_slot(GradusHotSharedState& shared_state, GradusHotSet* hotset,
+                            const GradusHotCandidate& candidate) const {
+        auto* metadata = shared_state.metadata_slot(candidate.owner, candidate.slot);
+        const auto value_offset = shared_state.hot_value_offset(candidate.owner, candidate.slot);
+        void* value = value_offset != 0 ? cxl_offset_to_pointer(value_offset) : nullptr;
+        return hotset->insert(candidate.key, GradusHotEntry(metadata, value));
+    }
+
+    void insert_initialized_candidates(GradusHotSharedState& shared_state, GradusHotSet* hotset,
+                                       const std::vector<GradusHotCandidate>& inserted) const {
+        CHECK(hotset != nullptr);
+        for (const auto& candidate : inserted) {
+            if (!insert_shared_slot(shared_state, hotset, candidate)) {
+                CHECK(false) << "failed to insert initialized hot candidate";
+            }
+        }
+    }
+
+    std::vector<GradusHotCandidate> final_candidates_for_cache(RebuildPlan&& plan, bool insert_only) const {
+        if (insert_only) {
+            std::vector<GradusHotCandidate> candidates = cached_hot_candidates;
+            candidates.reserve(plan.retained.size() + plan.inserted.size() + plan.removed.size());
+            candidates.insert(candidates.end(), plan.inserted.begin(), plan.inserted.end());
+            return candidates;
+        }
+
+        std::vector<GradusHotCandidate> candidates;
+        candidates.reserve(plan.retained.size() + plan.inserted.size());
+        candidates.insert(candidates.end(), plan.retained.begin(), plan.retained.end());
+        candidates.insert(candidates.end(), plan.inserted.begin(), plan.inserted.end());
+        return candidates;
+    }
+
+    void publish_rebuild_result(GradusHotSet* old_hotset, GradusHotSet* new_hotset, RebuildPlan&& plan,
+                                bool insert_only) {
+        current_hotset.store(new_hotset, std::memory_order_release);
+        blocking.store(false, std::memory_order_release);
+        if (old_hotset != nullptr && old_hotset != new_hotset) {
+            delete old_hotset;
+        }
+        cached_hot_candidates = final_candidates_for_cache(std::move(plan), insert_only);
+    }
+
+    static GradusHotSample* sample_buffer_for(GradusHotSharedState* gradus_hot_shared_state, std::size_t host_id,
+                                              std::size_t buffer_id) {
         CHECK(gradus_hot_shared_state != nullptr);
-        return gradus_hot_shared_state->sample_buffer(host_id);
+        return gradus_hot_shared_state->sample_buffer(host_id, buffer_id);
     }
 
     std::size_t worker_num;
-    GradusHotSampler sampler;
+    std::array<std::unique_ptr<GradusHotSampler>, GradusHotSharedState::SAMPLE_BUFFER_COUNT> samplers;
+    std::size_t active_sampler_id{0};
     std::vector<std::unique_ptr<GradusHotSampleRingBuffer>> sample_rings;
     std::chrono::steady_clock::time_point last_rebuild_time{};
     std::atomic<uint64_t> current_epoch{0};
