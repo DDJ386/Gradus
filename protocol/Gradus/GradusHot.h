@@ -29,7 +29,6 @@
 #include <thread>
 #include <tuple>
 #include <unordered_map>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -1103,6 +1102,51 @@ class GradusHotRuntime {
         return key_partitions;
     }
 
+    static bool candidate_key_less(const GradusHotCandidate& lhs, const GradusHotCandidate& rhs) {
+        return lhs.key < rhs.key;
+    }
+
+    static bool candidate_owner_slot_less(const GradusHotCandidate& lhs, const GradusHotCandidate& rhs) {
+        if (lhs.owner != rhs.owner) {
+            return lhs.owner < rhs.owner;
+        }
+        return lhs.slot < rhs.slot;
+    }
+
+    static void sort_candidates_by_key(std::vector<GradusHotCandidate>& candidates) {
+        std::sort(candidates.begin(), candidates.end(), candidate_key_less);
+    }
+
+    static std::vector<GradusHotCandidate> merge_candidates_by_key(
+        const std::vector<GradusHotCandidate>& lhs, const std::vector<GradusHotCandidate>& rhs) {
+        DCHECK(std::is_sorted(lhs.begin(), lhs.end(), candidate_key_less));
+        DCHECK(std::is_sorted(rhs.begin(), rhs.end(), candidate_key_less));
+
+        std::vector<GradusHotCandidate> candidates;
+        candidates.reserve(lhs.size() + rhs.size());
+
+        std::size_t lhs_pos = 0;
+        std::size_t rhs_pos = 0;
+        while (lhs_pos < lhs.size() || rhs_pos < rhs.size()) {
+            if (rhs_pos == rhs.size()) {
+                candidates.push_back(lhs[lhs_pos++]);
+                continue;
+            }
+            if (lhs_pos == lhs.size()) {
+                candidates.push_back(rhs[rhs_pos++]);
+                continue;
+            }
+
+            if (candidate_key_less(lhs[lhs_pos], rhs[rhs_pos])) {
+                candidates.push_back(lhs[lhs_pos++]);
+            } else {
+                candidates.push_back(rhs[rhs_pos++]);
+            }
+        }
+
+        return candidates;
+    }
+
     template <typename ContextType, typename PartitionerType>
     std::vector<GradusHotCandidate> build_sorted_sampled_candidates(const ContextType& context,
                                                                     const GradusHotSharedState& shared_state,
@@ -1129,24 +1173,17 @@ class GradusHotRuntime {
         if (sampled_candidates.size() > hotset_capacity) {
             sampled_candidates.resize(hotset_capacity);
         }
+        sort_candidates_by_key(sampled_candidates);
         return sampled_candidates;
     }
 
     RebuildPlan build_rebuild_plan_from_sampled(const std::vector<GradusHotCandidate>& sampled_candidates,
                                                 const GradusHotSharedState& shared_state) const {
-        std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> sampled_positions;
-        sampled_positions.reserve(sampled_candidates.size());
-        for (std::size_t i = 0; i < sampled_candidates.size(); ++i) {
-            sampled_positions.emplace(sampled_candidates[i].key, i);
-        }
-
-        std::unordered_map<GradusHotKey, std::size_t, GradusHotKeyHash> cached_positions;
-        cached_positions.reserve(cached_hot_candidates.size());
-        for (std::size_t i = 0; i < cached_hot_candidates.size(); ++i) {
-            const auto& candidate = cached_hot_candidates[i];
-            CHECK(candidate.owner < shared_state.hosts());
-            CHECK(candidate.slot < shared_state.capacity());
-            cached_positions.emplace(candidate.key, i);
+        DCHECK(std::is_sorted(sampled_candidates.begin(), sampled_candidates.end(), candidate_key_less));
+        DCHECK(std::is_sorted(cached_hot_candidates.begin(), cached_hot_candidates.end(), candidate_key_less));
+        for (const auto& candidate : cached_hot_candidates) {
+            DCHECK(candidate.owner < shared_state.hosts());
+            DCHECK(candidate.slot < shared_state.capacity());
         }
 
         RebuildPlan plan;
@@ -1154,32 +1191,37 @@ class GradusHotRuntime {
         plan.inserted.reserve(sampled_candidates.size());
         plan.removed.reserve(cached_hot_candidates.size());
 
-        for (const auto& sampled_candidate : sampled_candidates) {
-            auto cached_it = cached_positions.find(sampled_candidate.key);
-            if (cached_it == cached_positions.end()) {
-                plan.inserted.push_back(sampled_candidate);
+        std::size_t sampled_pos = 0;
+        std::size_t cached_pos = 0;
+        while (sampled_pos < sampled_candidates.size() || cached_pos < cached_hot_candidates.size()) {
+            if (cached_pos == cached_hot_candidates.size()) {
+                plan.inserted.push_back(sampled_candidates[sampled_pos++]);
+                continue;
+            }
+            if (sampled_pos == sampled_candidates.size()) {
+                plan.removed.push_back(cached_hot_candidates[cached_pos++]);
                 continue;
             }
 
-            auto retained_candidate = cached_hot_candidates[cached_it->second];
-            CHECK(retained_candidate.owner == sampled_candidate.owner);
-            retained_candidate.partition_id = sampled_candidate.partition_id;
-            retained_candidate.score = sampled_candidate.score;
-            plan.retained.push_back(retained_candidate);
-        }
-
-        for (const auto& cached_candidate : cached_hot_candidates) {
-            if (sampled_positions.find(cached_candidate.key) == sampled_positions.end()) {
+            const auto& sampled_candidate = sampled_candidates[sampled_pos];
+            const auto& cached_candidate = cached_hot_candidates[cached_pos];
+            if (sampled_candidate.key < cached_candidate.key) {
+                plan.inserted.push_back(sampled_candidate);
+                ++sampled_pos;
+            } else if (cached_candidate.key < sampled_candidate.key) {
                 plan.removed.push_back(cached_candidate);
+                ++cached_pos;
+            } else {
+                auto retained_candidate = cached_candidate;
+                CHECK(retained_candidate.owner == sampled_candidate.owner);
+                retained_candidate.partition_id = sampled_candidate.partition_id;
+                retained_candidate.score = sampled_candidate.score;
+                plan.retained.push_back(retained_candidate);
+                ++sampled_pos;
+                ++cached_pos;
             }
         }
-
-        std::sort(plan.removed.begin(), plan.removed.end(), [](const auto& lhs, const auto& rhs) {
-            if (lhs.owner != rhs.owner) {
-                return lhs.owner < rhs.owner;
-            }
-            return lhs.slot < rhs.slot;
-        });
+        std::sort(plan.removed.begin(), plan.removed.end(), candidate_owner_slot_less);
 
         return plan;
     }
@@ -1393,17 +1435,10 @@ class GradusHotRuntime {
 
     std::vector<GradusHotCandidate> final_candidates_for_cache(RebuildPlan&& plan, bool insert_only) const {
         if (insert_only) {
-            std::vector<GradusHotCandidate> candidates = cached_hot_candidates;
-            candidates.reserve(plan.retained.size() + plan.inserted.size() + plan.removed.size());
-            candidates.insert(candidates.end(), plan.inserted.begin(), plan.inserted.end());
-            return candidates;
+            return merge_candidates_by_key(cached_hot_candidates, plan.inserted);
         }
 
-        std::vector<GradusHotCandidate> candidates;
-        candidates.reserve(plan.retained.size() + plan.inserted.size());
-        candidates.insert(candidates.end(), plan.retained.begin(), plan.retained.end());
-        candidates.insert(candidates.end(), plan.inserted.begin(), plan.inserted.end());
-        return candidates;
+        return merge_candidates_by_key(plan.retained, plan.inserted);
     }
 
     void publish_rebuild_result(GradusHotSet* old_hotset, GradusHotSet* new_hotset, RebuildPlan&& plan,
