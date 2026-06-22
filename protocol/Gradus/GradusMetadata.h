@@ -301,6 +301,13 @@ struct GradusMetadataLocal {
         }
     }
 
+    void clear_ownership() {
+        assert_write_latched();
+        assert_valid();
+        assert_unlocked();
+        atomic_word.fetch_and(~(OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET), acq_rel);
+    }
+
     std::size_t get_owner() const {
         assert_read_latched();
         auto ownership = get_ownership();

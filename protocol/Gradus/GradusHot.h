@@ -1403,13 +1403,9 @@ class GradusHotRuntime {
         valid = true;
         value_offset = cxl_pointer_to_offset(data);
         GradusHelper::clwb(data, table->value_size());
-        for (auto i = 0u; i < context.coordinator_num; ++i) {
-            if (lmeta.has_ownership(i)) {
-                ownership |= (1 << i);
-                lmeta.reset_ownership(i);
-            }
-            lmeta.set_shared();
-        }
+        ownership = lmeta.get_ownership();
+        lmeta.set_shared();
+        lmeta.clear_ownership();
         return HotSlotSnapshot{candidate.owner, candidate.slot, valid, ownership, value_offset};
     }
 

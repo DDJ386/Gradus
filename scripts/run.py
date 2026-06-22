@@ -19,11 +19,11 @@ BASE_TPCC_ARGS = {
     "hw_cc_budget": 1024 * 1024 * 40,
     "query_type": "mixed",
     "check_consistency": False,
-    "gradus_hotset_window_ms": 3000,
+    "gradus_hotset_window_ms": 5000,
     "gradus_hotset_heap_capacity": 1024,
-    "gradus_hotset_sample_ring_capacity": 1024,
-    "gradus_hotset_sketch_width": 2048,
-    "gradus_hotset_sketch_depth": 4,
+    "gradus_hotset_sample_ring_capacity": 10240,
+    "gradus_hotset_sketch_width": 20480,
+    "gradus_hotset_sketch_depth": 8,
     "gradus_hotset_sample_decay_factor": 0.5,
     "gradus_hotset_reuse_difference_rate": 0.1,
     "debug": False,
@@ -31,7 +31,7 @@ BASE_TPCC_ARGS = {
 
 MATRIX = {
     "protocol":[
-        "TwoPLPasha",
+        # "TwoPLPasha",
         "Gradus",
     ],
     ("neworder_remote_ratio", "payment_remote_ratio"): [

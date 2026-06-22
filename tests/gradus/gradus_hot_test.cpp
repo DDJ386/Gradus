@@ -641,6 +641,26 @@ void test_hot_metadata_tracks_valid_and_ownership_bits() {
     }
 }
 
+void test_local_metadata_clear_ownership_preserves_saved_bits() {
+    star::GradusMetadataLocal metadata;
+
+    {
+        std::unique_lock latch(metadata);
+        metadata.set_valid(true);
+        metadata.set_ownership(2);
+        metadata.set_ownership(5);
+        const auto ownership = metadata.get_ownership();
+
+        metadata.set_shared();
+        metadata.clear_ownership();
+
+        CHECK(ownership == ((1U << 2) | (1U << 5)));
+        CHECK(metadata.get_ownership() == 0);
+        CHECK(metadata.ownership_count() == 0);
+        CHECK(metadata.is_shared());
+    }
+}
+
 void test_hot_entry_constructs_initialized_metadata_without_latch_updates() {
     static_assert(!std::is_constructible_v<star::GradusHotMetadata, bool, uint16_t, uint64_t>);
     static_assert(!std::is_constructible_v<star::GradusHotEntry, uint64_t, bool, uint16_t, uint64_t>);
@@ -709,15 +729,20 @@ class GradusHotScanTestTable : public star::ITable {
   public:
     static constexpr std::size_t kTableId = 7;
     static constexpr std::size_t kPartitionId = 0;
+    static constexpr std::size_t kRowCount = 8;
 
-    GradusHotScanTestTable() : value(star::CXLHWccAllocator<std::uint64_t>::allocate(1)) {
-        *value = kBottomValue;
-        std::unique_lock lock(metadata);
-        metadata.set_valid(true);
-        metadata.set_ownership(0);
+    GradusHotScanTestTable() : value(star::CXLHWccAllocator<std::uint64_t>::allocate(kRowCount)) {
+        for (std::size_t i = 0; i < kRowCount; ++i) {
+            row_keys[i] = kKey + i;
+            value.get()[i] = kBottomValue + i;
+            has_rows[i] = true;
+            std::unique_lock lock(metadata[i]);
+            metadata[i].set_valid(true);
+            metadata[i].set_ownership(0);
+        }
     }
 
-    ~GradusHotScanTestTable() override { star::CXLHWccAllocator<std::uint64_t>::deallocate(value); }
+    ~GradusHotScanTestTable() override { star::CXLHWccAllocator<std::uint64_t>::deallocate(value, kRowCount); }
 
     uint64_t get_plain_key(const void* key) override { return *static_cast<const std::uint64_t*>(key); }
 
@@ -735,10 +760,12 @@ class GradusHotScanTestTable : public star::ITable {
 
     std::tuple<void*, void*> search(const void* key) override {
         search_count.fetch_add(1, std::memory_order_acq_rel);
-        if (!has_row || compare_key(key, &row_key) != 0) {
-            return {nullptr, nullptr};
+        for (std::size_t i = 0; i < kRowCount; ++i) {
+            if (has_rows[i] && compare_key(key, &row_keys[i]) == 0) {
+                return {&metadata[i], &value.get()[i]};
+            }
         }
-        return {&metadata, value.get()};
+        return {nullptr, nullptr};
     }
 
     void* search_value(const void* key) override { return std::get<1>(search(key)); }
@@ -746,24 +773,37 @@ class GradusHotScanTestTable : public star::ITable {
     void* search_metadata(const void* key) override { return std::get<0>(search(key)); }
 
     void scan(const void* min_key, std::function<bool(const void*, void*, void*, bool)> scan_processor) override {
-        if (has_row && compare_key(&row_key, min_key) >= 0) {
-            scan_processor(&row_key, &metadata, value.get(), true);
+        for (std::size_t i = 0; i < kRowCount; ++i) {
+            if (has_rows[i] && compare_key(&row_keys[i], min_key) >= 0
+                && !scan_processor(&row_keys[i], &metadata[i], &value.get()[i], true)) {
+                return;
+            }
         }
     }
 
     bool insert(const void*, const void*, bool = false) override { return false; }
 
-    bool remove(const void*) override {
-        has_row = false;
-        return true;
+    bool remove(const void* key) override {
+        for (std::size_t i = 0; i < kRowCount; ++i) {
+            if (compare_key(key, &row_keys[i]) == 0) {
+                has_rows[i] = false;
+                return true;
+            }
+        }
+        return false;
     }
 
     void update(
         const void* key, const void* new_value,
         std::function<void(const void*, const void*)> on_update = [](const void*, const void*) {}) override {
-        CHECK(compare_key(key, &row_key) == 0);
-        std::memcpy(value.get(), new_value, sizeof(std::uint64_t));
-        on_update(key, new_value);
+        for (std::size_t i = 0; i < kRowCount; ++i) {
+            if (compare_key(key, &row_keys[i]) == 0) {
+                std::memcpy(&value.get()[i], new_value, sizeof(std::uint64_t));
+                on_update(key, new_value);
+                return;
+            }
+        }
+        CHECK(false) << "missing test row";
     }
 
     void deserialize_value(const void*, star::StringPiece) override {}
@@ -782,16 +822,16 @@ class GradusHotScanTestTable : public star::ITable {
 
     int tableType() const override { return star::ITable::BTREE; }
 
-    void set_local_tid(std::uint64_t tid) { metadata.store_tid(tid); }
+    void set_local_tid(std::uint64_t tid) { metadata[0].store_tid(tid); }
 
     std::size_t local_ownership_count() {
-        std::shared_lock lock(metadata);
-        return metadata.ownership_count();
+        std::shared_lock lock(metadata[0]);
+        return metadata[0].ownership_count();
     }
 
     bool local_is_shared() {
-        std::shared_lock lock(metadata);
-        return metadata.is_shared();
+        std::shared_lock lock(metadata[0]);
+        return metadata[0].is_shared();
     }
 
     void reset_search_count() { search_count.store(0, std::memory_order_relaxed); }
@@ -802,10 +842,10 @@ class GradusHotScanTestTable : public star::ITable {
     static constexpr std::uint64_t kBottomValue = 111;
 
   private:
-    std::uint64_t row_key{kKey};
-    star::GradusMetadataLocal metadata{true};
+    std::array<std::uint64_t, kRowCount> row_keys{};
+    std::array<star::GradusMetadataLocal, kRowCount> metadata{};
     star::CXLOffsetPtr<std::uint64_t> value;
-    bool has_row{true};
+    std::array<bool, kRowCount> has_rows{};
     std::atomic<std::size_t> search_count{0};
 };
 
@@ -1071,6 +1111,7 @@ void test_remote_rebuild_uses_owner_published_shared_slots() {
 
     shared_state.barrier(0, 1, [] {});
     shared_state.barrier(0, 2, [] {});
+    shared_state.barrier(0, 3, [] {});
 
     std::atomic<bool> worker_blocked{false};
     std::thread blocked_worker([&] {
@@ -1080,9 +1121,9 @@ void test_remote_rebuild_uses_owner_published_shared_slots() {
         }
     });
 
-    shared_state.barrier(0, 3, [] {});
-    shared_state.publish_hot_slot(0, 0, true, 0, star::cxl_pointer_to_offset(owner_value.get()));
     shared_state.barrier(0, 4, [] {});
+    shared_state.publish_hot_slot(0, 0, true, 0, star::cxl_pointer_to_offset(owner_value.get()));
+    shared_state.barrier(0, 5, [] {});
 
     const auto return_deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
     while (!rebuild_returned.load(std::memory_order_acquire) && std::chrono::steady_clock::now() < return_deadline) {
@@ -1454,6 +1495,45 @@ void test_rebuild_replacement_recycles_removed_candidate_slot() {
     delete second_hotset;
 }
 
+void test_invalid_inserted_candidate_does_not_enter_hotset() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_hotset_heap_capacity = 1;
+    context.gradus_hotset_size = 1;
+    context.gradus_hotset_reuse_difference_rate = 0.0;
+
+    star::GradusHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
+    star::GradusHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
+                                   kTestSampleRingCapacity, &shared_state, context.coordinator_id);
+
+    const auto missing_key =
+        make_hot_key(GradusHotScanTestTable::kKey + GradusHotScanTestTable::kRowCount,
+                     GradusHotScanTestTable::kTableId);
+    star::HashPartitioner partitioner(0, 1);
+
+    runtime.enqueue_sample(0, missing_key, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* hotset = runtime.hotset();
+    CHECK(hotset != nullptr);
+    CHECK(hotset->size() == 0);
+    CHECK(hotset->find(missing_key) == nullptr);
+
+    delete hotset;
+}
+
 void test_replacement_rebuild_does_not_fill_with_removed_candidates() {
     ensure_cxlalloc_initialized();
 
@@ -1506,6 +1586,78 @@ void test_replacement_rebuild_does_not_fill_with_removed_candidates() {
     CHECK(second_hotset->find(new_d)->metadata == shared_state.metadata_slot(0, 0));
 
     delete second_hotset;
+}
+
+void test_replacement_rebuild_reuses_unconsumed_removed_slot_later() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotScanTestDatabase db;
+
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_hotset_heap_capacity = 3;
+    context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
+    context.gradus_hotset_sample_decay_factor = 0;
+    context.gradus_hotset_reuse_difference_rate = 0.0;
+
+    star::GradusHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
+    star::GradusHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
+                                   kTestSampleRingCapacity, &shared_state, context.coordinator_id);
+
+    const auto old_a = make_hot_key(GradusHotScanTestTable::kKey, GradusHotScanTestTable::kTableId);
+    const auto old_b = make_hot_key(GradusHotScanTestTable::kKey + 1, GradusHotScanTestTable::kTableId);
+    const auto old_c = make_hot_key(GradusHotScanTestTable::kKey + 2, GradusHotScanTestTable::kTableId);
+    const auto new_d = make_hot_key(GradusHotScanTestTable::kKey + 3, GradusHotScanTestTable::kTableId);
+    const auto new_e = make_hot_key(GradusHotScanTestTable::kKey + 4, GradusHotScanTestTable::kTableId);
+    star::HashPartitioner partitioner(0, 1);
+
+    runtime.enqueue_sample(0, old_a, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, old_b, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, old_c, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* first_hotset = runtime.hotset();
+    CHECK(first_hotset != nullptr);
+    CHECK(first_hotset->find(old_a)->metadata == shared_state.metadata_slot(0, 0));
+    CHECK(first_hotset->find(old_b)->metadata == shared_state.metadata_slot(0, 1));
+    CHECK(first_hotset->find(old_c)->metadata == shared_state.metadata_slot(0, 2));
+
+    runtime.enqueue_sample(0, old_c, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, new_d, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* second_hotset = runtime.hotset();
+    CHECK(second_hotset != nullptr);
+    CHECK(second_hotset != first_hotset);
+    CHECK(second_hotset->find(old_a) == nullptr);
+    CHECK(second_hotset->find(old_b) == nullptr);
+    CHECK(second_hotset->find(old_c)->metadata == shared_state.metadata_slot(0, 2));
+    CHECK(second_hotset->find(new_d)->metadata == shared_state.metadata_slot(0, 0));
+    CHECK(shared_state.hot_value_offset(0, 1) == 0);
+
+    runtime.enqueue_sample(0, old_c, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, new_d, GradusHotScanTestTable::kPartitionId);
+    runtime.enqueue_sample(0, new_e, GradusHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    auto* third_hotset = runtime.hotset();
+    CHECK(third_hotset != nullptr);
+    CHECK(third_hotset != second_hotset);
+    CHECK(third_hotset->find(old_c)->metadata == shared_state.metadata_slot(0, 2));
+    CHECK(third_hotset->find(new_d)->metadata == shared_state.metadata_slot(0, 0));
+    CHECK(third_hotset->find(new_e)->metadata == shared_state.metadata_slot(0, 1));
+
+    delete third_hotset;
 }
 
 void test_rebuild_reuse_difference_rate_comes_from_context() {
@@ -1804,6 +1956,7 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
 
     shared_state.barrier(1, 1, [] {});
     shared_state.barrier(1, 2, [] {});
+    shared_state.barrier(1, 3, [] {});
     std::atomic<bool> worker_blocked{false};
     std::thread blocked_worker([&] {
         while (!worker_blocked.load(std::memory_order_acquire)) {
@@ -1811,9 +1964,9 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
             std::this_thread::yield();
         }
     });
-    shared_state.barrier(1, 3, [] {});
-    shared_state.publish_hot_slot(1, 0, false, 0, 0);
     shared_state.barrier(1, 4, [] {});
+    shared_state.publish_hot_slot(1, 0, false, 0, 0);
+    shared_state.barrier(1, 5, [] {});
     rebuild_thread.join();
     blocked_worker.join();
 
@@ -2415,7 +2568,9 @@ int main() {
     test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot();
     test_rebuild_extends_old_hotset_when_union_fits_capacity();
     test_rebuild_replacement_recycles_removed_candidate_slot();
+    test_invalid_inserted_candidate_does_not_enter_hotset();
     test_replacement_rebuild_does_not_fill_with_removed_candidates();
+    test_replacement_rebuild_reuses_unconsumed_removed_slot_later();
     test_rebuild_reuse_difference_rate_comes_from_context();
     test_rebuild_rotates_published_sample_buffers();
     test_rebuild_binds_hotset_size_to_heap_capacity_times_host_count();
@@ -2429,6 +2584,7 @@ int main() {
     test_sampling_keeps_hotset_hits_visible();
     test_hot_metadata_uses_occ_write_latch_and_versions();
     test_hot_metadata_tracks_valid_and_ownership_bits();
+    test_local_metadata_clear_ownership_preserves_saved_bits();
     test_hot_entry_constructs_initialized_metadata_without_latch_updates();
     test_hot_metadata_exposes_standard_latch_and_row_lock_interfaces();
     test_abort_source_first_wins_and_bucket_helpers();
