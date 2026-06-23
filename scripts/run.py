@@ -19,7 +19,7 @@ BASE_TPCC_ARGS = {
     "hw_cc_budget": 1024 * 1024 * 40,
     "query_type": "mixed",
     "check_consistency": False,
-    "gradus_hotset_window_ms": 5000,
+    "gradus_hotset_window_ms": 8000,
     "gradus_hotset_heap_capacity": 1024,
     "gradus_hotset_sample_ring_capacity": 10240,
     "gradus_hotset_sketch_width": 20480,
