@@ -73,25 +73,11 @@ class IncomingDispatcher {
                 auto workerId = message->get_worker_id();
                 auto dest_node_id = message->get_dest_node_id();
                 DCHECK(dest_node_id == coord_id);
-                if (context.enable_hstore_master && workerId > context.worker_num) {
-                    // LOG(INFO) << "message coming at worker id " << workerId;
-                    DCHECK(coord_id == 0);
-                    DCHECK(workerId == context.worker_num + 1
-                           || workerId == context.worker_num + 2);
-                    // release the unique ptr
-                    if (workerId == context.worker_num + 1) {
-                        workers[context.worker_num + 1]->push_master_message(message.release());
-                    } else {
-                        workers[context.worker_num + 1]->push_master_special_message(
-                            message.release());
-                    }
+                DCHECK(workerId % io_thread_num == group_id);
+                if (message->get_is_replica()) {
+                    workers[workerId]->push_replica_message(message.release());
                 } else {
-                    DCHECK(workerId % io_thread_num == group_id);
-                    if (message->get_is_replica()) {
-                        workers[workerId]->push_replica_message(message.release());
-                    } else {
-                        workers[workerId]->push_message(message.release());
-                    }
+                    workers[workerId]->push_message(message.release());
                 }
                 auto ltc = std::chrono::duration_cast<std::chrono::nanoseconds>(
                                std::chrono::steady_clock::now() - message_get_start)
@@ -132,27 +118,13 @@ class IncomingDispatcher {
                 }
 
                 auto workerId = message->get_worker_id();
-                if (context.enable_hstore_master && workerId > context.worker_num) {
-                    // LOG(INFO) << "message coming at worker id " << workerId;
-                    DCHECK(coord_id == 0);
-                    DCHECK(workerId == context.worker_num + 1
-                           || workerId == context.worker_num + 2);
-                    // release the unique ptr
-                    if (context.enable_hstore_master && workerId == context.worker_num + 1) {
-                        workers[context.worker_num + 1]->push_master_message(message.release());
-                    } else {
-                        workers[context.worker_num + 1]->push_master_special_message(
-                            message.release());
-                    }
+                // LOG(INFO) << " message for workerId " << workerId;
+                CHECK(workerId % io_thread_num == group_id);
+                // release the unique ptr
+                if (message->get_is_replica()) {
+                    workers[workerId]->push_replica_message(message.release());
                 } else {
-                    // LOG(INFO) << " message for workerId " << workerId;
-                    CHECK(workerId % io_thread_num == group_id);
-                    // release the unique ptr
-                    if (message->get_is_replica()) {
-                        workers[workerId]->push_replica_message(message.release());
-                    } else {
-                        workers[workerId]->push_message(message.release());
-                    }
+                    workers[workerId]->push_message(message.release());
                 }
 
                 auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
@@ -238,7 +210,6 @@ class OutgoingDispatcher {
         LOG(INFO) << "Outgoing Dispatcher started, numCoordinators = " << numCoordinators
                   << ", numWorkers = " << numWorkers << ", group id = " << group_id;
         Percentile<uint64_t> msg_disp_ltc;
-        bool is_hstore = context.protocol == "HStore";
         std::vector<std::vector<Message*>> messages_by_cooridnator;
         messages_by_cooridnator.resize(context.coordinator_num);
         while (!stopFlag.load()) {

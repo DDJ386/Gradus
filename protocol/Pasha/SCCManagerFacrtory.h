@@ -22,17 +22,7 @@ class SCCManagerFactory {
                                           const std::string& scc_mechanism) {
         SCCManager* scc_manager = nullptr;
 
-        if (protocol == "SundialPasha") {
-            if (scc_mechanism == "NonTemporal") {
-                scc_manager = new SCCNonTemporal();
-            } else if (scc_mechanism == "NoOP") {
-                scc_manager = new SCCNoOP();
-            } else if (scc_mechanism == "WriteThrough") {
-                scc_manager = new SCCWriteThrough();
-            } else {
-                CHECK(0);
-            }
-        } else if (protocol == "TwoPLPasha") {
+        if (protocol == "TwoPLPasha") {
             if (scc_mechanism == "NonTemporal") {
                 scc_manager = new TwoPLPashaSCCNonTemporal();
             } else if (scc_mechanism == "NoOP") {

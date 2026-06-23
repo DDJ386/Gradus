@@ -35,7 +35,7 @@ MATRIX = {
         "Gradus",
     ],
     ("neworder_remote_ratio", "payment_remote_ratio"): [
-        (0, 0),
+        # (0, 0),
         # (10, 15),
         # (20, 30),
         # (30, 45),

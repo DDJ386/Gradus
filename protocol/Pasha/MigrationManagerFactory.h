@@ -13,7 +13,6 @@
 #include "protocol/Pasha/PolicyLRU.h"
 #include "protocol/Pasha/PolicyNoMoveOut.h"
 
-#include "protocol/SundialPasha/SundialPashaHelper.h"
 #include "protocol/TwoPLPasha/TwoPLPashaHelper.h"
 
 namespace star {
@@ -28,128 +27,7 @@ class MigrationManagerFactory {
                                                       uint64_t hw_cc_budget) {
         MigrationManager* migration_manager = nullptr;
 
-        if (protocol == "SundialPasha") {
-            if (migration_policy == "FIFO") {
-                migration_manager = new PolicyFIFO(
-                    std::bind(&SundialPashaHelper::move_from_partition_to_shared_region,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    std::bind(&SundialPashaHelper::move_from_shared_region_to_partition,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3),
-                    std::bind(&SundialPashaHelper::delete_and_update_next_key_info,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    when_to_move_out,
-                    hw_cc_budget);
-            } else if (migration_policy == "Eagerly") {
-                migration_manager = new PolicyEagerly(
-                    std::bind(&SundialPashaHelper::move_from_partition_to_shared_region,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    std::bind(&SundialPashaHelper::move_from_shared_region_to_partition,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3),
-                    std::bind(&SundialPashaHelper::delete_and_update_next_key_info,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    when_to_move_out);
-            } else if (migration_policy == "NoMoveOut") {
-                migration_manager = new PolicyNoMoveOut(
-                    std::bind(&SundialPashaHelper::move_from_partition_to_shared_region,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    std::bind(&SundialPashaHelper::move_from_shared_region_to_partition,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3),
-                    std::bind(&SundialPashaHelper::delete_and_update_next_key_info,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    when_to_move_out);
-            } else if (migration_policy == "LRU") {
-                migration_manager = new PolicyLRU(
-                    std::bind(&SundialPashaHelper::move_from_partition_to_shared_region,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    std::bind(&SundialPashaHelper::move_from_shared_region_to_partition,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3),
-                    std::bind(&SundialPashaHelper::delete_and_update_next_key_info,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    coordinator_id,
-                    partition_num,
-                    when_to_move_out,
-                    hw_cc_budget);
-            } else if (migration_policy == "Clock") {
-                migration_manager = new PolicyClock(
-                    std::bind(&SundialPashaHelper::move_from_partition_to_shared_region,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    std::bind(&SundialPashaHelper::move_from_shared_region_to_partition,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3),
-                    std::bind(&SundialPashaHelper::delete_and_update_next_key_info,
-                              sundial_pasha_global_helper,
-                              std::placeholders::_1,
-                              std::placeholders::_2,
-                              std::placeholders::_3,
-                              std::placeholders::_4,
-                              std::placeholders::_5),
-                    coordinator_id,
-                    partition_num,
-                    when_to_move_out,
-                    hw_cc_budget);
-            } else {
-                CHECK(0);
-            }
-        } else if (protocol == "TwoPLPasha") {
+        if (protocol == "TwoPLPasha") {
             if (migration_policy == "FIFO") {
                 migration_manager = new PolicyFIFO(
                     std::bind(&TwoPLPashaHelper::move_from_partition_to_shared_region,

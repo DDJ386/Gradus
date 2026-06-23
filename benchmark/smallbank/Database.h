@@ -17,8 +17,6 @@
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
-#include "protocol/SundialPasha/SundialPashaMetadata.h"
-#include "protocol/TwoPL/TwoPLMetadata.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
 #include <algorithm>
@@ -119,16 +117,6 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(savingsTableID,
                                                                         partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::savings::key,
-                                                  smallbank::savings::value,
-                                                  smallbank::savings::KeyComparator,
-                                                  smallbank::savings::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncSundialPasha>>(savingsTableID,
-                                                                             partitionID));
             } else if (context.protocol == "Gradus") {
                 // tbl_savings_vec.push_back(
                 //     std::make_unique<TableHashMap<997,
@@ -139,15 +127,6 @@ class Database {
                 //                                   std::atomic<uint64_t>,
                 //                                   MetaInitFuncGradusLocal>>(savingsTableID,
                 //                                                        partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::savings::key,
-                                                  smallbank::savings::value,
-                                                  smallbank::savings::KeyComparator,
-                                                  smallbank::savings::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncTwoPL>>(savingsTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_savings_vec.push_back(
                     std::make_unique<TableHashMap<997,
@@ -158,8 +137,6 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPLPasha>>(savingsTableID,
                                                                            partitionID));
-            } else if (context.protocol != "HStore") {
-                CHECK(0);
             } else {
                 CHECK(0);
             }
@@ -176,16 +153,6 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(checkingTableID,
                                                                         partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_checking_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::checking::key,
-                                                  smallbank::checking::value,
-                                                  smallbank::checking::KeyComparator,
-                                                  smallbank::checking::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncSundialPasha>>(checkingTableID,
-                                                                             partitionID));
             } else if (context.protocol == "Gradus") {
                 // tbl_checking_vec.push_back(
                 //     std::make_unique<TableHashMap<997,
@@ -196,16 +163,6 @@ class Database {
                 //                                   std::atomic<uint64_t>,
                 //                                   MetaInitFuncGradusLocal>>(checkingTableID,
                 //                                                        partitionID));
-            } else if (context.protocol == "TwoPL") {
-                tbl_checking_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::checking::key,
-                                                  smallbank::checking::value,
-                                                  smallbank::checking::KeyComparator,
-                                                  smallbank::checking::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncTwoPL>>(checkingTableID,
-                                                                      partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_checking_vec.push_back(
                     std::make_unique<TableHashMap<997,
@@ -216,8 +173,6 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncTwoPLPasha>>(checkingTableID,
                                                                            partitionID));
-            } else if (context.protocol != "HStore") {
-                CHECK(0);
             } else {
                 CHECK(0);
             }

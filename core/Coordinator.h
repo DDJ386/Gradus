@@ -837,8 +837,7 @@ class Coordinator {
     std::vector<std::unique_ptr<IncomingDispatcher>> iDispatchers;
     std::vector<std::unique_ptr<OutgoingDispatcher>> oDispatchers;
     LockfreeQueue<Message*> in_queue, out_queue;
-    // Side channel that connects oDispatcher to iDispatcher.
-    // Useful for transfering messages between partitions for HStore.
+    // Side channel that connects oDispatcher to iDispatcher for local messages.
     LockfreeQueue<Message*> out_to_in_queue;
 
     MPSCRingBuffer* cxl_ringbuffers;

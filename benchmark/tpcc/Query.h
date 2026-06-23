@@ -234,13 +234,13 @@ struct OrderStatusQuery {
     }
 
     int32_t get_part_granule_count(int i) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }
 
     int32_t get_part_granule(int i, int j) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }
@@ -302,13 +302,13 @@ struct DeliveryQuery {
     }
 
     int32_t get_part_granule_count(int i) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }
 
     int32_t get_part_granule(int i, int j) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }
@@ -351,13 +351,13 @@ struct StockLevelQuery {
     }
 
     int32_t get_part_granule_count(int i) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }
 
     int32_t get_part_granule(int i, int j) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }
@@ -397,13 +397,13 @@ struct TestQuery {
     }
 
     int32_t get_part_granule_count(int i) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }
 
     int32_t get_part_granule(int i, int j) {
-        // does not support HStore for now
+        // Unsupported for this query.
         CHECK(0);
         return -1;
     }

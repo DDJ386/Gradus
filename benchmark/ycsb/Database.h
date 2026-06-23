@@ -17,8 +17,6 @@
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
-#include "protocol/SundialPasha/SundialPashaMetadata.h"
-#include "protocol/TwoPL/TwoPLMetadata.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
 #include <algorithm>
@@ -120,14 +118,6 @@ class Database {
                                                    ycsb::ValueComparator,
                                                    std::atomic<uint64_t>,
                                                    MetaInitFuncSundial>>(ycsbTableID, partitionID));
-            } else if (context.protocol == "SundialPasha") {
-                tbl_ycsb_vec.push_back(std::make_unique<TableBTreeOLC<ycsb::key,
-                                                                      ycsb::value,
-                                                                      ycsb::KeyComparator,
-                                                                      ycsb::ValueComparator,
-                                                                      std::atomic<uint64_t>,
-                                                                      MetaInitFuncSundialPasha>>(
-                    ycsbTableID, partitionID));
             } else if (context.protocol == "Gradus") {
                 if (partitioner->has_master_partition(partitionID)) {
                     tbl_ycsb_vec.push_back(
@@ -140,14 +130,6 @@ class Database {
                                                              ycsb::ValueComparator, GradusMetadataRemote>>(ycsbTableID,
                                                                                                           partitionID));
                 }
-            } else if (context.protocol == "TwoPL") {
-                tbl_ycsb_vec.push_back(
-                    std::make_unique<TableBTreeOLC<ycsb::key,
-                                                   ycsb::value,
-                                                   ycsb::KeyComparator,
-                                                   ycsb::ValueComparator,
-                                                   std::atomic<uint64_t>,
-                                                   MetaInitFuncTwoPL>>(ycsbTableID, partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_ycsb_vec.push_back(std::make_unique<TableBTreeOLC<ycsb::key,
                                                                       ycsb::value,
@@ -156,7 +138,7 @@ class Database {
                                                                       std::atomic<uint64_t>,
                                                                       MetaInitFuncTwoPLPasha>>(
                     ycsbTableID, partitionID));
-            } else if (context.protocol != "HStore") {
+            } else {
                 tbl_ycsb_vec.push_back(std::make_unique<TableHashMap<997,
                                                                      ycsb::key,
                                                                      ycsb::value,
@@ -164,28 +146,6 @@ class Database {
                                                                      ycsb::ValueComparator,
                                                                      std::atomic<uint64_t>>>(
                     ycsbTableID, partitionID));
-            } else {
-                if (context.lotus_checkpoint
-                        == static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_OFF_LOGGING_ON)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)
-                    || context.lotus_checkpoint
-                           == static_cast<int>(
-                               LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_ON)) {
-                    tbl_ycsb_vec.push_back(std::make_unique<HStoreCOWTable<997,
-                                                                           ycsb::key,
-                                                                           ycsb::value,
-                                                                           ycsb::KeyComparator,
-                                                                           ycsb::ValueComparator,std::atomic<uint64_t>>>(
-                        ycsbTableID, partitionID));
-                } else {
-                    tbl_ycsb_vec.push_back(std::make_unique<HStoreTable<ycsb::key,
-                                                                        ycsb::value,
-                                                                        ycsb::KeyComparator,
-                                                                        ycsb::ValueComparator,std::atomic<uint64_t>>>(
-                        ycsbTableID, partitionID));
-                }
             }
         }
 
