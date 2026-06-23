@@ -299,6 +299,9 @@ template <class Workload> class GradusExecutor : public Worker {
         if (hotset == nullptr) {
             return false;
         }
+        if (!hotset->contains_table(table->tableID())) {
+            return false;
+        }
 
         GradusHotKey hot_key(key, table->key_size(), table->tableID());
         auto* hot_entry = hotset->find(hot_key);
@@ -346,6 +349,9 @@ template <class Workload> class GradusExecutor : public Worker {
         }
         auto* hotset = context.gradus_hot_runtime->hotset();
         if (hotset == nullptr) {
+            return true;
+        }
+        if (!hotset->contains_table(table->tableID())) {
             return true;
         }
 

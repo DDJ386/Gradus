@@ -37,6 +37,7 @@ namespace star {
 class GradusHotKey {
   public:
     static constexpr std::size_t MAX_KEY_BYTES = 32;
+    static constexpr std::size_t TABLE_ID_LIMIT = 1ULL << 5;
 
     std::size_t table_id;
     std::size_t key_size;
@@ -49,6 +50,7 @@ class GradusHotKey {
 
     GradusHotKey(const void* key, std::size_t key_size, std::size_t table_id) : table_id(table_id), key_size(key_size) {
         CHECK(key_size <= MAX_KEY_BYTES);
+        CHECK(table_id < TABLE_ID_LIMIT);
         std::memcpy(this->key_buffer.data(), key, this->key_size);
     }
 
@@ -80,8 +82,6 @@ struct GradusHotKeyHash {
         size_t seed = 0;
 
         seed = hash_combine(seed, std::hash<std::size_t>{}(k.table_id));
-
-        seed = hash_combine(seed, std::hash<std::size_t>{}(k.key_size));
 
         std::string_view sv(reinterpret_cast<const char*>(k.key_buffer.data()), k.key_size);
         seed = hash_combine(seed, std::hash<std::string_view>{}(sv));
@@ -663,6 +663,11 @@ class GradusHotSet {
         return &it->second;
     }
 
+    bool contains_table(std::size_t table_id) const {
+        CHECK(table_id < GradusHotKey::TABLE_ID_LIMIT);
+        return (table_id_mask & (uint32_t{1} << table_id)) != 0;
+    }
+
     bool insert(const GradusHotKey& key, const GradusHotEntry& entry) {
         if (max_size_ == 0 || entries.size() >= max_size_) {
             return false;
@@ -671,6 +676,7 @@ class GradusHotSet {
         if (!inserted) {
             return false;
         }
+        table_id_mask |= uint32_t{1} << key.table_id;
         return true;
     }
 
@@ -679,6 +685,7 @@ class GradusHotSet {
   private:
     phmap::flat_hash_map<GradusHotKey, GradusHotEntry, GradusHotKeyHash> entries;
     std::size_t max_size_{0};
+    uint32_t table_id_mask{0};
 };
 
 struct GradusHotCandidate {

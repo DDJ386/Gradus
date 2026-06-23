@@ -545,6 +545,26 @@ void test_hotset_supports_insert_and_readback() {
     CHECK(hot_set.find(make_hot_key(999999)) == nullptr);
 }
 
+void test_hotset_tracks_inserted_table_ids() {
+    ensure_cxlalloc_initialized();
+
+    star::GradusHotSet hot_set(2);
+    std::array<star::GradusHotMetadata, 2> metadata;
+
+    CHECK(!hot_set.contains_table(7));
+    CHECK(!hot_set.contains_table(8));
+
+    CHECK(hot_set.insert(make_hot_key(42, 7), make_hot_entry(metadata[0], 99)));
+
+    CHECK(hot_set.contains_table(7));
+    CHECK(!hot_set.contains_table(8));
+
+    CHECK(hot_set.insert(make_hot_key(43, 8), make_hot_entry(metadata[1], 100)));
+
+    CHECK(hot_set.contains_table(7));
+    CHECK(hot_set.contains_table(8));
+}
+
 void test_hotset_does_not_grow_past_declared_capacity() {
     star::GradusHotSet hot_set(1);
     std::array<star::GradusHotMetadata, 2> metadata;
@@ -2558,6 +2578,7 @@ int main() {
     test_sampler_snapshot_preserves_heap_order_for_equal_counters();
     test_sampler_replaces_coldest_entry_in_single_heap();
     test_hotset_supports_insert_and_readback();
+    test_hotset_tracks_inserted_table_ids();
     test_hotset_does_not_grow_past_declared_capacity();
     test_hotset_deduplicates_inserts();
     test_remote_rebuild_uses_owner_published_shared_slots();

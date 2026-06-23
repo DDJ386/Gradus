@@ -229,6 +229,9 @@ template <class Database> class Gradus {
             auto table_id = writeKey.get_table_id();
             auto partition_id = writeKey.get_partition_id();
             auto table = db.find_table(table_id, partition_id);
+            if (!hotset->contains_table(table_id)) {
+                continue;
+            }
             GradusHotKey hot_key(writeKey.get_key(), table->key_size(), table->tableID());
             auto* hot_entry = hotset->find(hot_key);
             writeKey.set_hot_entry(hot_entry);
@@ -268,6 +271,9 @@ template <class Database> class Gradus {
             auto table_id = deleteKey.get_table_id();
             auto partition_id = deleteKey.get_partition_id();
             auto table = db.find_table(table_id, partition_id);
+            if (!hotset->contains_table(table_id)) {
+                continue;
+            }
             GradusHotKey hot_key(deleteKey.get_key(), table->key_size(), table->tableID());
             auto* hot_entry = hotset->find(hot_key);
             deleteKey.set_hot_entry(hot_entry);
