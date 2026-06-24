@@ -1539,14 +1539,14 @@ class GradusHotRebuildThread {
             LOG(INFO) << "Gradus hotset rebuild thread starts.";
 
             while (!stop_requested.load(std::memory_order_acquire)) {
-                auto* runtime = context.gradus_hot_runtime;
+                auto* runtime = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime);
                 if (runtime != nullptr && !partitioner->is_backup()) {
                     runtime->maybe_rebuild_hotset(context, db, *partitioner);
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
 
-            if (auto* runtime = context.gradus_hot_runtime; runtime != nullptr) {
+            if (auto* runtime = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime); runtime != nullptr) {
                 runtime->shutdown_rebuild_thread(coordinator_id);
             }
 

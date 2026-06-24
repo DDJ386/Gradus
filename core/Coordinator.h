@@ -18,6 +18,10 @@
 #include "core/Worker.h"
 #include "core/factory/WorkerFactory.h"
 #include "protocol/Gradus/GradusHot.h"
+#include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLHot.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccHot.h"
+#include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLHot.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 
 #include <atomic>
 #include <boost/algorithm/string/classification.hpp>
@@ -28,10 +32,34 @@
 #include <chrono>
 #include <memory>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace star {
 inline bool warmed_up = false;
+
+class GradusHotRebuildThreadHandle {
+  public:
+    virtual ~GradusHotRebuildThreadHandle() = default;
+    virtual void start() = 0;
+    virtual void stop() = 0;
+    virtual void join() = 0;
+    virtual std::thread& native_thread() = 0;
+};
+
+template <class RebuildThread> class GradusHotRebuildThreadAdapter : public GradusHotRebuildThreadHandle {
+  public:
+    template <class... Args> explicit GradusHotRebuildThreadAdapter(Args&&... args) : thread(std::forward<Args>(args)...) {}
+
+    void start() override { thread.start(); }
+    void stop() override { thread.stop(); }
+    void join() override { thread.join(); }
+    std::thread& native_thread() override { return thread.native_thread(); }
+
+  private:
+    RebuildThread thread;
+};
+
 class Coordinator {
   public:
     template <class Database, class Context>
@@ -502,40 +530,65 @@ class Coordinator {
         }
     }
 
-    template <class Context> void initHotsetRuntime(Context& context) {
-        if (context.protocol != "Gradus") {
-            return;
-        }
+    template <class SharedState, class Runtime, class Context> void initHotsetRuntimeFor(Context& context) {
         if (context.gradus_hotset_sample_probability <= 0 || context.gradus_hotset_heap_capacity == 0
             || context.gradus_hotset_size == 0) {
             return;
         }
 
         if (context.coordinator_id == 0) {
-            auto* state = CXLHWccAllocator<GradusHotSharedState>::allocate(1).get();
-            new (state) GradusHotSharedState(context.coordinator_num, context.gradus_hotset_heap_capacity);
+            auto* state = CXLHWccAllocator<SharedState>::allocate(1).get();
+            new (state) SharedState(context.coordinator_num, context.gradus_hotset_heap_capacity);
             commit_shared_data_initialization(cxl_gradus_hot_state_root_index, state);
             context.gradus_hot_runtime =
-                new GradusHotRuntime(context.worker_num, context.gradus_hotset_heap_capacity,
-                                     context.gradus_hotset_sketch_width, context.gradus_hotset_sketch_depth,
-                                     context.gradus_hotset_sample_ring_capacity, state, context.coordinator_id);
+                new Runtime(context.worker_num, context.gradus_hotset_heap_capacity, context.gradus_hotset_sketch_width,
+                            context.gradus_hotset_sketch_depth, context.gradus_hotset_sample_ring_capacity, state,
+                            context.coordinator_id);
         } else {
-            auto* state = reinterpret_cast<GradusHotSharedState*>(
-                wait_and_retrieve_cxl_shared_data(cxl_gradus_hot_state_root_index));
+            auto* state = reinterpret_cast<SharedState*>(wait_and_retrieve_cxl_shared_data(cxl_gradus_hot_state_root_index));
             context.gradus_hot_runtime =
-                new GradusHotRuntime(context.worker_num, context.gradus_hotset_heap_capacity,
-                                     context.gradus_hotset_sketch_width, context.gradus_hotset_sketch_depth,
-                                     context.gradus_hotset_sample_ring_capacity, state, context.coordinator_id);
+                new Runtime(context.worker_num, context.gradus_hotset_heap_capacity, context.gradus_hotset_sketch_width,
+                            context.gradus_hotset_sketch_depth, context.gradus_hotset_sample_ring_capacity, state,
+                            context.coordinator_id);
         }
 
         LOG(INFO) << "Hotset in Coordinator " << id << " initialized.";
     }
 
+    template <class Context> void initHotsetRuntime(Context& context) {
+        if (context.protocol == "Gradus") {
+            initHotsetRuntimeFor<GradusHotSharedState, GradusHotRuntime>(context);
+        } else if (context.protocol == "hot_occ-cold-occ") {
+            initHotsetRuntimeFor<GradusHotOccColdOccHotSharedState, GradusHotOccColdOccHotRuntime>(context);
+        } else if (context.protocol == "hot_occ-cold_2pl") {
+            initHotsetRuntimeFor<GradusHotOccCold2PLHotSharedState, GradusHotOccCold2PLHotRuntime>(context);
+        } else if (context.protocol == "hot_2pl-cold_2pl") {
+            initHotsetRuntimeFor<GradusHot2PLCold2PLHotSharedState, GradusHot2PLCold2PLHotRuntime>(context);
+        } else if (context.protocol == "hot_2pl-cold_occ") {
+            initHotsetRuntimeFor<GradusHot2PLColdOccHotSharedState, GradusHot2PLColdOccHotRuntime>(context);
+        }
+    }
+
     template <class Database, class Context> void initHotsetRebuildThread(Database& db, Context& context) {
-        if (context.protocol != "Gradus" || context.gradus_hot_runtime == nullptr) {
+        if (context.gradus_hot_runtime == nullptr) {
             return;
         }
-        gradus_hot_rebuild_thread = std::make_unique<GradusHotRebuildThread>(id, db, context);
+        if (context.protocol == "Gradus") {
+            gradus_hot_rebuild_thread =
+                std::make_unique<GradusHotRebuildThreadAdapter<GradusHotRebuildThread>>(id, db, context);
+        } else if (context.protocol == "hot_occ-cold-occ") {
+            gradus_hot_rebuild_thread =
+                std::make_unique<GradusHotRebuildThreadAdapter<GradusHotOccColdOccHotRebuildThread>>(id, db, context);
+        } else if (context.protocol == "hot_occ-cold_2pl") {
+            gradus_hot_rebuild_thread =
+                std::make_unique<GradusHotRebuildThreadAdapter<GradusHotOccCold2PLHotRebuildThread>>(id, db, context);
+        } else if (context.protocol == "hot_2pl-cold_2pl") {
+            gradus_hot_rebuild_thread =
+                std::make_unique<GradusHotRebuildThreadAdapter<GradusHot2PLCold2PLHotRebuildThread>>(id, db, context);
+        } else if (context.protocol == "hot_2pl-cold_occ") {
+            gradus_hot_rebuild_thread =
+                std::make_unique<GradusHotRebuildThreadAdapter<GradusHot2PLColdOccHotRebuildThread>>(id, db, context);
+        }
     }
 
     template <class Context> void initLogger(Context& context) {
@@ -833,7 +886,7 @@ class Coordinator {
     std::vector<std::vector<Socket>> inSockets, outSockets;
     std::atomic<bool> workerStopFlag, ioStopFlag;
     std::vector<std::shared_ptr<Worker>> workers;
-    std::unique_ptr<GradusHotRebuildThread> gradus_hot_rebuild_thread;
+    std::unique_ptr<GradusHotRebuildThreadHandle> gradus_hot_rebuild_thread;
     std::vector<std::unique_ptr<IncomingDispatcher>> iDispatchers;
     std::vector<std::unique_ptr<OutgoingDispatcher>> oDispatchers;
     LockfreeQueue<Message*> in_queue, out_queue;

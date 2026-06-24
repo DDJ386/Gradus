@@ -232,7 +232,7 @@ template <class Database> class Gradus {
                 }
                 continue;
             }
-            auto* hotset = context.gradus_hot_runtime->hotset();
+            auto* hotset = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime)->hotset();
             if (hotset == nullptr) {
                 continue;
             }
@@ -277,7 +277,7 @@ template <class Database> class Gradus {
                 }
                 continue;
             }
-            auto* hotset = context.gradus_hot_runtime->hotset();
+            auto* hotset = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime)->hotset();
             if (hotset == nullptr) {
                 continue;
             }

@@ -14,9 +14,6 @@ namespace star {
 class WALLogger;
 class CXLTransport;
 class CXL_EBR;
-class GradusHotSet;
-class GradusHotSharedState;
-class GradusHotRuntime;
 class Context {
   public:
     void set_star_partitioner() {}
@@ -118,7 +115,7 @@ class Context {
     uint64_t gradus_hotset_sketch_depth = 4;
     double gradus_hotset_sample_decay_factor = 0.8;
     double gradus_hotset_reuse_difference_rate = 0.05;
-    GradusHotRuntime* gradus_hot_runtime = nullptr;
+    void* gradus_hot_runtime = nullptr;
 };
 
 extern void setup_context(Context& context);

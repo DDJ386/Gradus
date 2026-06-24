@@ -1,0 +1,1629 @@
+#pragma once
+
+#include "common/CXLMemory.h"
+#include "common/Encoder.h"
+#include "common/Message.h"
+#include "common/MessagePiece.h"
+#include "core/ControlMessage.h"
+#include "core/Table.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccHelper.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccMetadata.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccRWKey.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccTransaction.h"
+
+#include <glog/logging.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <locale>
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+namespace star {
+
+enum class GradusHot2PLColdOccMessage {
+    READ_REQUEST = static_cast<int>(ControlMessage::NFIELDS),
+    READ_RESPONSE,
+    WRITE_REQUEST,
+    WRITE_RESPONSE,
+    SCAN_REQUEST,
+    SCAN_RESPONSE,
+    INSERT_REQUEST,
+    INSERT_RESPONSE,
+    DELETE_REQUEST,
+    DELETE_RESPONSE,
+    REMOVE_REQUEST,
+    REMOVE_RESPONSE,
+    INVALIDATE_REQUEST,
+    INVALIDATE_RESPONSE,
+    MESSAGE_NUMBER
+};
+
+enum class GradusHot2PLColdOccRequestType : uint8_t {
+    READ,
+    WRITE,
+    SCAN,
+    DELETE,
+    READ_WRITE,
+};
+
+class GradusHot2PLColdOccMessageFactory {
+  public:
+    [[nodiscard]] static std::size_t new_read_request_message(Message& message, ITable& table, const void* key,
+                                                              uint32_t key_offset, bool write_lock = false) {
+        /*
+         * The structure of a read request: (primary key, key_offset, write_lock)
+         */
+        DLOG(INFO) << "Creating read request message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
+                   << ", to: " << message.get_dest_node_id() << ", write_lock: " << write_lock;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset) + sizeof(write_lock);
+
+        Encoder encoder(message.data);
+
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::READ_REQUEST),
+                                                                message_size, table_id, partition_id);
+
+        encoder.write_n_bytes(key, key_size);
+        encoder << key_offset << write_lock;
+
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_read_response_message(Message& message, ITable& table, bool success,
+                                                               uint64_t tid, uint64_t cxl_value_offset,
+                                                               uint32_t key_offset) {
+        /*
+         * The structure of a read response: (success, tid, value pointer, key_offset)
+         */
+        DLOG(INFO) << "Creating read response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", success: " << success;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto value_size = table.value_size();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+                            + sizeof(key_offset);
+
+        Encoder encoder(message.data);
+
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::READ_RESPONSE),
+                                                                message_size, table_id, partition_id);
+
+        encoder << success << tid << cxl_value_offset << key_offset;
+
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_write_request_message(Message& message, ITable& table, const void* key,
+                                                               uint32_t key_offset) {
+        /*
+         * The structure of a write request: (primary key, key_offset)
+         */
+        DLOG(INFO) << "Creating write request message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
+                   << ", to: " << message.get_dest_node_id() << ", key ptr: " << key;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::WRITE_REQUEST),
+                                                                message_size, table_id, partition_id);
+        encoder.write_n_bytes(key, key_size);
+        encoder << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_write_response_message(Message& message, ITable& table, bool success,
+                                                                uint64_t tid, uint64_t cxl_value_offset,
+                                                                uint32_t key_offset) {
+        /*
+         * The structure of a write response: (success, tid, value pointer, key_offset)
+         */
+        DLOG(INFO) << "Creating write response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", success: " << success;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+                            + sizeof(key_offset);
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::WRITE_RESPONSE),
+                                                                message_size, table_id, partition_id);
+        encoder << success << tid << cxl_value_offset << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_scan_request_message(Message& message, ITable& table, const void* min_key,
+                                                              const void* max_key, uint64_t limit,
+                                                              uint32_t key_offset) {
+        /*
+         * The structure of a scan request: (min_key, max_key, limit, key_offset)
+         */
+        DLOG(INFO) << "Creating scan request message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", min_key: " << table.get_plain_key(min_key)
+                   << ", max_key: " << table.get_plain_key(max_key) << ", to: " << message.get_dest_node_id();
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + 2 * key_size + sizeof(limit) + sizeof(key_offset);
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::SCAN_REQUEST),
+                                                                message_size, table_id, partition_id);
+        encoder.write_n_bytes(min_key, key_size);
+        encoder.write_n_bytes(max_key, key_size);
+        encoder << limit << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_scan_response_message(Message& message, ITable& table, bool success,
+                                                               std::vector<const void*>& key_list,
+                                                               uint32_t key_offset) {
+        /*
+         * The structure of a scan response: (success, number, key * number, key_offset)
+         */
+        DLOG(INFO) << "Creating scan response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", success: " << success
+                   << ", key_offset: " << key_offset;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        uint32_t number = key_list.size();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(number) + number * (key_size)
+                            + sizeof(key_offset);
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::SCAN_RESPONSE),
+                                                                message_size, table_id, partition_id);
+        encoder << success << number;
+        for (const auto& key : key_list) {
+            encoder.write_n_bytes(key, key_size);
+        }
+        encoder << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_delete_request_message(Message& message, ITable& table, const void* key,
+                                                                uint32_t key_offset) {
+        DLOG(INFO) << "Creating delete request message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
+                   << ", to: " << message.get_dest_node_id();
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::DELETE_REQUEST),
+                                                                message_size, table_id, partition_id);
+        encoder.write_n_bytes(key, key_size);
+        encoder << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_insert_request_message(Message& message, ITable& table, const void* key,
+                                                                uint32_t key_offset) {
+        DLOG(INFO) << "Creating insert request message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
+                   << ", to: " << message.get_dest_node_id();
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::INSERT_REQUEST),
+                                                                message_size, table_id, partition_id);
+        encoder.write_n_bytes(key, key_size);
+        encoder << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_insert_response_message(Message& message, ITable& table, bool success,
+                                                                 uint64_t tid, uint64_t cxl_value_offset,
+                                                                 uint32_t key_offset) {
+        DLOG(INFO) << "Creating insert response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", success: " << success;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+                            + sizeof(key_offset);
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::INSERT_RESPONSE),
+                                                                message_size, table_id, partition_id);
+        encoder << success << tid << cxl_value_offset << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_delete_response_message(Message& message, ITable& table, bool success,
+                                                                 uint64_t tid, uint64_t cxl_value_offset,
+                                                                 uint32_t key_offset) {
+        DLOG(INFO) << "Creating delete response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", success: " << success;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+                            + sizeof(key_offset);
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::DELETE_RESPONSE),
+                                                                message_size, table_id, partition_id);
+        encoder << success << tid << cxl_value_offset << key_offset;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_remove_request_message(Message& message, ITable& table, const void* key) {
+        DLOG(INFO) << "Creating remove request message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
+                   << ", to: " << message.get_dest_node_id();
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + key_size;
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::REMOVE_REQUEST),
+                                                                message_size, table_id, partition_id);
+        encoder.write_n_bytes(key, key_size);
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_remove_response_message(Message& message, ITable& table, bool success) {
+        DLOG(INFO) << "Creating remove response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", success: " << success
+                   << ", to: " << message.get_dest_node_id();
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success);
+
+        Encoder encoder(message.data);
+        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHot2PLColdOccMessage::REMOVE_RESPONSE),
+                                                                message_size, table_id, partition_id);
+        encoder << success;
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_invalidate_request_message(Message& message, ITable& table, const void* key,
+                                                                    GradusHot2PLColdOccRequestType req_type, GradusHot2PLColdOccMetadataLocal* meta_ptr,
+                                                                    uint32_t origin_node_id, uint32_t key_offset) {
+        DLOG(INFO) << "Creating invalidate request message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
+                   << ", to: " << message.get_dest_node_id() << ", req_type: " << static_cast<int>(req_type)
+                   << ", key_offset: " << key_offset;
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(req_type)
+                            + sizeof(meta_ptr) // NOLINT:bugprone-sizeof-expression
+                            + sizeof(origin_node_id) + sizeof(key_offset);
+        Encoder encoder(message.data);
+
+        encoder << MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(GradusHot2PLColdOccMessage::INVALIDATE_REQUEST), message_size, table_id, partition_id);
+
+        encoder.write_n_bytes(key, key_size);
+        encoder << req_type << meta_ptr << origin_node_id << key_offset;
+
+        message.flush();
+
+        return message_size;
+    }
+
+    [[nodiscard]] static std::size_t new_invalidate_response_message(Message& message, ITable& table, bool success,
+                                                                     uint64_t tid, uint64_t value_offset,
+                                                                     GradusHot2PLColdOccRequestType req_type,
+                                                                     GradusHot2PLColdOccMetadataLocal* meta_ptr,
+                                                                     uint32_t origin_node_id, uint32_t key_offset) {
+        DLOG(INFO) << "Creating invalidate response message for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", to: " << message.get_dest_node_id()
+                   << ", success: " << success << ", req_type: " << static_cast<int>(req_type);
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+
+        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(value_offset)
+                            + sizeof(req_type) + sizeof(meta_ptr) // NOLINT:bugprone-sizeof-expression
+                            + sizeof(origin_node_id) + sizeof(key_offset);
+
+        Encoder encoder(message.data);
+
+        encoder << MessagePiece::construct_message_piece_header(
+            static_cast<uint32_t>(GradusHot2PLColdOccMessage::INVALIDATE_RESPONSE), message_size, table_id, partition_id);
+
+        encoder << success << tid << value_offset << req_type << meta_ptr << origin_node_id << key_offset;
+
+        message.flush();
+
+        return message_size;
+    }
+};
+
+class GradusHot2PLColdOccMessageHandler {
+    using Transaction = GradusHot2PLColdOccTransaction;
+
+    static void mark_matching_read_key_write_locked(Transaction* txn, GradusHot2PLColdOccRWKey& rw_key) {
+        auto read_set_pos = rw_key.get_read_set_pos();
+        if (read_set_pos == -1) {
+            return;
+        }
+        CHECK(read_set_pos < txn->readSet.size());
+        txn->readSet[read_set_pos].set_write_lock_bit();
+    }
+
+    static void read_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                     std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::READ_REQUEST));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        uint32_t key_offset;
+        bool write_lock;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(key_offset) + sizeof(write_lock));
+
+        Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        dec >> key_offset >> write_lock;
+
+        DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
+                   << " for transaction " << txn->transaction_id << ", from node: " << source_node_id
+                   << ", key: " << table.get_plain_key(key) << ", write_lock: " << write_lock;
+
+        auto row = table.search(key);
+        auto [meta_ptr, data_ptr] = row;
+        auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr);
+        void* ldata = static_cast<void*>(data_ptr);
+
+        if (meta_ptr == nullptr || data_ptr == nullptr) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size +=
+                GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
+            DLOG(ERROR) << "Failed to find the key for read request for table_id: " << table.tableID()
+                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+            return;
+        }
+
+        std::unique_lock lg(lmeta);
+        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size +=
+                GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
+            DLOG(INFO) << "Failed to acquire lock for read request for table_id: " << table.tableID()
+                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+            return;
+        }
+
+        uint64_t tid = lmeta.load_tid();
+        uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
+
+        if (write_lock) {
+            std::size_t self = txn->coordinator_id;
+            if (lmeta.is_shared()) {
+                auto ownership = lmeta.get_ownership();
+                int pending = 0;
+                for (std::size_t i = 0; i < lmeta.ownership_size(); ++i) {
+                    if (i == source_node_id || i == self) {
+                        continue;
+                    }
+                    if (ownership & (1 << i)) {
+                        Message& responseMessage = *(messages[i]);
+                        pending += 1;
+                        txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_request_message(
+                            responseMessage, table, key, GradusHot2PLColdOccRequestType::READ_WRITE, &lmeta, source_node_id, key_offset);
+                    }
+                }
+                lmeta.set_pending(pending);
+                if (lmeta.has_ownership(self)) {
+                    lmeta.reset_ownership(self);
+                    GradusHot2PLColdOccHelper::clflush(ldata, value_size);
+                }
+                if (pending == 0) {
+                    Message& responseMessage = *(messages[source_node_id]);
+                    lmeta.set_ownership(source_node_id);
+                    lmeta.set_exclusive();
+                    CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                    txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(
+                        responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                }
+                return;
+            }
+
+            std::size_t owner = lmeta.get_owner();
+            if (owner == source_node_id) {
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                Message& responseMessage = *(messages[source_node_id]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                     cxl_value_offset, key_offset);
+                return;
+            }
+
+            CHECK(lmeta.ownership_count() == 1);
+            if (owner != self) {
+                lmeta.set_pending(1);
+                CHECK(lmeta.has_ownership(owner));
+                Message& responseMessage = *(messages[owner]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_request_message(
+                    responseMessage, table, key, GradusHot2PLColdOccRequestType::READ_WRITE, &lmeta, source_node_id, key_offset);
+                return;
+            }
+
+            Message& responseMessage = *(messages[source_node_id]);
+            lmeta.reset_ownership(self);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
+            CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+            GradusHot2PLColdOccHelper::clflush(ldata, value_size);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                 cxl_value_offset, key_offset);
+            return;
+        }
+
+        if (lmeta.is_shared()) {
+            Message& responseMessage = *(messages[source_node_id]);
+            lmeta.set_ownership(source_node_id);
+            CHECK(lmeta.has_ownership(source_node_id));
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                 cxl_value_offset, key_offset);
+            return;
+        }
+
+        std::size_t owner = lmeta.get_owner();
+        if (owner == source_node_id) {
+            // If the requester is the owner, we can directly respond without sending an invalidate request to itself
+            CHECK(lmeta.has_ownership(source_node_id));
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                 cxl_value_offset, key_offset);
+            return;
+        }
+
+        if (owner != txn->coordinator_id) {
+            // If the owner is not ourself, then we need to send an invalidate request to the owner node
+            lmeta.inc_pending();
+            CHECK(lmeta.has_ownership(owner));
+            Message& responseMessage = *(messages[owner]);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_request_message(
+                responseMessage, table, key, GradusHot2PLColdOccRequestType::READ, &lmeta, source_node_id, key_offset);
+            return;
+        }
+
+        // If the owner is ourself, we can handle this request without invalidate
+        CHECK(lmeta.has_ownership(owner));
+        Message& responseMessage = *(messages[source_node_id]);
+
+        // If we have the ownership and the row is not locked, we transfer the ownership to the requester and respond
+        // with the value
+        lmeta.set_shared();
+        lmeta.set_ownership(source_node_id);
+        CHECK(lmeta.has_ownership(source_node_id));
+        GradusHot2PLColdOccHelper::clflush(ldata, value_size);
+        txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                             cxl_value_offset, key_offset);
+    }
+
+    static void read_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::READ_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        bool success;
+        uint64_t tid;
+        uint64_t value_offset;
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(value_offset)
+                      + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        dec >> success >> tid >> value_offset >> key_offset;
+
+        DLOG(INFO) << "Handling read response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id;
+
+        txn->pendingResponses--;
+        DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                   << ", pendingResponses: " << txn->pendingResponses;
+        if (!success) {
+            DLOG(INFO) << "Failed to read value for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+            txn->set_abort_source(GradusHot2PLColdOccAbortSource::OWNERSHIP);
+            return;
+        }
+
+        void* data_ptr = cxl_offset_to_pointer(value_offset);
+
+        GradusHot2PLColdOccRWKey& rw_key = txn->readSet[key_offset];
+        const void* rkey = rw_key.get_key();
+
+        auto [meta, data] = table.search(rkey);
+
+        if (meta == nullptr || data == nullptr) {
+            bool success = table.insert_alias(rkey, data_ptr);
+            std::tie(meta, data) = table.search(rkey);
+
+            if (success) {
+                CHECK(data == data_ptr);
+            } else {
+                CHECK(meta != nullptr && data != nullptr);
+            }
+        } else if (data != data_ptr) {
+            table.update_alias(rkey, data_ptr);
+        }
+
+        auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta);
+        std::unique_lock lg(rmeta);
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
+            DLOG(INFO) << "Failed to set ownership for read response for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+            txn->set_abort_source(GradusHot2PLColdOccAbortSource::OWNERSHIP);
+            return;
+        }
+        const bool lock_for_write = rw_key.get_write_request_bit() || rw_key.get_delete_request_bit();
+        rmeta.set_ownership(lock_for_write ? GradusHot2PLColdOccMetadataRemote::Ownership::EXCLUSIVE
+                                           : GradusHot2PLColdOccMetadataRemote::Ownership::SHARED);
+        rmeta.set_tid_from_message(tid);
+        auto read_tid = GradusHot2PLColdOccHelper::read(rmeta, rw_key.get_value(), data_ptr, value_size);
+        rw_key.set_meta(meta);
+        rw_key.set_tid(read_tid);
+        if (lock_for_write) {
+            rmeta.lock_row();
+            rw_key.set_write_lock_bit();
+        }
+    }
+
+    static void write_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::WRITE_REQUEST));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        dec >> key_offset;
+
+        DLOG(INFO) << "Handling write request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+
+        auto row = table.search(key);
+        auto [meta_ptr, data_ptr] = row;
+        CHECK(meta_ptr != nullptr && data_ptr != nullptr)
+            << "Fatal error: the key does not exist in the table, but we receive a write request for it. key: "
+            << table.get_plain_key(key);
+
+        auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr);
+        void* ldata = static_cast<void*>(data_ptr);
+
+        uint64_t tid = lmeta.load_tid();
+        uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
+        std::size_t self = txn->coordinator_id;
+
+        std::unique_lock lg(lmeta);
+        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size +=
+                GradusHot2PLColdOccMessageFactory::new_write_response_message(responseMessage, table, false, 0, 0, key_offset);
+            DLOG(INFO) << "Failed to acquire lock for write request for table_id: " << table.tableID()
+                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+            return;
+        }
+        if (lmeta.is_shared()) {
+            auto ownership = lmeta.get_ownership();
+            int pending = 0;
+            for (std::size_t i = 0; i < lmeta.ownership_size(); ++i) {
+                if (i == source_node_id || i == self)
+                    continue;
+                if (ownership & (1 << i)) {
+                    Message& responseMessage = *(messages[i]);
+                    DLOG(INFO) << "Executor sending invalidate request to replica " << i << " for write request from "
+                               << source_node_id;
+                    pending += 1;
+                    txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_request_message(
+                        responseMessage, table, key, GradusHot2PLColdOccRequestType::WRITE, &lmeta, source_node_id, key_offset);
+                }
+            }
+            lmeta.set_pending(pending);
+            if (lmeta.has_ownership(self)) {
+                lmeta.reset_ownership(self);
+                GradusHot2PLColdOccHelper::clflush(ldata, value_size);
+            }
+            if (pending == 0) {
+                Message& responseMessage = *(messages[source_node_id]);
+                lmeta.set_ownership(source_node_id);
+                lmeta.set_exclusive();
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                                                                                      cxl_value_offset, key_offset);
+            }
+        } else {
+            std::size_t owner = lmeta.get_owner();
+            if (owner == source_node_id) {
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                Message& responseMessage = *(messages[source_node_id]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                                                                                      cxl_value_offset, key_offset);
+                return;
+            }
+            CHECK(lmeta.ownership_count() == 1);
+            if (owner != self) {
+                DLOG(INFO) << "Executor sending invalidate request to owner " << owner << " for write request from "
+                           << source_node_id;
+
+                lmeta.set_pending(1);
+                CHECK(lmeta.has_ownership(owner));
+                Message& responseMessage = *(messages[owner]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_request_message(
+                    responseMessage, table, key, GradusHot2PLColdOccRequestType::WRITE, &lmeta, source_node_id, key_offset);
+                return;
+            }
+
+            Message& responseMessage = *(messages[source_node_id]);
+
+            lmeta.reset_ownership(self);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
+            CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+            GradusHot2PLColdOccHelper::clflush(ldata, value_size);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                                                                                  cxl_value_offset, key_offset);
+        }
+    }
+
+    static void write_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::WRITE_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        bool success;
+        uint64_t tid;
+        uint64_t cxl_value_offset;
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+                      + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        dec >> success >> tid >> cxl_value_offset >> key_offset;
+
+        DLOG(INFO) << "Handling write response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id;
+
+        txn->pendingResponses--;
+        DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                   << ", pendingResponses: " << txn->pendingResponses;
+        if (!success) {
+            DLOG(INFO) << "Failed to write value for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+            txn->set_abort_source(GradusHot2PLColdOccAbortSource::OWNERSHIP);
+            return;
+        }
+
+        void* data_ptr = cxl_offset_to_pointer(cxl_value_offset);
+
+        GradusHot2PLColdOccRWKey& rw_key = txn->writeSet[key_offset];
+        const void* wkey = rw_key.get_key();
+
+        auto [meta, data] = table.search(wkey);
+
+        if (meta == nullptr || data == nullptr) {
+            bool success = table.insert_alias(wkey, data_ptr);
+            std::tie(meta, data) = table.search(wkey);
+
+            CHECK(success) << "Failed to insert ownership record for key: "
+                           << std::string_view((const char*)wkey, table.key_size());
+        } else if (data != data_ptr) {
+            table.update_alias(wkey, data_ptr);
+        }
+
+        auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta);
+
+        std::unique_lock lg(rmeta);
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
+            DLOG(INFO) << "Aborting txn: " << txn->transaction_id
+                       << " due to lock failure in write response handler for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(wkey);
+            txn->set_abort_source(GradusHot2PLColdOccAbortSource::LOCK_WRITE_RESPONSE);
+            return;
+        }
+        rmeta.set_ownership(GradusHot2PLColdOccMetadataRemote::Ownership::EXCLUSIVE);
+        rmeta.lock_row();
+        rmeta.store_tid(tid);
+        rw_key.set_write_lock_bit();
+        mark_matching_read_key_write_locked(txn, rw_key);
+        rw_key.set_meta(meta);
+        rw_key.set_tid(tid);
+    }
+
+    static void scan_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                     std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::SCAN_REQUEST));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        Decoder dec(stringPiece);
+        const void* min_key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        const void* max_key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        uint64_t limit;
+        uint32_t key_offset;
+        dec >> limit >> key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + 2 * key_size + sizeof(limit) + sizeof(key_offset));
+
+        DLOG(INFO) << "Handling scan request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", min_key: " << table.get_plain_key(min_key)
+                   << ", max_key: " << table.get_plain_key(max_key) << ", limit: " << limit
+                   << ", key_offset: " << key_offset;
+
+        std::vector<const void*> key_list;
+        auto scan_processor = [&](const void* key, void* meta, void* data, bool is_last_tuple) -> bool {
+            CHECK(key != nullptr);
+            CHECK(meta != nullptr);
+            CHECK(data != nullptr);
+
+            auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta);
+            if (!lmeta.is_valid()) {
+                return false;
+            }
+
+            if (limit != 0 && key_list.size() == limit) {
+                return true;
+            }
+
+            if (table.compare_key(key, max_key) > 0) {
+                return true;
+            }
+
+            if (table.compare_key(key, min_key) < 0) {
+                return false;
+            }
+
+            if (key_list.size() > 0 && table.compare_key(key, key_list[key_list.size() - 1]) <= 0) {
+                return false;
+            }
+
+            key_list.push_back(key);
+            return false;
+        };
+
+        table.scan(min_key, scan_processor);
+        Message& responseMessage = *(messages[source_node_id]);
+        txn->network_size +=
+            GradusHot2PLColdOccMessageFactory::new_scan_response_message(responseMessage, table, true, key_list, key_offset);
+    }
+
+    static void scan_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::SCAN_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+
+        Decoder dec(stringPiece);
+        bool success;
+        uint32_t number;
+        uint32_t key_offset;
+        dec >> success >> number;
+        CHECK(inputPiece.get_message_length()
+              == MessagePiece::get_header_size() + sizeof(success) + sizeof(number) + number * key_size
+                     + sizeof(key_offset));
+
+        DLOG(INFO) << "Handling scan response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", success: " << success << ", number of keys: " << number;
+
+        std::vector<const void*> key_list;
+        for (auto i = 0u; i < number; ++i) {
+            const void* key = dec.get_raw_ptr();
+            dec.remove_prefix(key_size);
+            DLOG(INFO) << "Received key in scan response: " << table.get_plain_key(key);
+            key_list.push_back(key);
+        }
+        dec >> key_offset;
+
+        CHECK(key_offset < txn->scanSet.size()) << "Invalid key offset in scan response: " << key_offset;
+        GradusHot2PLColdOccRWKey& scan_key = txn->scanSet[key_offset];
+        CHECK(scan_key.get_scan_res_vec() != nullptr);
+        auto& scan_results = *static_cast<std::vector<RowRef>*>(scan_key.get_scan_res_vec());
+
+        DLOG(INFO) << "Start to process read for scan, partition_id: " << partition_id << ", table: " << table.tableID()
+                   << ", transaction_id: " << txn->transaction_id
+                   << ", number of keys in scan result: " << key_list.size();
+        for (const auto& key : key_list) {
+            void* value = txn->allocate_value_buffer(table_id, partition_id);
+            scan_results.emplace_back(key, key_size, value);
+            GradusHot2PLColdOccRWKey readKey;
+            readKey.set_table_id(table_id);
+            readKey.set_partition_id(partition_id);
+            const auto& scan_result = scan_results.back();
+            readKey.set_key(scan_result.key);
+            readKey.set_value(scan_result.value);
+            if (scan_key.get_write_request_bit()) {
+                readKey.set_write_request_bit();
+            }
+            if (scan_key.get_delete_request_bit()) {
+                readKey.set_delete_request_bit();
+            }
+            if (scan_key.get_hotset_sample_bit()) {
+                readKey.set_hotset_sample_bit();
+            }
+
+            DLOG(INFO) << "Trying to read for scan result, key: " << table.get_plain_key(scan_result.key);
+            auto offset = txn->add_to_read_set(readKey);
+
+            bool success = txn->readRequestHandler(table_id, partition_id, offset, scan_result.key, scan_result.value);
+
+            if (!success) {
+                DLOG(INFO) << "Failed to read scan value for table_id: " << table.tableID()
+                           << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+                break;
+            }
+            DLOG(INFO) << "Read success for scan, key: " << table.get_plain_key(scan_result.key);
+        }
+        txn->pendingResponses--;
+        DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                   << ", pendingResponses: " << txn->pendingResponses;
+    }
+
+    static void insert_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::INSERT_REQUEST));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        dec >> key_offset;
+
+        DLOG(INFO) << "Handling insert request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+
+        auto [meta_ptr, data_ptr] = table.search(key);
+        if (meta_ptr != nullptr || data_ptr != nullptr) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size +=
+                GradusHot2PLColdOccMessageFactory::new_insert_response_message(responseMessage, table, false, 0, 0, key_offset);
+            return;
+        }
+
+        std::vector<char> zero_value(value_size, 0);
+        bool success = table.insert(key, zero_value.data(), true);
+        if (!success) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size +=
+                GradusHot2PLColdOccMessageFactory::new_insert_response_message(responseMessage, table, false, 0, 0, key_offset);
+            return;
+        }
+
+        std::tie(meta_ptr, data_ptr) = table.search(key);
+        CHECK(meta_ptr != nullptr && data_ptr != nullptr);
+
+        auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr);
+        {
+            std::unique_lock lg(lmeta);
+            lmeta.set_valid(true);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
+        }
+
+        uint64_t tid = lmeta.load_tid();
+        uint64_t cxl_value_offset = cxl_pointer_to_offset(data_ptr);
+        GradusHot2PLColdOccHelper::clflush(data_ptr, value_size);
+        Message& responseMessage = *(messages[source_node_id]);
+        txn->network_size += GradusHot2PLColdOccMessageFactory::new_insert_response_message(responseMessage, table, true, tid,
+                                                                               cxl_value_offset, key_offset);
+    }
+
+    static void insert_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::INSERT_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        bool success;
+        uint64_t tid;
+        uint64_t cxl_value_offset;
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+                      + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        dec >> success >> tid >> cxl_value_offset >> key_offset;
+
+        DLOG(INFO) << "Handling insert response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id;
+
+        txn->pendingResponses--;
+        DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                   << ", pendingResponses: " << txn->pendingResponses;
+        if (!success) {
+            txn->set_abort_source(GradusHot2PLColdOccAbortSource::INSERT);
+            return;
+        }
+
+        void* data_ptr = cxl_offset_to_pointer(cxl_value_offset);
+        GradusHot2PLColdOccRWKey& rw_key = txn->insertSet[key_offset];
+        const void* ikey = rw_key.get_key();
+
+        auto [meta, data] = table.search(ikey);
+        if (meta == nullptr || data == nullptr) {
+            bool insert_success = table.insert_alias(ikey, data_ptr, true);
+            std::tie(meta, data) = table.search(ikey);
+            CHECK(insert_success && meta != nullptr && data == data_ptr)
+                << "Failed to insert alias for remote insert key: " << table.get_plain_key(ikey);
+        } else if (data != data_ptr) {
+            table.update_alias(ikey, data_ptr);
+        }
+
+        rw_key.set_meta(meta);
+        rw_key.set_tid(tid);
+        rw_key.set_materialized();
+
+        auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta);
+        std::unique_lock lg(rmeta);
+        rmeta.set_valid(true);
+        rmeta.set_ownership(GradusHot2PLColdOccMetadataRemote::Ownership::EXCLUSIVE);
+        rmeta.store_tid(tid);
+    }
+
+    static void delete_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::DELETE_REQUEST));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        dec >> key_offset;
+
+        DLOG(INFO) << "Handling delete request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+
+        auto [meta_ptr, data_ptr] = table.search(key);
+        CHECK(meta_ptr != nullptr && data_ptr != nullptr);
+
+        auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr);
+        void* ldata = static_cast<void*>(data_ptr);
+
+        uint64_t tid = lmeta.load_tid();
+        uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
+
+        std::unique_lock lg(lmeta);
+        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size +=
+                GradusHot2PLColdOccMessageFactory::new_delete_response_message(responseMessage, table, false, 0, 0, key_offset);
+            DLOG(INFO) << "Conflicting delete request for table_id: " << table.tableID()
+                       << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+            return;
+        }
+        std::size_t self = txn->coordinator_id;
+        if (lmeta.is_shared()) {
+            auto ownership = lmeta.get_ownership();
+            int pending = 0;
+            for (std::size_t i = 0; i < lmeta.ownership_size(); ++i) {
+                if (i == source_node_id || i == self)
+                    continue;
+                if (ownership & (1 << i)) {
+                    pending += 1;
+                    Message& responseMessage = *(messages[i]);
+                    DLOG(INFO) << "Executor sending invalidate request to replica " << i << " for delete request from "
+                               << source_node_id;
+                    txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_request_message(
+                        responseMessage, table, key, GradusHot2PLColdOccRequestType::DELETE, &lmeta, source_node_id, key_offset);
+                }
+            }
+            lmeta.set_pending(pending);
+            if (lmeta.has_ownership(self)) {
+                lmeta.reset_ownership(self);
+                GradusHot2PLColdOccHelper::clflush(ldata, value_size);
+            }
+            if (pending == 0) {
+                lmeta.set_ownership(source_node_id);
+                lmeta.set_exclusive();
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                Message& responseMessage = *(messages[source_node_id]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_delete_response_message(
+                    responseMessage, table, true, tid, cxl_value_offset, key_offset);
+            }
+        } else {
+            std::size_t owner = lmeta.get_owner();
+            if (owner == source_node_id) {
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                Message& responseMessage = *(messages[source_node_id]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_delete_response_message(
+                    responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                return;
+            }
+            CHECK(lmeta.ownership_count() == 1);
+            if (owner != self) {
+                DLOG(INFO) << "Executor sending invalidate request to owner " << owner << " for delete request from "
+                           << source_node_id;
+
+                lmeta.set_pending(1);
+                CHECK(lmeta.has_ownership(owner));
+                Message& responseMessage = *(messages[owner]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_request_message(
+                    responseMessage, table, key, GradusHot2PLColdOccRequestType::DELETE, &lmeta, source_node_id, key_offset);
+                return;
+            }
+
+            Message& responseMessage = *(messages[source_node_id]);
+            lmeta.reset_ownership(self);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
+            CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+            GradusHot2PLColdOccHelper::clflush(ldata, value_size);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_delete_response_message(responseMessage, table, true, tid,
+                                                                                   cxl_value_offset, key_offset);
+        }
+        DLOG(INFO) << "Finished handling delete request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id;
+    }
+
+    static void delete_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::DELETE_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        bool success;
+        uint64_t tid;
+        uint64_t cxl_value_offset;
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+                      + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        dec >> success >> tid >> cxl_value_offset >> key_offset;
+
+        DLOG(INFO) << "Handling delete response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id;
+
+        txn->pendingResponses--;
+        DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                   << ", pendingResponses: " << txn->pendingResponses;
+        if (!success) {
+            DLOG(INFO) << "Failed to delete value for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+            txn->set_abort_source(GradusHot2PLColdOccAbortSource::OWNERSHIP);
+            return;
+        }
+
+        void* data_ptr = cxl_offset_to_pointer(cxl_value_offset);
+
+        GradusHot2PLColdOccRWKey& rw_key = txn->deleteSet[key_offset];
+        const void* wkey = rw_key.get_key();
+
+        auto [meta, data] = table.search(wkey);
+
+        if (meta == nullptr || data == nullptr) {
+            bool success = table.insert_alias(wkey, data_ptr);
+            std::tie(meta, data) = table.search(wkey);
+
+            CHECK(success) << "Failed to insert ownership record for key: "
+                           << std::string_view((const char*)wkey, table.key_size());
+        } else if (data != data_ptr) {
+            table.update_alias(wkey, data_ptr);
+        }
+
+        auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta);
+        std::unique_lock lg(rmeta);
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
+            DLOG(INFO) << "Aborting txn: " << txn->transaction_id
+                       << " due to lock failure in delete response handler for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(wkey);
+            txn->set_abort_source(GradusHot2PLColdOccAbortSource::LOCK_DELETE_RESPONSE);
+            return;
+        }
+        rmeta.set_ownership(GradusHot2PLColdOccMetadataRemote::Ownership::EXCLUSIVE);
+        rmeta.lock_row();
+        rmeta.store_tid(tid);
+        rw_key.set_write_lock_bit();
+        mark_matching_read_key_write_locked(txn, rw_key);
+        rw_key.set_meta(meta);
+        rw_key.set_tid(tid);
+    }
+
+    static void remove_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::REMOVE_REQUEST));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size);
+
+        Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+
+        DLOG(INFO) << "Handling remove request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+
+        auto [meta_ptr, data_ptr] = table.search(key);
+        bool success = false;
+        if (meta_ptr == nullptr || data_ptr == nullptr) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_remove_response_message(responseMessage, table, success);
+            return;
+        }
+
+        auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr);
+        {
+            std::unique_lock lg(lmeta);
+            CHECK(lmeta.has_ownership(source_node_id))
+                << "Remove request from non-owner for key: " << table.get_plain_key(key);
+            lmeta.set_valid(false);
+        }
+
+        success = table.remove(key);
+        if (success) {
+            txn->retire_object(meta_ptr, sizeof(GradusHot2PLColdOccMetadataLocal), CXLCCType::SWcc);
+            txn->retire_object(data_ptr, table.value_size(), CXLCCType::SWcc);
+        }
+
+        Message& responseMessage = *(messages[source_node_id]);
+        txn->network_size += GradusHot2PLColdOccMessageFactory::new_remove_response_message(responseMessage, table, success);
+    }
+
+    static void remove_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::REMOVE_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        bool success;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success));
+
+        Decoder dec(stringPiece);
+        dec >> success;
+
+        DLOG(INFO) << "Handling remove response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", success: " << success;
+
+        CHECK(success) << "Remote remove failed for table_id: " << table.tableID()
+                       << ", partition_id: " << table.partitionID() << ", source_node_id: " << source_node_id;
+        CHECK(txn->pendingResponses > 0);
+        txn->pendingResponses--;
+        DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                   << ", pendingResponses: " << txn->pendingResponses;
+    }
+
+    static void invalidate_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                           std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::INVALIDATE_REQUEST));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        GradusHot2PLColdOccRequestType req_type;
+        GradusHot2PLColdOccMetadataLocal* lmeta_ptr;
+        uint32_t origin_node_id;
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(req_type)
+                      + sizeof(lmeta_ptr) // NOLINT::bugprone-sizeof-expression
+                      + sizeof(origin_node_id) + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        const void* key = dec.get_raw_ptr();
+        dec.remove_prefix(key_size);
+        dec >> req_type >> lmeta_ptr >> origin_node_id >> key_offset;
+
+        DLOG(INFO) << "Handling invalidate request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+
+        auto row = table.search(key);
+        auto [meta_ptr, data_ptr] = row;
+
+        if (meta_ptr == nullptr || data_ptr == nullptr) {
+            // This can happen when the invalidate request arrives at the remote node before the read/write request that
+            // creates the key. We wait for a short time and check again.
+            constexpr std::size_t max_retry = 3;
+            for (int i = 0; i < 3; ++i) {
+                std::this_thread::sleep_for(std::chrono::duration(std::chrono::microseconds(1000)));
+                std::tie(meta_ptr, data_ptr) = table.search(key);
+                if (meta_ptr != nullptr && data_ptr != nullptr) {
+                    break;
+                }
+            }
+        }
+
+        if (meta_ptr == nullptr || data_ptr == nullptr) {
+            DLOG(ERROR) << "Failed to find key for invalidate request after retry, key: " << table.get_plain_key(key);
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_response_message(
+                responseMessage, table, false, 0, 0, req_type, lmeta_ptr, origin_node_id, key_offset);
+            return;
+        }
+
+        auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta_ptr);
+
+        void* rdata = static_cast<void*>(data_ptr);
+        uint64_t value_offset = cxl_pointer_to_offset(rdata);
+
+        bool shared = (req_type == GradusHot2PLColdOccRequestType::READ || req_type == GradusHot2PLColdOccRequestType::SCAN);
+        std::unique_lock lg(rmeta);
+        if (!rmeta.is_valid() || rmeta.is_row_locked()) {
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_response_message(
+                responseMessage, table, false, 0, 0, req_type, lmeta_ptr, origin_node_id, key_offset);
+            return;
+        }
+        if (rmeta.get_ownership() >= GradusHot2PLColdOccMetadataRemote::Ownership::EXCLUSIVE) {
+            if (shared) {
+                rmeta.set_ownership(GradusHot2PLColdOccMetadataRemote::Ownership::SHARED);
+            } else {
+                rmeta.set_ownership(GradusHot2PLColdOccMetadataRemote::Ownership::NONE);
+                GradusHot2PLColdOccHelper::clflush(rdata, value_size);
+            }
+            auto tid = rmeta.load_tid();
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_response_message(
+                responseMessage, table, true, tid, value_offset, req_type, lmeta_ptr, origin_node_id, key_offset);
+        } else { // the ownership is SHARED or NONE
+            if (shared) {
+                rmeta.set_ownership(GradusHot2PLColdOccMetadataRemote::Ownership::SHARED);
+            } else {
+                rmeta.set_ownership(GradusHot2PLColdOccMetadataRemote::Ownership::NONE);
+                GradusHot2PLColdOccHelper::clflush(rdata, value_size);
+            }
+            auto tid = rmeta.load_tid();
+            Message& responseMessage = *(messages[source_node_id]);
+            txn->network_size += GradusHot2PLColdOccMessageFactory::new_invalidate_response_message(
+                responseMessage, table, true, tid, value_offset, req_type, lmeta_ptr, origin_node_id, key_offset);
+        }
+        DLOG(INFO) << "Finished handling invalidate request for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", key: " << table.get_plain_key(key);
+    }
+
+    static void invalidate_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
+                                            std::size_t source_node_id, ITable& table, Transaction* txn) {
+        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHot2PLColdOccMessage::INVALIDATE_RESPONSE));
+        DCHECK(txn != nullptr);
+
+        auto table_id = table.tableID();
+        auto partition_id = table.partitionID();
+        auto key_size = table.key_size();
+        auto value_size = table.value_size();
+        auto stringPiece = inputPiece.toStringPiece();
+
+        bool success;
+        uint64_t tid;
+        uint64_t value_offset;
+        GradusHot2PLColdOccRequestType req_type;
+        GradusHot2PLColdOccMetadataLocal* lmeta_ptr;
+        uint32_t origin_node_id;
+        uint32_t key_offset;
+
+        DCHECK(table_id == inputPiece.get_table_id());
+        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(value_offset)
+                      + sizeof(req_type) + sizeof(lmeta_ptr) // NOLINT:bugprone-sizeof-expression
+                      + sizeof(origin_node_id) + sizeof(key_offset));
+
+        Decoder dec(stringPiece);
+        dec >> success >> tid >> value_offset >> req_type >> lmeta_ptr >> origin_node_id >> key_offset;
+        auto& lmeta = *lmeta_ptr;
+
+        bool shared = (req_type == GradusHot2PLColdOccRequestType::READ || req_type == GradusHot2PLColdOccRequestType::SCAN);
+        bool read_write = (req_type == GradusHot2PLColdOccRequestType::READ_WRITE);
+        bool for_delete = (req_type == GradusHot2PLColdOccRequestType::DELETE);
+        DLOG(INFO) << "Handling invalidate response for table_id: " << table.tableID()
+                   << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
+                   << ", success: " << success << ", req_type: " << static_cast<uint64_t>(req_type)
+                   << ", key_offset:" << key_offset;
+
+        std::unique_lock lg(lmeta);
+        CHECK(!lmeta.is_row_locked());
+        CHECK(lmeta.is_valid());
+        if (shared) {
+            lmeta.dec_pending();
+            if (lmeta.get_pending() > 0) {
+                return;
+            }
+
+            if (success) {
+                lmeta.set_shared();
+                lmeta.set_ownership(origin_node_id);
+                lmeta.store_tid(tid);
+            }
+
+            if (origin_node_id != txn->coordinator_id) {
+                if (!success) {
+                    DLOG(INFO) << "Failed to set shared ownership for invalidate response handler for table_id: "
+                               << table.tableID() << ", partition_id: " << table.partitionID()
+                               << ", txn_id: " << txn->transaction_id;
+                }
+                Message& responseMessage = *(messages[origin_node_id]);
+                txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(responseMessage, table, success,
+                                                                                     tid, value_offset, key_offset);
+                return;
+            }
+
+            txn->pendingResponses--;
+            DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                       << ", pendingResponses: " << txn->pendingResponses;
+            if (!success) {
+                DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
+                           << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+                txn->set_abort_source(GradusHot2PLColdOccAbortSource::OWNERSHIP);
+                return;
+            }
+
+            void* value_ptr = cxl_offset_to_pointer(value_offset);
+            GradusHot2PLColdOccRWKey& readKey = txn->readSet[key_offset];
+            CHECK(lmeta.has_ownership(origin_node_id));
+            std::memcpy(readKey.get_value(), value_ptr, value_size);
+            readKey.set_meta(&lmeta);
+            readKey.set_tid(tid);
+        } else {
+            if (success) {
+                lmeta.reset_ownership(source_node_id);
+            }
+
+            lmeta.dec_pending();
+            if (lmeta.get_pending() > 0) {
+                return;
+            }
+
+            if (success) {
+                lmeta.set_ownership(origin_node_id);
+                lmeta.set_exclusive();
+                lmeta.store_tid(tid);
+            }
+
+            if (origin_node_id != txn->coordinator_id) {
+                if (!success) {
+                    DLOG(INFO) << "Failed to set exclusive ownership for invalidate response handler for table_id: "
+                               << table.tableID() << ", partition_id: " << table.partitionID()
+                               << ", txn_id: " << txn->transaction_id;
+                }
+                Message& responseMessage = *(messages[origin_node_id]);
+                if (read_write) {
+                    txn->network_size += GradusHot2PLColdOccMessageFactory::new_read_response_message(
+                        responseMessage, table, success, tid, value_offset, key_offset);
+                } else if (req_type == GradusHot2PLColdOccRequestType::DELETE) {
+                    txn->network_size += GradusHot2PLColdOccMessageFactory::new_delete_response_message(
+                        responseMessage, table, success, tid, value_offset, key_offset);
+                } else if (req_type == GradusHot2PLColdOccRequestType::WRITE) {
+                    txn->network_size += GradusHot2PLColdOccMessageFactory::new_write_response_message(
+                        responseMessage, table, success, tid, value_offset, key_offset);
+                } else {
+                    CHECK(false) << "Invalid request type in invalidate response handler: "
+                                 << static_cast<int>(req_type);
+                }
+                return;
+            }
+
+            txn->pendingResponses--;
+            DLOG(INFO) << "pending responses decreased for transaction " << txn->transaction_id
+                       << ", pendingResponses: " << txn->pendingResponses;
+            if (!success) {
+                DLOG(INFO) << "Failed to invalidate value for table_id: " << table.tableID()
+                           << ", partition_id: " << table.partitionID() << " for transaction " << txn->transaction_id;
+                txn->set_abort_source(GradusHot2PLColdOccAbortSource::OWNERSHIP);
+                return;
+            }
+            CHECK(lmeta.ownership_count() == 1);
+            lmeta.store_tid(tid);
+            GradusHot2PLColdOccRWKey& rw_key = read_write                         ? txn->readSet[key_offset]
+                                  : (req_type == GradusHot2PLColdOccRequestType::DELETE) ? txn->deleteSet[key_offset]
+                                  : (req_type == GradusHot2PLColdOccRequestType::WRITE)  ? txn->writeSet[key_offset]
+                                                                      : txn->scanSet[key_offset];
+            bool lock_success = lmeta.try_lock_row();
+            if (!lock_success) {
+                DLOG(INFO) << "Aborting txn: " << txn->transaction_id << " due to lock failure in "
+                           << (req_type == GradusHot2PLColdOccRequestType::DELETE ? "delete" : "write")
+                           << " response handler for table_id: " << table.tableID()
+                           << ", partition_id: " << table.partitionID();
+                txn->set_abort_source(GradusHot2PLColdOccAbortSource::LOCK_INVALIDATE_RESPONSE);
+                return;
+            }
+            rw_key.set_write_lock_bit();
+            if (read_write) {
+                void* value_ptr = cxl_offset_to_pointer(value_offset);
+                std::memcpy(rw_key.get_value(), value_ptr, value_size);
+                rw_key.set_meta(&lmeta);
+                rw_key.set_tid(tid);
+            } else {
+                mark_matching_read_key_write_locked(txn, rw_key);
+            }
+        }
+    }
+
+  public:
+    static std::vector<
+        std::function<void(MessagePiece, std::vector<std::unique_ptr<Message>>&, std::size_t, ITable&, Transaction*)>>
+    get_message_handlers() {
+        std::vector<std::function<void(MessagePiece, std::vector<std::unique_ptr<Message>>&, std::size_t, ITable&,
+                                       Transaction*)>>
+            v;
+        // v.resize(static_cast<int>(ControlMessage::NFIELDS));
+        v.resize(static_cast<int>(GradusHot2PLColdOccMessage::MESSAGE_NUMBER));
+        v[static_cast<int>(GradusHot2PLColdOccMessage::READ_REQUEST)] = read_request_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::READ_RESPONSE)] = read_response_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::WRITE_REQUEST)] = write_request_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::WRITE_RESPONSE)] = write_response_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::SCAN_REQUEST)] = scan_request_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::SCAN_RESPONSE)] = scan_response_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::INSERT_REQUEST)] = insert_request_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::INSERT_RESPONSE)] = insert_response_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::DELETE_REQUEST)] = delete_request_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::DELETE_RESPONSE)] = delete_response_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::REMOVE_REQUEST)] = remove_request_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::REMOVE_RESPONSE)] = remove_response_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::INVALIDATE_REQUEST)] = invalidate_request_handler;
+        v[static_cast<int>(GradusHot2PLColdOccMessage::INVALIDATE_RESPONSE)] = invalidate_response_handler;
+        return v;
+    }
+
+  private:
+};
+} // namespace star

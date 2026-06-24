@@ -16,6 +16,10 @@
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
+#include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccMetadata.h"
+#include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMetadata.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
 #include <algorithm>
@@ -41,6 +45,25 @@ class Database {
 
     explicit Database() noexcept = default;
 
+    static bool is_gradus_style_row_valid(const std::string& protocol, void* meta_ptr) {
+        if (protocol == "Gradus") {
+            return static_cast<GradusMetadataLocal*>(meta_ptr)->is_valid();
+        }
+        if (protocol == "hot_occ-cold-occ") {
+            return static_cast<GradusHotOccColdOccMetadataLocal*>(meta_ptr)->is_valid();
+        }
+        if (protocol == "hot_occ-cold_2pl") {
+            return static_cast<GradusHotOccCold2PLMetadataLocal*>(meta_ptr)->is_valid();
+        }
+        if (protocol == "hot_2pl-cold_2pl") {
+            return static_cast<GradusHot2PLCold2PLMetadataLocal*>(meta_ptr)->is_valid();
+        }
+        if (protocol == "hot_2pl-cold_occ") {
+            return static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr)->is_valid();
+        }
+        return true;
+    }
+
     explicit Database(const ContextType& context) noexcept {
         std::size_t coordinator_id = context.coordinator_id;
         std::size_t partition_num = context.partition_num;
@@ -54,142 +77,60 @@ class Database {
 
         LOG(INFO) << "creating tables for database...";
 
-        if (context.protocol == "Gradus") {
+        auto create_gradus_tables = [&]<class LocalMeta, class RemoteMeta>(const char* protocol_name) {
             for (auto partitionID = 0u; partitionID < partition_num; partitionID++) {
+#define TPCC_PUSH_GRADUS_TABLE(vec, table_namespace, Meta)                                                         \
+    vec.push_back(std::make_unique<GradusBTreeOLCTable<table_namespace::key, table_namespace::value,                \
+                                                        table_namespace::KeyComparator,                             \
+                                                        table_namespace::ValueComparator, Meta>>(                   \
+        table_namespace::tableID, partitionID))
+
                 if (partitioner->has_master_partition(partitionID)) {
-                    LOG(INFO) << "Creating Gradus local tables for partition " << partitionID;
-                    auto warehouseTableID = warehouse::tableID;
-                    tbl_warehouse_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<warehouse::key, warehouse::value, warehouse::KeyComparator,
-                                                             warehouse::ValueComparator, GradusMetadataLocal>>(
-                            warehouseTableID, partitionID));
-
-                    auto districtTableID = district::tableID;
-                    tbl_district_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<district::key, district::value, district::KeyComparator,
-                                                             district::ValueComparator, GradusMetadataLocal>>(
-                            districtTableID, partitionID));
-
-                    auto customerTableID = customer::tableID;
-                    tbl_customer_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<customer::key, customer::value, customer::KeyComparator,
-                                                             customer::ValueComparator, GradusMetadataLocal>>(
-                            customerTableID, partitionID));
-
-                    auto customerNameIdxTableID = customer_name_idx::tableID;
-                    tbl_customer_name_idx_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<customer_name_idx::key, customer_name_idx::value,
-                                                             customer_name_idx::KeyComparator,
-                                                             customer_name_idx::ValueComparator, GradusMetadataLocal>>(
-                            customerNameIdxTableID, partitionID));
-
-                    auto historyTableID = history::tableID;
-                    tbl_history_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<history::key, history::value, history::KeyComparator,
-                                                             history::ValueComparator, GradusMetadataLocal>>(
-                            historyTableID, partitionID));
-
-                    auto newOrderTableID = new_order::tableID;
-                    tbl_new_order_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<new_order::key, new_order::value, new_order::KeyComparator,
-                                                             new_order::ValueComparator, GradusMetadataLocal>>(
-                            newOrderTableID, partitionID));
-
-                    auto orderTableID = order::tableID;
-                    tbl_order_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<order::key, order::value, order::KeyComparator,
-                                                             order::ValueComparator, GradusMetadataLocal>>(
-                            orderTableID, partitionID));
-
-                    auto orderCustTableID = order_customer::tableID;
-                    tbl_order_cust_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<order_customer::key, order_customer::value,
-                                                             order_customer::KeyComparator,
-                                                             order_customer::ValueComparator, GradusMetadataLocal>>(
-                            orderCustTableID, partitionID));
-
-                    auto orderLineTableID = order_line::tableID;
-                    tbl_order_line_vec.push_back(
-                        std::make_unique<
-                            GradusBTreeOLCTable<order_line::key, order_line::value, order_line::KeyComparator,
-                                                order_line::ValueComparator, GradusMetadataLocal>>(orderLineTableID,
-                                                                                                   partitionID));
-
-                    auto stockTableID = stock::tableID;
-                    tbl_stock_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<stock::key, stock::value, stock::KeyComparator,
-                                                             stock::ValueComparator, GradusMetadataLocal>>(
-                            stockTableID, partitionID));
+                    LOG(INFO) << "Creating " << protocol_name << " local tables for partition " << partitionID;
+                    TPCC_PUSH_GRADUS_TABLE(tbl_warehouse_vec, warehouse, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_district_vec, district, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_customer_vec, customer, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_customer_name_idx_vec, customer_name_idx, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_history_vec, history, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_new_order_vec, new_order, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_order_vec, order, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_order_cust_vec, order_customer, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_order_line_vec, order_line, LocalMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_stock_vec, stock, LocalMeta);
                 } else {
-                    LOG(INFO) << "Creating Gradus remote tables for partition " << partitionID;
-                    auto warehouseTableID = warehouse::tableID;
-                    tbl_warehouse_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<warehouse::key, warehouse::value, warehouse::KeyComparator,
-                                                             warehouse::ValueComparator, GradusMetadataRemote>>(
-                            warehouseTableID, partitionID));
-
-                    auto districtTableID = district::tableID;
-                    tbl_district_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<district::key, district::value, district::KeyComparator,
-                                                             district::ValueComparator, GradusMetadataRemote>>(
-                            districtTableID, partitionID));
-
-                    auto customerTableID = customer::tableID;
-                    tbl_customer_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<customer::key, customer::value, customer::KeyComparator,
-                                                             customer::ValueComparator, GradusMetadataRemote>>(
-                            customerTableID, partitionID));
-
-                    auto customerNameIdxTableID = customer_name_idx::tableID;
-                    tbl_customer_name_idx_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<customer_name_idx::key, customer_name_idx::value,
-                                                             customer_name_idx::KeyComparator,
-                                                             customer_name_idx::ValueComparator, GradusMetadataRemote>>(
-                            customerNameIdxTableID, partitionID));
-
-                    auto historyTableID = history::tableID;
-                    tbl_history_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<history::key, history::value, history::KeyComparator,
-                                                             history::ValueComparator, GradusMetadataRemote>>(
-                            historyTableID, partitionID));
-
-                    auto newOrderTableID = new_order::tableID;
-                    tbl_new_order_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<new_order::key, new_order::value, new_order::KeyComparator,
-                                                             new_order::ValueComparator, GradusMetadataRemote>>(
-                            newOrderTableID, partitionID));
-
-                    auto orderTableID = order::tableID;
-                    tbl_order_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<order::key, order::value, order::KeyComparator,
-                                                             order::ValueComparator, GradusMetadataRemote>>(
-                            orderTableID, partitionID));
-
-                    auto orderCustTableID = order_customer::tableID;
-                    tbl_order_cust_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<order_customer::key, order_customer::value,
-                                                             order_customer::KeyComparator,
-                                                             order_customer::ValueComparator, GradusMetadataRemote>>(
-                            orderCustTableID, partitionID));
-
-                    auto orderLineTableID = order_line::tableID;
-                    tbl_order_line_vec.push_back(
-                        std::make_unique<
-                            GradusBTreeOLCTable<order_line::key, order_line::value, order_line::KeyComparator,
-                                                order_line::ValueComparator, GradusMetadataRemote>>(orderLineTableID,
-                                                                                                    partitionID));
-
-                    auto stockTableID = stock::tableID;
-                    tbl_stock_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<stock::key, stock::value, stock::KeyComparator,
-                                                             stock::ValueComparator, GradusMetadataRemote>>(
-                            stockTableID, partitionID));
+                    LOG(INFO) << "Creating " << protocol_name << " remote tables for partition " << partitionID;
+                    TPCC_PUSH_GRADUS_TABLE(tbl_warehouse_vec, warehouse, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_district_vec, district, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_customer_vec, customer, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_customer_name_idx_vec, customer_name_idx, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_history_vec, history, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_new_order_vec, new_order, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_order_vec, order, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_order_cust_vec, order_customer, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_order_line_vec, order_line, RemoteMeta);
+                    TPCC_PUSH_GRADUS_TABLE(tbl_stock_vec, stock, RemoteMeta);
                 }
-                auto itemTableID = item::tableID;
+#undef TPCC_PUSH_GRADUS_TABLE
                 tbl_item_vec.push_back(
                     std::make_unique<GradusBTreeOLCTable<item::key, item::key, item::KeyComparator,
-                                                         item::ValueComparator, GradusMetadataLocal>>(itemTableID, 0));
+                                                         item::ValueComparator, LocalMeta>>(item::tableID, 0));
             }
+        };
+
+        if (context.protocol == "Gradus") {
+            create_gradus_tables.template operator()<GradusMetadataLocal, GradusMetadataRemote>("Gradus");
+        } else if (context.protocol == "hot_occ-cold-occ") {
+            create_gradus_tables.template operator()<GradusHotOccColdOccMetadataLocal,
+                                                     GradusHotOccColdOccMetadataRemote>("hot_occ-cold-occ");
+        } else if (context.protocol == "hot_occ-cold_2pl") {
+            create_gradus_tables.template operator()<GradusHotOccCold2PLMetadataLocal,
+                                                     GradusHotOccCold2PLMetadataRemote>("hot_occ-cold_2pl");
+        } else if (context.protocol == "hot_2pl-cold_2pl") {
+            create_gradus_tables.template operator()<GradusHot2PLCold2PLMetadataLocal,
+                                                     GradusHot2PLCold2PLMetadataRemote>("hot_2pl-cold_2pl");
+        } else if (context.protocol == "hot_2pl-cold_occ") {
+            create_gradus_tables.template operator()<GradusHot2PLColdOccMetadataLocal,
+                                                     GradusHot2PLColdOccMetadataRemote>("hot_2pl-cold_occ");
         } else if (context.protocol == "TwoPLPasha") {
             for (auto partitionID = 0u; partitionID < partition_num; partitionID++) {
                 auto warehouseTableID = warehouse::tableID;
@@ -353,12 +294,8 @@ class Database {
                                                 bool is_last_tuple) -> bool {
                 if (warehouse_table->compare_key(key, &wh_max_key) > 0)
                     return true;
-
-                if (context.protocol == "Gradus") {
-                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
-                    if (!lmeta.is_valid())
-                        return true;
-                }
+                if (!is_gradus_style_row_valid(context.protocol, meta_ptr))
+                    return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion
@@ -381,12 +318,8 @@ class Database {
                                                bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
-
-                if (context.protocol == "Gradus") {
-                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
-                    if (!lmeta.is_valid())
-                        return true;
-                }
+                if (!is_gradus_style_row_valid(context.protocol, meta_ptr))
+                    return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion
@@ -437,12 +370,8 @@ class Database {
                                                bool is_last_tuple) -> bool {
                 if (district_table->compare_key(key, &district_max_key) > 0)
                     return true;
-
-                if (context.protocol == "Gradus") {
-                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
-                    if (!lmeta.is_valid())
-                        return true;
-                }
+                if (!is_gradus_style_row_valid(context.protocol, meta_ptr))
+                    return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion
@@ -465,12 +394,8 @@ class Database {
                                             bool is_last_tuple) -> bool {
                 if (order_table->compare_key(key, &order_max_key) > 0)
                     return true;
-
-                if (context.protocol == "Gradus") {
-                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
-                    if (!lmeta.is_valid())
-                        return true;
-                }
+                if (!is_gradus_style_row_valid(context.protocol, meta_ptr))
+                    return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion
@@ -493,12 +418,8 @@ class Database {
                                                 bool is_last_tuple) -> bool {
                 if (new_order_table->compare_key(key, &new_order_max_key) > 0)
                     return true;
-
-                if (context.protocol == "Gradus") {
-                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
-                    if (!lmeta.is_valid())
-                        return true;
-                }
+                if (!is_gradus_style_row_valid(context.protocol, meta_ptr))
+                    return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion
@@ -521,12 +442,8 @@ class Database {
                                                  bool is_last_tuple) -> bool {
                 if (order_line_table->compare_key(key, &order_line_max_key) > 0)
                     return true;
-
-                if (context.protocol == "Gradus") {
-                    auto& lmeta = *static_cast<GradusMetadataLocal*>(meta_ptr);
-                    if (!lmeta.is_valid())
-                        return true;
-                }
+                if (!is_gradus_style_row_valid(context.protocol, meta_ptr))
+                    return true;
 
                 // testing is single-threaded, so it is fine to make this
                 // assertion

@@ -16,6 +16,10 @@
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
+#include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccMetadata.h"
+#include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMetadata.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
@@ -110,6 +114,19 @@ class Database {
 
         for (auto partitionID = 0u; partitionID < partitionNum; partitionID++) {
             auto ycsbTableID = ycsb::tableID;
+            auto create_gradus_table = [&]<class LocalMeta, class RemoteMeta>() {
+                if (partitioner->has_master_partition(partitionID)) {
+                    tbl_ycsb_vec.push_back(
+                        std::make_unique<GradusBTreeOLCTable<ycsb::key, ycsb::value, ycsb::KeyComparator,
+                                                             ycsb::ValueComparator, LocalMeta>>(ycsbTableID,
+                                                                                                partitionID));
+                } else {
+                    tbl_ycsb_vec.push_back(
+                        std::make_unique<GradusBTreeOLCTable<ycsb::key, ycsb::value, ycsb::KeyComparator,
+                                                             ycsb::ValueComparator, RemoteMeta>>(ycsbTableID,
+                                                                                                 partitionID));
+                }
+            };
             if (context.protocol == "Sundial") {
                 tbl_ycsb_vec.push_back(
                     std::make_unique<TableBTreeOLC<ycsb::key,
@@ -119,17 +136,19 @@ class Database {
                                                    std::atomic<uint64_t>,
                                                    MetaInitFuncSundial>>(ycsbTableID, partitionID));
             } else if (context.protocol == "Gradus") {
-                if (partitioner->has_master_partition(partitionID)) {
-                    tbl_ycsb_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<ycsb::key, ycsb::value, ycsb::KeyComparator,
-                                                             ycsb::ValueComparator, GradusMetadataLocal>>(ycsbTableID,
-                                                                                                          partitionID));
-                } else {
-                    tbl_ycsb_vec.push_back(
-                        std::make_unique<GradusBTreeOLCTable<ycsb::key, ycsb::value, ycsb::KeyComparator,
-                                                             ycsb::ValueComparator, GradusMetadataRemote>>(ycsbTableID,
-                                                                                                          partitionID));
-                }
+                create_gradus_table.template operator()<GradusMetadataLocal, GradusMetadataRemote>();
+            } else if (context.protocol == "hot_occ-cold-occ") {
+                create_gradus_table.template operator()<GradusHotOccColdOccMetadataLocal,
+                                                        GradusHotOccColdOccMetadataRemote>();
+            } else if (context.protocol == "hot_occ-cold_2pl") {
+                create_gradus_table.template operator()<GradusHotOccCold2PLMetadataLocal,
+                                                        GradusHotOccCold2PLMetadataRemote>();
+            } else if (context.protocol == "hot_2pl-cold_2pl") {
+                create_gradus_table.template operator()<GradusHot2PLCold2PLMetadataLocal,
+                                                        GradusHot2PLCold2PLMetadataRemote>();
+            } else if (context.protocol == "hot_2pl-cold_occ") {
+                create_gradus_table.template operator()<GradusHot2PLColdOccMetadataLocal,
+                                                        GradusHot2PLColdOccMetadataRemote>();
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_ycsb_vec.push_back(std::make_unique<TableBTreeOLC<ycsb::key,
                                                                       ycsb::value,

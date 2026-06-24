@@ -293,7 +293,7 @@ template <class Workload> class GradusExecutor : public Worker {
         if (local_index_read || context.gradus_hot_runtime == nullptr) {
             return false;
         }
-        auto* hotset = context.gradus_hot_runtime->hotset();
+        auto* hotset = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime)->hotset();
         if (hotset == nullptr) {
             return false;
         }
@@ -345,7 +345,7 @@ template <class Workload> class GradusExecutor : public Worker {
         if (context.gradus_hot_runtime == nullptr) {
             return true;
         }
-        auto* hotset = context.gradus_hot_runtime->hotset();
+        auto* hotset = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime)->hotset();
         if (hotset == nullptr) {
             return true;
         }
@@ -778,7 +778,7 @@ template <class Workload> class GradusExecutor : public Worker {
     }
 
     void handle_hotset_rebuild_if_needed() {
-        auto* runtime = context.gradus_hot_runtime;
+        auto* runtime = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime);
         if (runtime == nullptr) {
             return;
         }
@@ -786,7 +786,7 @@ template <class Workload> class GradusExecutor : public Worker {
     }
 
     void sample_committed_transaction(TransactionType& txn) {
-        auto* runtime = context.gradus_hot_runtime;
+        auto* runtime = static_cast<GradusHotRuntime*>(context.gradus_hot_runtime);
         if (runtime == nullptr || context.gradus_hotset_sample_probability <= 0) {
             return;
         }

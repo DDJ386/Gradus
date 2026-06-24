@@ -24,7 +24,16 @@
 
 #include "protocol/Gradus/GradusExecutor.h"
 #include "protocol/Gradus/GradusTransaction.h"
+#include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLExecutor.h"
+#include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLTransaction.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccExecutor.h"
+#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccTransaction.h"
+#include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLExecutor.h"
+#include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLTransaction.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccExecutor.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
 
+#include <string>
 #include <unordered_set>
 
 namespace star {
@@ -53,13 +62,26 @@ template <> class InferType<star::tatp::Context> {
 
 class WorkerFactory {
   public:
+    static bool is_supported_protocol(const std::string& protocol) {
+        static const std::unordered_set<std::string> protocols = {
+            "Silo",
+            "Sundial",
+            "TwoPLPasha",
+            "Gradus",
+            "hot_occ-cold-occ",
+            "hot_occ-cold_2pl",
+            "hot_2pl-cold_2pl",
+            "hot_2pl-cold_occ",
+        };
+        return protocols.count(protocol) == 1;
+    }
+
     template <class Database, class Context>
     static std::vector<std::shared_ptr<Worker>> create_workers(std::size_t coordinator_id,
                                                                Database& db,
                                                                const Context& context,
                                                                std::atomic<bool>& stop_flag) {
-        std::unordered_set<std::string> protocols = {"Silo", "Sundial", "TwoPLPasha", "Gradus"};
-        CHECK(protocols.count(context.protocol) == 1);
+        CHECK(is_supported_protocol(context.protocol));
 
         std::vector<std::shared_ptr<Worker>> workers;
 
@@ -141,6 +163,86 @@ class WorkerFactory {
                                                                    manager->worker_status,
                                                                    manager->n_completed_workers,
                                                                    manager->n_started_workers));
+            }
+
+            workers.push_back(manager);
+        } else if (context.protocol == "hot_occ-cold-occ") {
+            using TransactionType = star::GradusHotOccColdOccTransaction;
+            using WorkloadType =
+                typename InferType<Context>::template WorkloadType<TransactionType>;
+
+            auto manager =
+                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
+
+            for (auto i = 0u; i < context.worker_num; i++) {
+                workers.push_back(
+                    std::make_shared<GradusHotOccColdOccExecutor<WorkloadType>>(coordinator_id,
+                                                                                i,
+                                                                                db,
+                                                                                context,
+                                                                                manager->worker_status,
+                                                                                manager->n_completed_workers,
+                                                                                manager->n_started_workers));
+            }
+
+            workers.push_back(manager);
+        } else if (context.protocol == "hot_occ-cold_2pl") {
+            using TransactionType = star::GradusHotOccCold2PLTransaction;
+            using WorkloadType =
+                typename InferType<Context>::template WorkloadType<TransactionType>;
+
+            auto manager =
+                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
+
+            for (auto i = 0u; i < context.worker_num; i++) {
+                workers.push_back(
+                    std::make_shared<GradusHotOccCold2PLExecutor<WorkloadType>>(coordinator_id,
+                                                                                i,
+                                                                                db,
+                                                                                context,
+                                                                                manager->worker_status,
+                                                                                manager->n_completed_workers,
+                                                                                manager->n_started_workers));
+            }
+
+            workers.push_back(manager);
+        } else if (context.protocol == "hot_2pl-cold_2pl") {
+            using TransactionType = star::GradusHot2PLCold2PLTransaction;
+            using WorkloadType =
+                typename InferType<Context>::template WorkloadType<TransactionType>;
+
+            auto manager =
+                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
+
+            for (auto i = 0u; i < context.worker_num; i++) {
+                workers.push_back(
+                    std::make_shared<GradusHot2PLCold2PLExecutor<WorkloadType>>(coordinator_id,
+                                                                                i,
+                                                                                db,
+                                                                                context,
+                                                                                manager->worker_status,
+                                                                                manager->n_completed_workers,
+                                                                                manager->n_started_workers));
+            }
+
+            workers.push_back(manager);
+        } else if (context.protocol == "hot_2pl-cold_occ") {
+            using TransactionType = star::GradusHot2PLColdOccTransaction;
+            using WorkloadType =
+                typename InferType<Context>::template WorkloadType<TransactionType>;
+
+            auto manager =
+                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
+
+            for (auto i = 0u; i < context.worker_num; i++) {
+                workers.push_back(
+                    std::make_shared<GradusHot2PLColdOccExecutor<WorkloadType>>(coordinator_id,
+                                                                                i,
+                                                                                db,
+                                                                                context,
+                                                                                manager->worker_status,
+                                                                                manager->n_completed_workers,
+                                                                                manager->n_started_workers));
             }
 
             workers.push_back(manager);
