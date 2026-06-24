@@ -118,14 +118,12 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
 
             CHECK(scan_results.empty());
             struct ScanResult {
-                uint64_t offset;
-                const void* key;
+                uint64_t result_pos;
                 void* meta;
                 const void* data;
-                void* value;
 
-                ScanResult(uint64_t offset, const void* key, void* meta, const void* data, void* value)
-                    : offset(offset), key(key), meta(meta), data(data), value(value) {}
+                ScanResult(uint64_t result_pos, void* meta, const void* data)
+                    : result_pos(result_pos), meta(meta), data(data) {}
             };
 
             if (this->partitioner->has_master_partition(partition_id)) {
@@ -156,17 +154,30 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                         return false;
                     }
 
-                    // Here we just prepare the space to contain the scan results,
-                    // and insert a new item in readSet for each scan result.
-                    void* value = txn.allocate_value_buffer(table_id, partition_id);
-                    scan_results.emplace_back(key, key_size, value);
+                    scan_results.emplace_back(key, key_size, nullptr);
+                    const auto result_pos = scan_results.size() - 1;
+                    local_scan_results.emplace_back(result_pos, meta, data);
+
+                    // Hint: To avoid phantom reads, you can add specific information to the scan operation here.
+
+                    DLOG(INFO) << "Scan processor for table_id: " << table_id << ", partition_id: " << partition_id
+                               << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
+                               << ", is_last_tuple: " << is_last_tuple
+                               << ", current read set size: " << txn.readSet.size()
+                               << ", key ptr: " << scan_results.back().key;
+                    // continue scan
+                    return false;
+                };
+
+                table->scan(min_key, local_scan_processor);
+                for (auto [result_pos, meta, data] : local_scan_results) {
+                    auto& scan_result = scan_results[result_pos];
+                    CHECK(scan_result.key != nullptr);
                     GradusHotOccCold2PLRWKey readKey;
                     readKey.set_table_id(table_id);
                     readKey.set_partition_id(partition_id);
-                    const auto& scan_result = scan_results.back();
-                    CHECK(scan_result.key != nullptr && scan_result.value != nullptr);
                     readKey.set_key(scan_result.key);
-                    readKey.set_value(scan_result.value);
+                    readKey.set_value_slot(&scan_result.value);
 
                     if (txn.scanSet[key_offset].get_write_request_bit()) {
                         readKey.set_write_request_bit();
@@ -177,24 +188,12 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
 
                     auto offset = txn.add_to_read_set(readKey);
 
-                    local_scan_results.emplace_back(offset, scan_result.key, meta, data, scan_result.value);
-
-                    // Hint: To avoid phantom reads, you can add specific information to the scan operation here.
-
-                    DLOG(INFO) << "Scan processor for table_id: " << table_id << ", partition_id: " << partition_id
-                               << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
-                               << ", is_last_tuple: " << is_last_tuple
-                               << ", current read set size: " << txn.readSet.size() << ", key ptr: " << scan_result.key;
-                    // continue scan
-                    return false;
-                };
-
-                table->scan(min_key, local_scan_processor);
-                for (auto [offset, key, meta, data, value] : local_scan_results) {
                     bool hotset_handled = false;
-                    bool read_success = try_read_hotset_row(txn, offset, table, key, value, value_size, hotset_handled);
+                    bool read_success =
+                        try_read_hotset_row(txn, offset, table, scan_result.key, scan_result.value, value_size, hotset_handled);
                     if (!read_success && !hotset_handled) {
-                        read_success = read_local_row(txn, offset, table, key, meta, data, value, value_size);
+                        read_success =
+                            read_local_row(txn, offset, table, scan_result.key, meta, data, scan_result.value, value_size);
                     }
                     if (read_success == false) {
                         return false;
@@ -311,6 +310,12 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
         auto& read_key = txn.readSet[key_offset];
         auto& hot_meta = hot_entry->hot_metadata();
 
+        if (read_key.get_value_slot() != nullptr && value == nullptr) {
+            value = txn.allocate_value_buffer(table->tableID(), table->partitionID());
+            read_key.bind_value(value);
+        }
+        CHECK(value != nullptr);
+
         std::unique_lock hot_latch(hot_meta);
         while (hot_meta.is_row_locked()) {
             hot_latch.unlock();
@@ -369,6 +374,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
     bool read_local_row(TransactionType& txn, std::size_t key_offset, ITable* table, const void* key, void* meta,
                         const void* src, void* dest, std::size_t size) {
         auto& read_key = txn.readSet[key_offset];
+        const bool local_index_read = read_key.get_local_index_read_bit();
         // local_index_read indicates whether this index is read only, this name is a bit misleading but we keep
         // it for now to avoid changing too much code.
 
@@ -380,12 +386,39 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
             return false;
         }
         auto& lmeta = *static_cast<GradusHotOccCold2PLMetadataLocal*>(meta);
+        const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
+
+        if (local_index_read) {
+            CHECK(!lock_for_write) << "local_index_read should never request a write lock.";
+            CHECK(read_key.get_value_slot() != nullptr)
+                << "Cold 2PL local-index read must bind a value pointer instead of copying.";
+            read_key.bind_value(const_cast<void*>(src));
+            read_key.set_meta(meta);
+            read_key.set_tid(lmeta.load_tid());
+            return true;
+        }
 
         std::unique_lock lg(lmeta);
-        while (lmeta.is_row_locked()) {
+        while (lock_for_write ? lmeta.is_row_locked() : lmeta.is_row_write_locked()) {
             lg.unlock();
             process_request();
             lg.lock();
+        }
+        if (table->tableID() == 9) {
+            LOG(INFO) << "Read local row for table_id: " << table->tableID() << ", partition_id: " << table->partitionID()
+                      << ", key: " << table->get_plain_key(key) << ", tid: " << lmeta.load_tid()
+                      << ", is_valid: " << lmeta.is_valid() << ", is_row_locked: " << lmeta.is_row_locked()
+                      << ", is_row_write_locked: " << lmeta.is_row_write_locked()
+                      << ", has_ownership: " << lmeta.has_ownership(this->coordinator_id)
+                      << ", ownership_count: " << lmeta.ownership_count()
+                      << ", is_exclusive: " << lmeta.is_exclusive() << ", pending: " << lmeta.get_pending() << ", address: " << src;
+            CHECK(lmeta.is_valid()) << "Read local row for table_id: " << table->tableID() << ", partition_id: " << table->partitionID()
+                                    << ", key: " << table->get_plain_key(key) << ", tid: " << lmeta.load_tid()
+                                    << ", is_valid: " << lmeta.is_valid() << ", is_row_locked: " << lmeta.is_row_locked()
+                                    << ", is_row_write_locked: " << lmeta.is_row_write_locked()
+                                    << ", has_ownership: " << lmeta.has_ownership(this->coordinator_id)
+                                    << ", ownership_count: " << lmeta.ownership_count()
+                                    << ", is_exclusive: " << lmeta.is_exclusive() << ", pending: " << lmeta.get_pending() << ", address: " << src;
         }
         if (!lmeta.is_valid()) {
             txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
@@ -396,7 +429,6 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
             txn.set_abort_source(GradusHotOccCold2PLAbortSource::OWNERSHIP);
             return false;
         }
-        const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
         if (lock_for_write) {
             auto coordinator_id = this->coordinator_id;
             bool has_exclusive_ownership = [&]() -> bool {
@@ -453,7 +485,10 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                 txn.set_abort_source(GradusHotOccCold2PLAbortSource::LOCK_COMMIT_LOCAL);
                 return false;
             }
-            auto tid = GradusHotOccCold2PLHelper::read(lmeta, dest, src, size);
+            CHECK(read_key.get_value_slot() != nullptr)
+                << "Cold 2PL read-for-update/delete must bind a value pointer instead of copying.";
+            uint64_t tid = lmeta.load_tid();
+            read_key.bind_value(const_cast<void*>(src));
             read_key.set_meta(meta);
             read_key.set_tid(tid);
             read_key.set_write_lock_bit();
@@ -464,10 +499,19 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                 lmeta.set_ownership(this->coordinator_id);
             }
 
+            if (!lmeta.try_lock_row_read()) {
+                txn.set_abort_source(GradusHotOccCold2PLAbortSource::LOCK_COMMIT_LOCAL);
+                return false;
+            }
+
             // If this node has the read(or higher) ownership, read it locally
-            auto tid = GradusHotOccCold2PLHelper::read(lmeta, dest, src, size);
+            CHECK(read_key.get_value_slot() != nullptr)
+                << "Cold 2PL read must bind a value pointer instead of copying.";
+            uint64_t tid = lmeta.load_tid();
+            read_key.bind_value(const_cast<void*>(src));
             txn.readSet[key_offset].set_meta(meta);
             txn.readSet[key_offset].set_tid(tid);
+            txn.readSet[key_offset].set_read_lock_bit();
 
             return true;
         } else {
@@ -512,7 +556,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
             const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
 
             std::unique_lock lg(rmeta);
-            while (rmeta.is_row_locked()) {
+            while (lock_for_write ? rmeta.is_row_locked() : rmeta.is_row_write_locked()) {
                 lg.unlock();
                 process_request();
                 lg.lock();
@@ -526,9 +570,17 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
             if (!lock_for_write && rmeta.get_ownership() >= GradusHotOccCold2PLMetadataRemote::Ownership::SHARED) {
                 // if we have the ownership, and the ownership is at
                 // least SHARED, then read it locally
-                auto tid = GradusHotOccCold2PLHelper::read(rmeta, dest, src, size);
+                if (!rmeta.try_lock_row_read()) {
+                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::LOCK_COMMIT_REMOTE);
+                    return false;
+                }
+                CHECK(read_key.get_value_slot() != nullptr)
+                    << "Cold 2PL remote read must bind a value pointer instead of copying.";
+                uint64_t tid = rmeta.load_tid();
+                read_key.bind_value(const_cast<void*>(src));
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
+                txn.readSet[key_offset].set_read_lock_bit();
                 return true;
             } else if (lock_for_write && rmeta.get_ownership() == GradusHotOccCold2PLMetadataRemote::Ownership::EXCLUSIVE) {
                 bool lock_success = rmeta.try_lock_row();
@@ -536,7 +588,10 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                     txn.set_abort_source(GradusHotOccCold2PLAbortSource::LOCK_COMMIT_REMOTE);
                     return false;
                 }
-                auto tid = GradusHotOccCold2PLHelper::read(rmeta, dest, src, size);
+                CHECK(read_key.get_value_slot() != nullptr)
+                    << "Cold 2PL remote read-for-update/delete must bind a value pointer instead of copying.";
+                uint64_t tid = rmeta.load_tid();
+                read_key.bind_value(const_cast<void*>(src));
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 read_key.set_write_lock_bit();

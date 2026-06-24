@@ -1025,13 +1025,14 @@ template <class Transaction> class Delivery : public Transaction {
             uint64_t sum_ol_amount = 0;
             for (int i = 0; i < storage->order_line_scan_results[D_ID - 1].size(); i++) {
                 auto& order_line = storage->order_line_scan_results[D_ID - 1][i];
-                static_cast<order_line::value*>(order_line.value)->OL_DELIVERY_D = Time::now();
+                auto* order_line_value = static_cast<order_line::value*>(order_line.value);
+                order_line_value->OL_DELIVERY_D = Time::now();
                 this->update(orderLineTableID,
                              W_ID - 1,
                              *static_cast<order_line::key*>(order_line.key),
-                             *static_cast<order_line::value*>(order_line.value),
+                             order_line_value,
                              context.did_to_granule_id(D_ID));
-                sum_ol_amount += static_cast<order_line::value*>(order_line.value)->OL_AMOUNT;
+                sum_ol_amount += order_line_value->OL_AMOUNT;
             }
 
             storage->customer_value[D_ID - 1]->C_BALANCE += sum_ol_amount;

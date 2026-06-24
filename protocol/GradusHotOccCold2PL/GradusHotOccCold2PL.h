@@ -372,46 +372,6 @@ template <class Database> class GradusHotOccCold2PL {
             auto partitionId = readKey.get_partition_id();
             auto meta = readKey.get_meta();
             CHECK(meta != nullptr);
-
-            if (partitioner.has_master_partition(partitionId)) {
-                auto& lmeta = *static_cast<GradusHotOccCold2PLMetadataLocal*>(meta);
-                std::shared_lock lg(lmeta);
-                if (!lmeta.is_valid()) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (!lmeta.has_ownership(this->context.coordinator_id)) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (lmeta.load_tid() != readKey.get_tid()) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (lmeta.is_row_locked() && !readKey.get_write_lock_bit()) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-            } else {
-                auto& rmeta = *static_cast<GradusHotOccCold2PLMetadataRemote*>(meta);
-                std::shared_lock lg(rmeta);
-                if (!rmeta.is_valid()) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (rmeta.get_ownership() < GradusHotOccCold2PLMetadataRemote::Ownership::SHARED) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (rmeta.load_tid() != readKey.get_tid()) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (rmeta.is_row_locked() && !readKey.get_write_lock_bit()) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-            }
         }
         read_validation_timer.end();
 
@@ -905,25 +865,42 @@ template <class Database> class GradusHotOccCold2PL {
     void release_unpropagated_read_locks(TransactionType& txn) {
         for (auto i = 0u; i < txn.readSet.size(); ++i) {
             auto& readKey = txn.readSet[i];
-            if (!readKey.get_write_lock_bit() || read_lock_propagated_to_write_set(txn, static_cast<int32_t>(i))) {
+            if (readKey.get_local_index_read_bit()) {
                 continue;
             }
             if (readKey.get_hot_entry() != nullptr) {
-                readKey.get_hot_entry()->hot_metadata().unlock_row();
-                readKey.clear_write_lock_bit();
+                if (readKey.get_write_lock_bit()
+                    && !read_lock_propagated_to_write_set(txn, static_cast<int32_t>(i))) {
+                    readKey.get_hot_entry()->hot_metadata().unlock_row();
+                    readKey.clear_write_lock_bit();
+                }
                 continue;
             }
 
             auto meta = readKey.get_meta();
-            CHECK(meta != nullptr);
-            if (partitioner.has_master_partition(readKey.get_partition_id())) {
-                auto& lmeta = *static_cast<GradusHotOccCold2PLMetadataLocal*>(meta);
-                lmeta.unlock_row();
-            } else {
-                auto& rmeta = *static_cast<GradusHotOccCold2PLMetadataRemote*>(meta);
-                rmeta.unlock_row();
+            if (readKey.get_write_lock_bit()
+                && !read_lock_propagated_to_write_set(txn, static_cast<int32_t>(i))) {
+                CHECK(meta != nullptr);
+                if (partitioner.has_master_partition(readKey.get_partition_id())) {
+                    auto& lmeta = *static_cast<GradusHotOccCold2PLMetadataLocal*>(meta);
+                    lmeta.unlock_row();
+                } else {
+                    auto& rmeta = *static_cast<GradusHotOccCold2PLMetadataRemote*>(meta);
+                    rmeta.unlock_row();
+                }
+                readKey.clear_write_lock_bit();
             }
-            readKey.clear_write_lock_bit();
+            if (readKey.get_read_lock_bit()) {
+                CHECK(meta != nullptr);
+                if (partitioner.has_master_partition(readKey.get_partition_id())) {
+                    auto& lmeta = *static_cast<GradusHotOccCold2PLMetadataLocal*>(meta);
+                    lmeta.unlock_row_read();
+                } else {
+                    auto& rmeta = *static_cast<GradusHotOccCold2PLMetadataRemote*>(meta);
+                    rmeta.unlock_row_read();
+                }
+                readKey.clear_read_lock_bit();
+            }
         }
     }
 

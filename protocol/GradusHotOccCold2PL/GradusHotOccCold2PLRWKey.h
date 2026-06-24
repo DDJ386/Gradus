@@ -52,6 +52,16 @@ class GradusHotOccCold2PLRWKey {
 
     bool get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
 
+    // read lock bit
+    void set_read_lock_bit() {
+        clear_read_lock_bit();
+        bitvec |= READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET;
+    }
+
+    void clear_read_lock_bit() { bitvec &= ~(READ_LOCK_BIT_MASK << READ_LOCK_BIT_OFFSET); }
+
+    bool get_read_lock_bit() const { return (bitvec >> READ_LOCK_BIT_OFFSET) & READ_LOCK_BIT_MASK; }
+
     // delete request bit
     void set_delete_request_bit() {
         clear_delete_request_bit();
@@ -166,8 +176,9 @@ class GradusHotOccCold2PLRWKey {
     /*
      * A bitvec is a 64-bit word.
      *
-     * [ table id (5) ] | partition id (32) | unused bit (14) | hotset sample bit (1) | delete request bit (1) |
-     * write lock bit(1) | write request bit (1) | read request bit (1) | local index read (1)  ]
+     * [ table id (5) ] | partition id (32) | unused bit (13) | read lock bit (1) | hotset sample bit (1) |
+     * delete request bit (1) | write lock bit(1) | write request bit (1) | read request bit (1) |
+     * local index read (1)  ]
      *
      * hotset sample bit is set when this key access sends a message and should be sampled.
      * write lock bit is set when a write lock is acquired.
@@ -206,6 +217,9 @@ class GradusHotOccCold2PLRWKey {
 
     static constexpr uint64_t HOTSET_SAMPLE_BIT_MASK = 0x1;
     static constexpr uint64_t HOTSET_SAMPLE_BIT_OFFSET = 5;
+
+    static constexpr uint64_t READ_LOCK_BIT_MASK = 0x1;
+    static constexpr uint64_t READ_LOCK_BIT_OFFSET = 6;
 
     static constexpr uint64_t WRITE_LOCK_BIT_MASK = 0x1;
     static constexpr uint64_t WRITE_LOCK_BIT_OFFSET = 3;

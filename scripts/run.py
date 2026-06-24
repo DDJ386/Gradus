@@ -34,7 +34,7 @@ MATRIX = {
         # "TwoPLPasha",
         # "Gradus",
         "hot_occ-cold-occ",
-        # "hot_occ-cold_2pl",
+        "hot_occ-cold_2pl",
         # "hot_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],

@@ -53,11 +53,11 @@ struct GradusHotOccCold2PLMetadataLocal {
         assert_write_latched();
         auto expected = atomic_word.load(relaxed);
         while (true) {
-            if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
+            if ((expected & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) != 0) {
                 // already locked
                 return false;
             }
-            const auto desired = expected | (LOCK_MASK << LOCK_OFFSET);
+            const auto desired = expected | (ROW_WRITTER_BIT << ROW_LOCK_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
                 CHECK(std::popcount((desired >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK) == 1);
                 return true;
@@ -67,17 +67,48 @@ struct GradusHotOccCold2PLMetadataLocal {
         return false;
     }
 
+    [[nodiscard]] bool try_lock_row_read() {
+        assert_write_latched();
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            if ((expected & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) != 0) {
+                return false;
+            }
+            if ((expected & (ROW_READER_MASK << ROW_LOCK_OFFSET)) == (ROW_READER_MASK << ROW_LOCK_OFFSET)) {
+                return false;
+            }
+            const auto desired = expected + (1U << ROW_LOCK_OFFSET);
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                return true;
+            }
+        }
+    }
+
     void lock_row() {
         while (!try_lock_row()) {
-            while ((atomic_word.load(relaxed) & (LOCK_MASK << LOCK_OFFSET)) != 0) {
+            while ((atomic_word.load(relaxed) & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) != 0) {
                 __builtin_ia32_pause();
             }
         }
     }
 
-    void unlock_row() { atomic_word.fetch_and(~(LOCK_MASK << LOCK_OFFSET), release); }
+    void lock_row_read() {
+        while (!try_lock_row_read()) {
+            while ((atomic_word.load(relaxed) & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) != 0) {
+                __builtin_ia32_pause();
+            }
+        }
+    }
 
-    bool is_row_locked() const { return (atomic_word.load(relaxed) & (LOCK_MASK << LOCK_OFFSET)) != 0; }
+    void unlock_row() { atomic_word.fetch_and(~(ROW_WRITTER_BIT << ROW_LOCK_OFFSET), release); }
+
+    void unlock_row_read() { atomic_word.fetch_sub(1U << ROW_LOCK_OFFSET, release); }
+
+    bool is_row_locked() const { return (atomic_word.load(relaxed) & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) != 0; }
+
+    bool is_row_read_locked() const { return (atomic_word.load(relaxed) & (ROW_READER_MASK << ROW_LOCK_OFFSET)) != 0; }
+
+    bool is_row_write_locked() const { return (atomic_word.load(relaxed) & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) != 0; }
 
     ///////////////////////////////////////////////////////////////////////////////
     // Latch
@@ -85,17 +116,13 @@ struct GradusHotOccCold2PLMetadataLocal {
     [[nodiscard]] bool try_lock() {
         auto expected = atomic_word.load(relaxed);
         while (true) {
-            if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+            if ((expected & (LATCH_MASK << LATCH_OFFSET)) != 0) {
                 // already latched
                 return false;
             }
 
-            // we acquire the write lock first and wait for all readers to exit the critical section.
-            const auto desired = expected | (WRITTER_BIT << LATCH_OFFSET);
+            const auto desired = expected | (LATCH_MASK << LATCH_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                while ((atomic_word.load(acquire) & (READER_MASK << LATCH_OFFSET)) != 0) {
-                    __builtin_ia32_pause();
-                }
                 return true;
             }
         }
@@ -103,55 +130,25 @@ struct GradusHotOccCold2PLMetadataLocal {
 
     void lock() {
         while (!try_lock()) {
-            while ((atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+            while ((atomic_word.load(relaxed) & (LATCH_MASK << LATCH_OFFSET)) != 0) {
                 __builtin_ia32_pause();
             }
         }
     }
 
-    void unlock() { atomic_word.fetch_and(~(WRITTER_BIT << LATCH_OFFSET), release); }
+    void unlock() { atomic_word.fetch_and(~(LATCH_MASK << LATCH_OFFSET), release); }
 
-    [[nodiscard]] bool try_lock_shared() {
-        auto expected = atomic_word.load(relaxed);
+    [[nodiscard]] bool try_lock_shared() { return try_lock(); }
 
-        while (true) {
-            if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
-                // already exclusive locked, cannot acquire shared latch
-                return false;
-            }
-            if ((expected & (READER_MASK << LATCH_OFFSET)) == (READER_MASK << LATCH_OFFSET)) {
-                // already has max shared latch, cannot acquire shared latch
-                return false;
-            }
-            const auto desired = expected + (1U << LATCH_OFFSET);
-            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                return true;
-            }
-        }
-        return false;
-    }
+    void lock_shared() { lock(); }
 
-    void lock_shared() {
-        while (!try_lock_shared()) {
-            while ((atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
-                __builtin_ia32_pause();
-            }
-        }
-    }
+    void unlock_shared() { unlock(); }
 
-    void unlock_shared() { atomic_word.fetch_sub(1U << LATCH_OFFSET, release); }
+    [[nodiscard]] bool is_exclusive_locked() const { return (atomic_word.load(relaxed) & (LATCH_MASK << LATCH_OFFSET)) != 0; }
 
-    [[nodiscard]] bool is_exclusive_locked() const {
-        return (atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0;
-    }
+    [[nodiscard]] bool is_shared_locked() const { return false; }
 
-    [[nodiscard]] bool is_shared_locked() const {
-        return (atomic_word.load(relaxed) & (READER_MASK << LATCH_OFFSET)) != 0;
-    }
-
-    [[nodiscard]] bool is_locked() const {
-        return (atomic_word.load(relaxed) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0;
-    }
+    [[nodiscard]] bool is_locked() const { return (atomic_word.load(relaxed) & (LATCH_MASK << LATCH_OFFSET)) != 0; }
 
     ///////////////////////////////////////////////////////////////////////////////
     // Ownership
@@ -269,7 +266,7 @@ struct GradusHotOccCold2PLMetadataLocal {
         auto expected = atomic_word.load(acquire);
         while (true) {
             assert_valid();
-            assert_unlocked();
+            assert_write_unlocked();
             if (expected & (1U << (OWNERSHIP_BITS_OFFSET + node_id))) {
                 return;
             }
@@ -321,8 +318,8 @@ struct GradusHotOccCold2PLMetadataLocal {
     static constexpr auto& acq_rel = std::memory_order_acq_rel;
     static constexpr auto& relaxed = std::memory_order_relaxed;
 
-    // bit 30 - 30: lock
-    // bit 29 - 22: RWLock-like latch
+    // bit 30 - 30: latch
+    // bit 29 - 22: RWLock-like row lock
     // bit 21 - 21: is_valid
     // bit 20 - 17: pending response
     // bit 16 - 16: ownership type (shared or exclusive)
@@ -330,10 +327,10 @@ struct GradusHotOccCold2PLMetadataLocal {
     std::atomic_uint32_t atomic_word;
     GradusHotOccCold2PLTSWord ts_word;
 
-    static constexpr uint32_t LOCK_OFFSET = 30;
-    static constexpr uint32_t LOCK_MASK = 0x01;
-    static constexpr uint32_t LATCH_OFFSET = 22;
-    static constexpr uint32_t LATCH_MASK = 0xff;
+    static constexpr uint32_t LATCH_OFFSET = 30;
+    static constexpr uint32_t LATCH_MASK = 0x01;
+    static constexpr uint32_t ROW_LOCK_OFFSET = 22;
+    static constexpr uint32_t ROW_LOCK_MASK = 0xff;
     static constexpr uint32_t IS_VALID_OFFSET = 21;
     static constexpr uint32_t IS_VALID_MASK = 0x01;
     static constexpr uint32_t PENDING_OFFSET = 17;
@@ -343,19 +340,19 @@ struct GradusHotOccCold2PLMetadataLocal {
     static constexpr uint32_t OWNERSHIP_BITS_OFFSET = 0;
     static constexpr uint32_t OWNERSHIP_BITS_MASK = 0xffff;
 
-    static constexpr uint32_t WRITTER_BIT = 0x80;
-    static constexpr uint32_t READER_MASK = 0x7f;
+    static constexpr uint32_t ROW_WRITTER_BIT = 0x80;
+    static constexpr uint32_t ROW_READER_MASK = 0x7f;
 
     static constexpr std::size_t ownership_capacity = 16;
     static_assert(ownership_capacity == std::popcount(OWNERSHIP_BITS_MASK));
 
     void assert_write_latched() const {
-        CHECK((atomic_word.load(acquire) & (WRITTER_BIT << LATCH_OFFSET)) != 0)
+        CHECK((atomic_word.load(acquire) & (LATCH_MASK << LATCH_OFFSET)) != 0)
             << "ownership update requires write latch";
     }
 
     void assert_read_latched() const {
-        CHECK((atomic_word.load(acquire) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0)
+        CHECK((atomic_word.load(acquire) & (LATCH_MASK << LATCH_OFFSET)) != 0)
             << "ownership read requires latch";
     }
 
@@ -364,7 +361,18 @@ struct GradusHotOccCold2PLMetadataLocal {
     }
 
     void assert_unlocked() const {
-        CHECK((atomic_word.load(acquire) & (LOCK_MASK << LOCK_OFFSET)) == 0) << "cannot edit ownership of locked metadata";
+        CHECK((atomic_word.load(acquire) & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) == 0)
+            << "cannot edit ownership of locked metadata";
+    }
+
+    void assert_write_unlocked() const {
+        CHECK((atomic_word.load(acquire) & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) == 0)
+            << "cannot edit ownership of write-locked metadata";
+    }
+
+    void assert_read_unlocked() const {
+        CHECK((atomic_word.load(acquire) & (ROW_READER_MASK << ROW_LOCK_OFFSET)) == 0)
+            << "cannot edit ownership of read-locked metadata";
     }
 };
 
@@ -396,11 +404,11 @@ struct GradusHotOccCold2PLMetadataRemote {
         assert_write_latched();
         auto expected = atomic_word.load(acquire);
         while (true) {
-            if ((expected & (LOCK_MASK << LOCK_OFFSET)) != 0) {
+            if ((expected & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) != 0) {
                 // already locked
                 return false;
             }
-            const auto desired = expected | (LOCK_MASK << LOCK_OFFSET);
+            const auto desired = expected | (ROW_WRITTER_BIT << ROW_LOCK_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
                 return true;
             }
@@ -408,17 +416,48 @@ struct GradusHotOccCold2PLMetadataRemote {
         return false;
     }
 
+    bool try_lock_row_read() {
+        assert_write_latched();
+        auto expected = atomic_word.load(acquire);
+        while (true) {
+            if ((expected & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) != 0) {
+                return false;
+            }
+            if ((expected & (ROW_READER_MASK << ROW_LOCK_OFFSET)) == (ROW_READER_MASK << ROW_LOCK_OFFSET)) {
+                return false;
+            }
+            const auto desired = expected + (1U << ROW_LOCK_OFFSET);
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                return true;
+            }
+        }
+    }
+
     void lock_row() {
         while (!try_lock_row()) {
-            while ((atomic_word.load(acquire) & (LOCK_MASK << LOCK_OFFSET)) != 0) {
+            while ((atomic_word.load(acquire) & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) != 0) {
                 __builtin_ia32_pause();
             }
         }
     }
 
-    void unlock_row() { atomic_word.fetch_and(~(LOCK_MASK << LOCK_OFFSET), release); }
+    void lock_row_read() {
+        while (!try_lock_row_read()) {
+            while ((atomic_word.load(acquire) & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) != 0) {
+                __builtin_ia32_pause();
+            }
+        }
+    }
 
-    bool is_row_locked() const { return (atomic_word.load(acquire) & (LOCK_MASK << LOCK_OFFSET)) != 0; }
+    void unlock_row() { atomic_word.fetch_and(~(ROW_WRITTER_BIT << ROW_LOCK_OFFSET), release); }
+
+    void unlock_row_read() { atomic_word.fetch_sub(1U << ROW_LOCK_OFFSET, release); }
+
+    bool is_row_locked() const { return (atomic_word.load(acquire) & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) != 0; }
+
+    bool is_row_read_locked() const { return (atomic_word.load(acquire) & (ROW_READER_MASK << ROW_LOCK_OFFSET)) != 0; }
+
+    bool is_row_write_locked() const { return (atomic_word.load(acquire) & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) != 0; }
 
     ///////////////////////////////////////////////////////////////////////////////
     // Latch
@@ -426,17 +465,13 @@ struct GradusHotOccCold2PLMetadataRemote {
     [[nodiscard]] bool try_lock() {
         auto expected = atomic_word.load(relaxed);
         while (true) {
-            if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+            if ((expected & (LATCH_MASK << LATCH_OFFSET)) != 0) {
                 // already latched
                 return false;
             }
 
-            // we acquire the write lock first and wait for all readers to exit the critical section.
-            const auto desired = expected | (WRITTER_BIT << LATCH_OFFSET);
+            const auto desired = expected | (LATCH_MASK << LATCH_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                while ((atomic_word.load(acquire) & (READER_MASK << LATCH_OFFSET)) != 0) {
-                    __builtin_ia32_pause();
-                }
                 return true;
             }
         }
@@ -444,50 +479,25 @@ struct GradusHotOccCold2PLMetadataRemote {
 
     void lock() {
         while (!try_lock()) {
-            while ((atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
+            while ((atomic_word.load(relaxed) & (LATCH_MASK << LATCH_OFFSET)) != 0) {
                 __builtin_ia32_pause();
             }
         }
     }
 
-    void unlock() { atomic_word.fetch_and(~(WRITTER_BIT << LATCH_OFFSET), release); }
+    void unlock() { atomic_word.fetch_and(~(LATCH_MASK << LATCH_OFFSET), release); }
 
-    bool try_lock_shared() {
-        auto expected = atomic_word.load(acquire);
+    bool try_lock_shared() { return try_lock(); }
 
-        while (true) {
-            if ((expected & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
-                // exclusively locked, cannot acquire shared latch
-                return false;
-            }
-            if ((expected & (READER_MASK << LATCH_OFFSET)) == (READER_MASK << LATCH_OFFSET)) {
-                // too many shared latch, cannot acquire shared latch
-                return false;
-            }
+    void lock_shared() { lock(); }
 
-            const auto desired = expected + (1U << LATCH_OFFSET);
-            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
-                return true;
-            }
-        }
-        return false;
-    }
+    void unlock_shared() { unlock(); }
 
-    void lock_shared() {
-        while (!try_lock_shared()) {
-            while ((atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0) {
-                __builtin_ia32_pause();
-            }
-        }
-    }
+    bool is_exclusive_locked() const { return (atomic_word.load(acquire) & (LATCH_MASK << LATCH_OFFSET)) != 0; }
 
-    void unlock_shared() { atomic_word.fetch_sub(1U << LATCH_OFFSET, release); }
+    bool is_shared_locked() const { return false; }
 
-    bool is_exclusive_locked() const { return (atomic_word.load(acquire) & (WRITTER_BIT << LATCH_OFFSET)) != 0; }
-
-    bool is_shared_locked() const { return (atomic_word.load(acquire) & (READER_MASK << LATCH_OFFSET)) != 0; }
-
-    bool is_locked() const { return (atomic_word.load(acquire) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0; }
+    bool is_locked() const { return (atomic_word.load(acquire) & (LATCH_MASK << LATCH_OFFSET)) != 0; }
 
     ///////////////////////////////////////////////////////////////////////////////
     // Ownership
@@ -550,8 +560,8 @@ struct GradusHotOccCold2PLMetadataRemote {
     }
 
   private:
-    // bit 13 - 13: lock
-    // bit 12 - 5: RWLock-like latch
+    // bit 13 - 13: latch
+    // bit 12 - 5: RWLock-like row lock
     // bit 4 - 4: is_valid
     // bit 3 - 2: state (00: Growing, 01: Shrink for shared, 10: Shrink for exclusive)
     // bit 1 - 0: ownership (00: none, 01: shared, 10: exclusive)
@@ -563,10 +573,10 @@ struct GradusHotOccCold2PLMetadataRemote {
     static constexpr auto& acq_rel = std::memory_order_acq_rel;
     static constexpr auto& relaxed = std::memory_order_relaxed;
 
-    static constexpr uint32_t LOCK_OFFSET = 13;
-    static constexpr uint32_t LOCK_MASK = 0x01;
-    static constexpr uint32_t LATCH_OFFSET = 5;
-    static constexpr uint32_t LATCH_MASK = 0xff;
+    static constexpr uint32_t LATCH_OFFSET = 13;
+    static constexpr uint32_t LATCH_MASK = 0x01;
+    static constexpr uint32_t ROW_LOCK_OFFSET = 5;
+    static constexpr uint32_t ROW_LOCK_MASK = 0xff;
     static constexpr uint32_t IS_VALID_OFFSET = 4;
     static constexpr uint32_t IS_VALID_MASK = 0x01;
     static constexpr uint32_t STATE_OFFSET = 2;
@@ -574,16 +584,16 @@ struct GradusHotOccCold2PLMetadataRemote {
     static constexpr uint32_t OWNERSHIP_OFFSET = 0;
     static constexpr uint32_t OWNERSHIP_MASK = 0x03;
 
-    static constexpr uint32_t WRITTER_BIT = 0x80;
-    static constexpr uint32_t READER_MASK = 0x7f;
+    static constexpr uint32_t ROW_WRITTER_BIT = 0x80;
+    static constexpr uint32_t ROW_READER_MASK = 0x7f;
 
     void assert_write_latched() const {
-        CHECK((atomic_word.load(acquire) & (WRITTER_BIT << LATCH_OFFSET)) != 0)
+        CHECK((atomic_word.load(acquire) & (LATCH_MASK << LATCH_OFFSET)) != 0)
             << "ownership update requires write latch";
     }
 
     void assert_read_latched() const {
-        CHECK((atomic_word.load(acquire) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0)
+        CHECK((atomic_word.load(acquire) & (LATCH_MASK << LATCH_OFFSET)) != 0)
             << "ownership read requires latch";
     }
 
@@ -592,7 +602,8 @@ struct GradusHotOccCold2PLMetadataRemote {
     }
 
     void assert_unlocked() const {
-        CHECK((atomic_word.load(acquire) & (LOCK_MASK << LOCK_OFFSET)) == 0) << "cannot edit ownership of locked metadata";
+        CHECK((atomic_word.load(acquire) & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) == 0)
+            << "cannot edit ownership of locked metadata";
     }
 };
 
