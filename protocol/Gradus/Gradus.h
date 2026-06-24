@@ -167,6 +167,7 @@ template <class Database> class Gradus {
             DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted delete for table_id: " << tableId
                        << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(deleteKey.get_key());
         }
+        release_unpropagated_read_locks(txn);
         sync_messages(txn);
     }
 
@@ -211,21 +212,24 @@ template <class Database> class Gradus {
                 CHECK(read_set_pos < readSet.size());
                 auto& readKey = readSet[read_set_pos];
                 if (readKey.get_hot_entry() != nullptr) {
-                    CHECK(!readKey.get_write_lock_bit());
                     writeKey.set_hot_entry(readKey.get_hot_entry());
                     writeKey.set_tid(readKey.get_tid());
                     if (writeKey.get_value() == nullptr) {
                         writeKey.set_value(readKey.get_value());
                     }
-                    readKey.set_write_lock_bit();
+                    if (readKey.get_write_lock_bit()) {
+                        writeKey.set_write_lock_bit();
+                    }
                     continue;
                 }
                 writeKey.set_meta(readKey.get_meta());
                 if (writeKey.get_value() == nullptr) {
                     writeKey.set_value(readKey.get_value());
                 }
-                CHECK(readKey.get_write_lock_bit() == false);
-                readKey.set_write_lock_bit();
+                if (readKey.get_write_lock_bit()) {
+                    writeKey.set_write_lock_bit();
+                    writeKey.set_tid(readKey.get_tid());
+                }
                 continue;
             }
             auto* hotset = context.gradus_hot_runtime->hotset();
@@ -257,17 +261,20 @@ template <class Database> class Gradus {
                 CHECK(read_set_pos < readSet.size());
                 auto& readKey = readSet[read_set_pos];
                 if (readKey.get_hot_entry() != nullptr) {
-                    CHECK(!readKey.get_write_lock_bit());
                     deleteKey.set_hot_entry(readKey.get_hot_entry());
                     deleteKey.set_tid(readKey.get_tid());
                     deleteKey.set_value(readKey.get_value());
-                    readKey.set_write_lock_bit();
+                    if (readKey.get_write_lock_bit()) {
+                        deleteKey.set_write_lock_bit();
+                    }
                     continue;
                 }
                 deleteKey.set_meta(readKey.get_meta());
                 deleteKey.set_value(readKey.get_value());
-                CHECK(readKey.get_write_lock_bit() == false);
-                readKey.set_write_lock_bit();
+                if (readKey.get_write_lock_bit()) {
+                    deleteKey.set_write_lock_bit();
+                    deleteKey.set_tid(readKey.get_tid());
+                }
                 continue;
             }
             auto* hotset = context.gradus_hot_runtime->hotset();
@@ -486,6 +493,7 @@ template <class Database> class Gradus {
                     return true;
                 }
                 rw_key.set_write_lock_bit();
+                mark_matching_read_key_write_locked(txn, rw_key);
                 continue;
             }
 
@@ -648,12 +656,22 @@ template <class Database> class Gradus {
             DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired lock for table_id: " << table_id
                        << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
             rw_key.set_write_lock_bit();
+            mark_matching_read_key_write_locked(txn, rw_key);
         }
         sync_messages(txn);
         if (txn.has_abort_source()) {
             return true;
         }
         return false;
+    }
+
+    void mark_matching_read_key_write_locked(TransactionType& txn, GradusRWKey& rw_key) {
+        auto read_set_pos = rw_key.get_read_set_pos();
+        if (read_set_pos == -1) {
+            return;
+        }
+        CHECK(read_set_pos < txn.readSet.size());
+        txn.readSet[read_set_pos].set_write_lock_bit();
     }
 
     uint64_t generate_tid(TransactionType& txn) {
@@ -861,9 +879,52 @@ template <class Database> class Gradus {
             }
         }
 
+        release_unpropagated_read_locks(txn);
         sync_messages(txn);
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed and released all locks.";
+    }
+
+    bool read_lock_propagated_to_write_set(TransactionType& txn, int32_t read_set_pos) {
+        if (read_set_pos < 0) {
+            return false;
+        }
+        for (auto& writeKey : txn.writeSet) {
+            if (writeKey.get_read_set_pos() == read_set_pos && writeKey.get_write_lock_bit()) {
+                return true;
+            }
+        }
+        for (auto& deleteKey : txn.deleteSet) {
+            if (deleteKey.get_read_set_pos() == read_set_pos && deleteKey.get_write_lock_bit()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void release_unpropagated_read_locks(TransactionType& txn) {
+        for (auto i = 0u; i < txn.readSet.size(); ++i) {
+            auto& readKey = txn.readSet[i];
+            if (!readKey.get_write_lock_bit() || read_lock_propagated_to_write_set(txn, static_cast<int32_t>(i))) {
+                continue;
+            }
+            if (readKey.get_hot_entry() != nullptr) {
+                readKey.get_hot_entry()->hot_metadata().unlock_row();
+                readKey.clear_write_lock_bit();
+                continue;
+            }
+
+            auto meta = readKey.get_meta();
+            CHECK(meta != nullptr);
+            if (partitioner.has_master_partition(readKey.get_partition_id())) {
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                lmeta.unlock_row();
+            } else {
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                rmeta.unlock_row();
+            }
+            readKey.clear_write_lock_bit();
+        }
     }
 
     void commit_hot_write(TransactionType& txn, GradusRWKey& writeKey, ITable* table) {

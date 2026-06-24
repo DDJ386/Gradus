@@ -854,6 +854,16 @@ class GradusHotScanTestTable : public star::ITable {
         return metadata[0].is_shared();
     }
 
+    bool local_is_exclusive() {
+        std::shared_lock lock(metadata[0]);
+        return metadata[0].is_exclusive();
+    }
+
+    bool local_has_ownership(std::size_t node_id) {
+        std::shared_lock lock(metadata[0]);
+        return metadata[0].has_ownership(node_id);
+    }
+
     void reset_search_count() { search_count.store(0, std::memory_order_relaxed); }
 
     std::size_t get_search_count() const { return search_count.load(std::memory_order_acquire); }
@@ -2559,6 +2569,33 @@ void test_remove_response_decrements_pending_response() {
     CHECK(txn.pendingResponses == 0);
 }
 
+void test_read_request_with_write_lock_grants_exclusive_ownership() {
+    GradusHotScanTestTable table;
+    star::HashPartitioner partitioner(0, 2);
+    TestGradusAbortTransaction txn(partitioner);
+
+    std::vector<std::unique_ptr<star::Message>> messages;
+    for (std::size_t i = 0; i < 2; ++i) {
+        messages.emplace_back(std::make_unique<star::Message>());
+        messages.back()->set_dest_node_id(i);
+    }
+
+    star::Message request;
+    const std::uint64_t key = GradusHotScanTestTable::kKey;
+    constexpr std::uint32_t key_offset = 3;
+    auto message_size = star::GradusMessageFactory::new_read_request_message(request, table, &key, key_offset, true);
+    CHECK(message_size == star::MessagePiece::get_header_size() + table.key_size() + sizeof(key_offset) + sizeof(bool));
+
+    auto handlers = star::GradusMessageHandler::get_message_handlers();
+    auto piece = *request.begin();
+    handlers[static_cast<int>(star::GradusMessage::READ_REQUEST)](piece, messages, 1, table, &txn);
+
+    CHECK(table.local_is_exclusive());
+    CHECK(table.local_ownership_count() == 1);
+    CHECK(table.local_has_ownership(1));
+    CHECK(!table.local_has_ownership(0));
+}
+
 } // namespace
 
 int main() {
@@ -2618,6 +2655,7 @@ int main() {
     test_hot_update_uses_commit_tid_derived_from_hot_read_tid();
     test_local_scan_fallback_reuses_scan_metadata_without_index_search();
     test_remove_response_decrements_pending_response();
+    test_read_request_with_write_lock_grants_exclusive_ownership();
 
     return 0;
 }

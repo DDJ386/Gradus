@@ -19,7 +19,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -183,6 +185,7 @@ void test_preprocess_binds_hot_write_value_from_matching_read() {
     CHECK(txn.writeSet[0].get_hot_entry() == &hot_entry);
     CHECK(txn.writeSet[0].get_tid() == 11);
     CHECK(txn.writeSet[0].get_value() == data);
+    CHECK(!txn.readSet[0].get_write_lock_bit());
 }
 
 void test_preprocess_preserves_explicit_hot_write_value() {
@@ -223,11 +226,82 @@ void test_preprocess_preserves_explicit_hot_write_value() {
     CHECK(txn.writeSet[0].get_value() == &write_value);
 }
 
+void test_preprocess_does_not_mark_read_key_write_locked() {
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.gradus_hot_runtime = nullptr;
+
+    star::HashPartitioner partitioner(0, 1);
+    TestDatabase db;
+    star::Gradus<TestDatabase> protocol(db, context, partitioner);
+    TestTransaction txn(partitioner);
+    txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
+        return db.find_table(table_id, partition_id);
+    };
+
+    TestKey key{7};
+    int value = 42;
+    txn.search_for_update(0, 0, key, value);
+    txn.update(0, 0, key, value);
+
+    auto [meta, data] = db.find_table(0, 0)->search(&key);
+    txn.readSet[0].set_meta(meta);
+    txn.readSet[0].bind_value(data);
+
+    protocol.preprocess(txn);
+
+    CHECK(!txn.readSet[0].get_write_lock_bit());
+    CHECK(!txn.writeSet[0].get_write_lock_bit());
+}
+
+void test_lock_set_marks_matching_read_key_write_locked() {
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.gradus_hot_runtime = nullptr;
+
+    star::HashPartitioner partitioner(0, 1);
+    TestDatabase db;
+    star::Gradus<TestDatabase> protocol(db, context, partitioner);
+    TestTransaction txn(partitioner);
+    txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
+        return db.find_table(table_id, partition_id);
+    };
+    txn.message_flusher = []() {};
+    txn.remote_request_handler = [](std::size_t) { return std::size_t{0}; };
+
+    TestKey key{7};
+    int value = 42;
+    txn.search_for_update(0, 0, key, value);
+    txn.update(0, 0, key, value);
+
+    auto [meta, data] = db.find_table(0, 0)->search(&key);
+    txn.readSet[0].set_meta(meta);
+    txn.readSet[0].bind_value(data);
+
+    protocol.preprocess(txn);
+
+    CHECK(!txn.readSet[0].get_write_lock_bit());
+    CHECK(!txn.writeSet[0].get_write_lock_bit());
+
+    std::vector<std::unique_ptr<star::Message>> messages;
+    messages.emplace_back(std::make_unique<star::Message>());
+
+    CHECK(!protocol.lock_set(txn, txn.writeSet, messages));
+    CHECK(txn.readSet[0].get_write_lock_bit());
+    CHECK(txn.writeSet[0].get_write_lock_bit());
+
+    db.table.metadata.unlock_row();
+}
+
 } // namespace
 
 int main() {
     test_preprocess_binds_write_value_from_matching_read();
     test_preprocess_binds_hot_write_value_from_matching_read();
     test_preprocess_preserves_explicit_hot_write_value();
+    test_preprocess_does_not_mark_read_key_write_locked();
+    test_lock_set_marks_matching_read_key_write_locked();
     return 0;
 }

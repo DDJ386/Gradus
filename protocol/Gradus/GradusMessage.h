@@ -49,23 +49,24 @@ enum class RequestType : uint8_t {
     WRITE,
     SCAN,
     DELETE,
+    READ_WRITE,
 };
 
 class GradusMessageFactory {
   public:
     [[nodiscard]] static std::size_t new_read_request_message(Message& message, ITable& table, const void* key,
-                                                              uint32_t key_offset) {
+                                                              uint32_t key_offset, bool write_lock = false) {
         /*
-         * The structure of a read request: (primary key, key_offset)
+         * The structure of a read request: (primary key, key_offset, write_lock)
          */
         DLOG(INFO) << "Creating read request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
-                   << ", to: " << message.get_dest_node_id();
+                   << ", to: " << message.get_dest_node_id() << ", write_lock: " << write_lock;
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
 
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
+        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset) + sizeof(write_lock);
 
         Encoder encoder(message.data);
 
@@ -73,7 +74,7 @@ class GradusMessageFactory {
                                                                 message_size, table_id, partition_id);
 
         encoder.write_n_bytes(key, key_size);
-        encoder << key_offset;
+        encoder << key_offset << write_lock;
 
         message.flush();
 
@@ -384,6 +385,15 @@ class GradusMessageFactory {
 class GradusMessageHandler {
     using Transaction = GradusTransaction;
 
+    static void mark_matching_read_key_write_locked(Transaction* txn, GradusRWKey& rw_key) {
+        auto read_set_pos = rw_key.get_read_set_pos();
+        if (read_set_pos == -1) {
+            return;
+        }
+        CHECK(read_set_pos < txn->readSet.size());
+        txn->readSet[read_set_pos].set_write_lock_bit();
+    }
+
     static void read_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
         DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusMessage::READ_REQUEST));
@@ -396,19 +406,21 @@ class GradusMessageHandler {
         auto stringPiece = inputPiece.toStringPiece();
 
         uint32_t key_offset;
+        bool write_lock;
 
         DCHECK(table_id == inputPiece.get_table_id());
         DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(inputPiece.get_message_length()
+               == MessagePiece::get_header_size() + key_size + sizeof(key_offset) + sizeof(write_lock));
 
         Decoder dec(stringPiece);
         const void* key = dec.get_raw_ptr();
         dec.remove_prefix(key_size);
-        dec >> key_offset;
+        dec >> key_offset >> write_lock;
 
         DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
                    << " for transaction " << txn->transaction_id << ", from node: " << source_node_id
-                   << ", key: " << table.get_plain_key(key);
+                   << ", key: " << table.get_plain_key(key) << ", write_lock: " << write_lock;
 
         auto row = table.search(key);
         auto [meta_ptr, data_ptr] = row;
@@ -436,6 +448,68 @@ class GradusMessageHandler {
 
         uint64_t tid = lmeta.load_tid();
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
+
+        if (write_lock) {
+            std::size_t self = txn->coordinator_id;
+            if (lmeta.is_shared()) {
+                auto ownership = lmeta.get_ownership();
+                int pending = 0;
+                for (std::size_t i = 0; i < lmeta.ownership_size(); ++i) {
+                    if (i == source_node_id || i == self) {
+                        continue;
+                    }
+                    if (ownership & (1 << i)) {
+                        Message& responseMessage = *(messages[i]);
+                        pending += 1;
+                        txn->network_size += GradusMessageFactory::new_invalidate_request_message(
+                            responseMessage, table, key, RequestType::READ_WRITE, &lmeta, source_node_id, key_offset);
+                    }
+                }
+                lmeta.set_pending(pending);
+                if (lmeta.has_ownership(self)) {
+                    lmeta.reset_ownership(self);
+                    GradusHelper::clflush(ldata, value_size);
+                }
+                if (pending == 0) {
+                    Message& responseMessage = *(messages[source_node_id]);
+                    lmeta.set_ownership(source_node_id);
+                    lmeta.set_exclusive();
+                    CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                    txn->network_size += GradusMessageFactory::new_read_response_message(
+                        responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                }
+                return;
+            }
+
+            std::size_t owner = lmeta.get_owner();
+            if (owner == source_node_id) {
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+                Message& responseMessage = *(messages[source_node_id]);
+                txn->network_size += GradusMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                     cxl_value_offset, key_offset);
+                return;
+            }
+
+            CHECK(lmeta.ownership_count() == 1);
+            if (owner != self) {
+                lmeta.set_pending(1);
+                CHECK(lmeta.has_ownership(owner));
+                Message& responseMessage = *(messages[owner]);
+                txn->network_size += GradusMessageFactory::new_invalidate_request_message(
+                    responseMessage, table, key, RequestType::READ_WRITE, &lmeta, source_node_id, key_offset);
+                return;
+            }
+
+            Message& responseMessage = *(messages[source_node_id]);
+            lmeta.reset_ownership(self);
+            lmeta.set_ownership(source_node_id);
+            lmeta.set_exclusive();
+            CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
+            GradusHelper::clflush(ldata, value_size);
+            txn->network_size += GradusMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                                                                                 cxl_value_offset, key_offset);
+            return;
+        }
 
         if (lmeta.is_shared()) {
             Message& responseMessage = *(messages[source_node_id]);
@@ -546,11 +620,17 @@ class GradusMessageHandler {
             txn->set_abort_source(GradusAbortSource::OWNERSHIP);
             return;
         }
-        rmeta.set_ownership(GradusMetadataRemote::Ownership::SHARED);
+        const bool lock_for_write = rw_key.get_write_request_bit() || rw_key.get_delete_request_bit();
+        rmeta.set_ownership(lock_for_write ? GradusMetadataRemote::Ownership::EXCLUSIVE
+                                           : GradusMetadataRemote::Ownership::SHARED);
         rmeta.set_tid_from_message(tid);
         auto read_tid = GradusHelper::read(rmeta, rw_key.get_value(), data_ptr, value_size);
         rw_key.set_meta(meta);
         rw_key.set_tid(read_tid);
+        if (lock_for_write) {
+            rmeta.lock_row();
+            rw_key.set_write_lock_bit();
+        }
     }
 
     static void write_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -732,6 +812,7 @@ class GradusMessageHandler {
         rmeta.lock_row();
         rmeta.store_tid(tid);
         rw_key.set_write_lock_bit();
+        mark_matching_read_key_write_locked(txn, rw_key);
         rw_key.set_meta(meta);
         rw_key.set_tid(tid);
     }
@@ -1182,6 +1263,7 @@ class GradusMessageHandler {
         rmeta.lock_row();
         rmeta.store_tid(tid);
         rw_key.set_write_lock_bit();
+        mark_matching_read_key_write_locked(txn, rw_key);
         rw_key.set_meta(meta);
         rw_key.set_tid(tid);
     }
@@ -1391,6 +1473,7 @@ class GradusMessageHandler {
         auto& lmeta = *lmeta_ptr;
 
         bool shared = (req_type == RequestType::READ || req_type == RequestType::SCAN);
+        bool read_write = (req_type == RequestType::READ_WRITE);
         bool for_delete = (req_type == RequestType::DELETE);
         DLOG(INFO) << "Handling invalidate response for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
@@ -1463,7 +1546,10 @@ class GradusMessageHandler {
                                << ", txn_id: " << txn->transaction_id;
                 }
                 Message& responseMessage = *(messages[origin_node_id]);
-                if (req_type == RequestType::DELETE) {
+                if (read_write) {
+                    txn->network_size += GradusMessageFactory::new_read_response_message(
+                        responseMessage, table, success, tid, value_offset, key_offset);
+                } else if (req_type == RequestType::DELETE) {
                     txn->network_size += GradusMessageFactory::new_delete_response_message(
                         responseMessage, table, success, tid, value_offset, key_offset);
                 } else if (req_type == RequestType::WRITE) {
@@ -1487,9 +1573,10 @@ class GradusMessageHandler {
             }
             CHECK(lmeta.ownership_count() == 1);
             lmeta.store_tid(tid);
-            GradusRWKey& rw_key = (req_type == RequestType::DELETE)  ? txn->deleteSet[key_offset]
-                                  : (req_type == RequestType::WRITE) ? txn->writeSet[key_offset]
-                                                                     : txn->scanSet[key_offset];
+            GradusRWKey& rw_key = read_write                         ? txn->readSet[key_offset]
+                                  : (req_type == RequestType::DELETE) ? txn->deleteSet[key_offset]
+                                  : (req_type == RequestType::WRITE)  ? txn->writeSet[key_offset]
+                                                                      : txn->scanSet[key_offset];
             bool lock_success = lmeta.try_lock_row();
             if (!lock_success) {
                 DLOG(INFO) << "Aborting txn: " << txn->transaction_id << " due to lock failure in "
@@ -1500,6 +1587,14 @@ class GradusMessageHandler {
                 return;
             }
             rw_key.set_write_lock_bit();
+            if (read_write) {
+                void* value_ptr = cxl_offset_to_pointer(value_offset);
+                std::memcpy(rw_key.get_value(), value_ptr, value_size);
+                rw_key.set_meta(&lmeta);
+                rw_key.set_tid(tid);
+            } else {
+                mark_matching_read_key_write_locked(txn, rw_key);
+            }
         }
     }
 
