@@ -13,6 +13,7 @@
 #include "protocol/TwoPLPasha/TwoPLPashaRWKey.h"
 #include <chrono>
 #include <glog/logging.h>
+#include <memory>
 #include <unordered_set>
 #include <vector>
 
@@ -127,6 +128,7 @@ class TwoPLPashaTransaction {
         scanSet.clear();
         insertSet.clear();
         deleteSet.clear();
+        valueBufferArena.clear();
     }
 
     bool should_abort() {
@@ -159,6 +161,28 @@ class TwoPLPashaTransaction {
     }
 
     template <class KeyType, class ValueType>
+    void search_local_index(std::size_t table_id,
+                            std::size_t partition_id,
+                            const KeyType& key,
+                            ValueType*& value,
+                            bool readonly,
+                            std::size_t granule_id = 0) {
+        TwoPLPashaRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        readKey.set_local_index_read_bit();
+        readKey.set_read_lock_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
     void search_for_read(std::size_t table_id,
                          std::size_t partition_id,
                          const KeyType& key,
@@ -171,6 +195,26 @@ class TwoPLPashaTransaction {
 
         readKey.set_key(&key);
         readKey.set_value(&value);
+
+        readKey.set_read_lock_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
+    void search_for_read(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& key,
+                         ValueType*& value,
+                         std::size_t granule_id = 0) {
+        TwoPLPashaRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
 
         readKey.set_read_lock_request_bit();
 
@@ -197,6 +241,26 @@ class TwoPLPashaTransaction {
     }
 
     template <class KeyType, class ValueType>
+    void search_for_update(std::size_t table_id,
+                           std::size_t partition_id,
+                           const KeyType& key,
+                           ValueType*& value,
+                           std::size_t granule_id = 0) {
+        TwoPLPashaRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        readKey.set_write_lock_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
     void update(std::size_t table_id,
                 std::size_t partition_id,
                 const KeyType& key,
@@ -212,6 +276,23 @@ class TwoPLPashaTransaction {
         writeKey.set_key(&key);
         // the object pointed by value will not be updated
         writeKey.set_value(const_cast<ValueType*>(&value));
+
+        add_to_write_set(writeKey);
+    }
+
+    template <class KeyType, class ValueType>
+    void update(std::size_t table_id,
+                std::size_t partition_id,
+                const KeyType& key,
+                ValueType* value,
+                std::size_t granule_id = 0) {
+        TwoPLPashaRWKey writeKey;
+
+        writeKey.set_table_id(table_id);
+        writeKey.set_partition_id(partition_id);
+
+        writeKey.set_key(&key);
+        writeKey.set_value(value);
 
         add_to_write_set(writeKey);
     }
@@ -316,6 +397,29 @@ class TwoPLPashaTransaction {
         add_to_insert_set(insertKey);
     }
 
+    template <class KeyType, class ValueType>
+    void insert_row(std::size_t table_id,
+                    std::size_t partition_id,
+                    const KeyType& key,
+                    ValueType*& value,
+                    bool require_lock_next_key,
+                    std::size_t granule_id = 0) {
+        TwoPLPashaRWKey insertKey;
+
+        insertKey.set_table_id(table_id);
+        insertKey.set_partition_id(partition_id);
+
+        insertKey.set_key(&key);
+        insertKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        if (require_lock_next_key) {
+            insertKey.set_require_lock_next_row();
+        }
+
+        add_to_insert_set(insertKey);
+    }
+
     template <class KeyType>
     void delete_row(std::size_t table_id,
                     std::size_t partition_id,
@@ -346,6 +450,10 @@ class TwoPLPashaTransaction {
             std::tuple<void*, void*> cached_local_row;
             char* cached_migrated_row = nullptr;
             bool success = false, remote = false;
+            if (readSet[i].get_value_slot() != nullptr) {
+                readSet[i].bind_value(allocate_value_buffer(readKey.get_table_id(), readKey.get_partition_id()));
+                bind_matching_write_values(readSet[i]);
+            }
             auto tid = lock_request_handler(readKey.get_table_id(),
                                             readKey.get_partition_id(),
                                             i,
@@ -426,6 +534,9 @@ class TwoPLPashaTransaction {
 
             const TwoPLPashaRWKey& insertKey = insertSet[i];
             void* next_row_meta = nullptr;
+            if (insertSet[i].get_value_slot() != nullptr) {
+                insertSet[i].bind_value(allocate_value_buffer(insertKey.get_table_id(), insertKey.get_partition_id()));
+            }
             bool success = insertRequestHandler(insertKey.get_table_id(),
                                                 insertKey.get_partition_id(),
                                                 i,
@@ -502,6 +613,19 @@ class TwoPLPashaTransaction {
         return writeSet.size() - 1;
     }
 
+    void bind_matching_write_values(const TwoPLPashaRWKey& readKey) {
+        for (auto& writeKey : writeSet) {
+            if (writeKey.get_value() != nullptr) {
+                continue;
+            }
+            if (writeKey.get_table_id() == readKey.get_table_id()
+                && writeKey.get_partition_id() == readKey.get_partition_id()
+                && writeKey.get_key() == readKey.get_key()) {
+                writeKey.set_value(readKey.get_value());
+            }
+        }
+    }
+
     std::size_t add_to_scan_set(const TwoPLPashaRWKey& key) {
         scanSet.push_back(key);
         return scanSet.size() - 1;
@@ -515,6 +639,15 @@ class TwoPLPashaTransaction {
     std::size_t add_to_delete_set(const TwoPLPashaRWKey& key) {
         deleteSet.push_back(key);
         return deleteSet.size() - 1;
+    }
+
+    void* allocate_value_buffer(std::size_t table_id, std::size_t partition_id) {
+        auto* table = get_table(table_id, partition_id);
+        CHECK(table != nullptr);
+        auto buffer = std::make_unique<char[]>(table->value_size());
+        auto* value = buffer.get();
+        valueBufferArena.push_back(std::move(buffer));
+        return value;
     }
 
   public:
@@ -571,6 +704,7 @@ class TwoPLPashaTransaction {
     std::size_t ith_replica;
     Operation operation;
     std::vector<TwoPLPashaRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;
+    std::vector<std::unique_ptr<char[]>> valueBufferArena;
     WALLogger* logger = nullptr;
     uint64_t txn_random_seed_start = 0;
     uint64_t transaction_id = 0;

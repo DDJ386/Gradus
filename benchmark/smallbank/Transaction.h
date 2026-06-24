@@ -130,7 +130,7 @@ template <class Transaction> class Balance : public Transaction {
         }
         t_local_work.reset();
 
-        auto sum = storage->savings_value.BALANCE + storage->first_checking_value.BALANCE;
+        auto sum = storage->savings_value->BALANCE + storage->first_checking_value->BALANCE;
 
         return TransactionResult::READY_TO_COMMIT;
     }
@@ -247,7 +247,7 @@ template <class Transaction> class DepositChecking : public Transaction {
         }
         t_local_work.reset();
 
-        storage->first_checking_value.BALANCE += query.amount;
+        storage->first_checking_value->BALANCE += query.amount;
 
         return TransactionResult::READY_TO_COMMIT;
     }
@@ -359,9 +359,9 @@ template <class Transaction> class TransactSaving : public Transaction {
         }
         t_local_work.reset();
 
-        storage->savings_value.BALANCE += query.amount;
+        storage->savings_value->BALANCE += query.amount;
 
-        if (storage->savings_value.BALANCE < 0) {
+        if (storage->savings_value->BALANCE < 0) {
             return TransactionResult::ABORT_NORETRY;
         }
 
@@ -501,11 +501,11 @@ template <class Transaction> class Amalgamate : public Transaction {
         }
         t_local_work.reset();
 
-        storage->second_checking_value.BALANCE += storage->first_checking_value.BALANCE;
-        storage->second_checking_value.BALANCE += storage->savings_value.BALANCE;
+        storage->second_checking_value->BALANCE += storage->first_checking_value->BALANCE;
+        storage->second_checking_value->BALANCE += storage->savings_value->BALANCE;
 
-        storage->first_checking_value.BALANCE = 0;
-        storage->savings_value.BALANCE = 0;
+        storage->first_checking_value->BALANCE = 0;
+        storage->savings_value->BALANCE = 0;
 
         return TransactionResult::READY_TO_COMMIT;
     }
@@ -631,11 +631,11 @@ template <class Transaction> class WriteCheck : public Transaction {
         }
         t_local_work.reset();
 
-        if ((storage->first_checking_value.BALANCE + storage->savings_value.BALANCE)
+        if ((storage->first_checking_value->BALANCE + storage->savings_value->BALANCE)
             < query.amount) {
-            storage->first_checking_value.BALANCE -= (query.amount + 1);
+            storage->first_checking_value->BALANCE -= (query.amount + 1);
         } else {
-            storage->first_checking_value.BALANCE -= query.amount;
+            storage->first_checking_value->BALANCE -= query.amount;
         }
 
         return TransactionResult::READY_TO_COMMIT;
@@ -759,12 +759,12 @@ template <class Transaction> class SendPayment : public Transaction {
         }
         t_local_work.reset();
 
-        if (storage->first_checking_value.BALANCE < query.amount) {
+        if (storage->first_checking_value->BALANCE < query.amount) {
             return TransactionResult::ABORT_NORETRY;
         }
 
-        storage->first_checking_value.BALANCE -= query.amount;
-        storage->second_checking_value.BALANCE += query.amount;
+        storage->first_checking_value->BALANCE -= query.amount;
+        storage->second_checking_value->BALANCE += query.amount;
 
         return TransactionResult::READY_TO_COMMIT;
     }

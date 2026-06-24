@@ -2193,7 +2193,7 @@ void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
     GradusHotScanTestTransaction txn(0, GradusHotScanTestTable::kPartitionId, *executor.partitioner);
     executor.setupHandlers(txn);
 
-    std::vector<star::Row> scan_results;
+    std::vector<star::RowRef> scan_results;
     std::uint64_t min_key = GradusHotScanTestTable::kKey;
     std::uint64_t max_key = GradusHotScanTestTable::kKey;
     txn.scan_for_read(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, min_key, max_key, 1,
@@ -2522,7 +2522,7 @@ void test_local_scan_fallback_reuses_scan_metadata_without_index_search() {
     GradusHotScanTestTransaction txn(0, GradusHotScanTestTable::kPartitionId, *executor.partitioner);
     executor.setupHandlers(txn);
 
-    std::vector<star::Row> scan_results;
+    std::vector<star::RowRef> scan_results;
     std::uint64_t min_key = GradusHotScanTestTable::kKey;
     std::uint64_t max_key = GradusHotScanTestTable::kKey;
     db.table.reset_search_count();

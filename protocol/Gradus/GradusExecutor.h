@@ -108,7 +108,7 @@ template <class Workload> class GradusExecutor : public Worker {
                                               const void* min_key, const void* max_key, uint64_t limit,
                                               void* results) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
-            auto& scan_results = *static_cast<std::vector<Row>*>(results);
+            auto& scan_results = *static_cast<std::vector<RowRef>*>(results);
             auto key_size = table->key_size();
             auto value_size = table->value_size();
             bool local_scan = false;
@@ -158,14 +158,12 @@ template <class Workload> class GradusExecutor : public Worker {
 
                     // Here we just prepare the space to contain the scan results,
                     // and insert a new item in readSet for each scan result.
-                    scan_results.emplace_back(key, key_size, nullptr, value_size);
+                    void* value = txn.allocate_value_buffer(table_id, partition_id);
+                    scan_results.emplace_back(key, key_size, value);
                     GradusRWKey readKey;
                     readKey.set_table_id(table_id);
                     readKey.set_partition_id(partition_id);
                     const auto& scan_result = scan_results.back();
-                    // Just like normal reads, the lifetime of the space in scan result is as long as Storage,
-                    // so we can read the data into the scan result directly without worrying about the dangling
-                    // pointer.
                     CHECK(scan_result.key != nullptr && scan_result.value != nullptr);
                     readKey.set_key(scan_result.key);
                     readKey.set_value(scan_result.value);

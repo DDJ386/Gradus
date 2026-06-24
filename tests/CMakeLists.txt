@@ -2,6 +2,10 @@ add_executable(gradus_hot_test gradus/gradus_hot_test.cpp)
 target_link_libraries(gradus_hot_test PRIVATE tigon_build_options)
 add_test(NAME gradus_hot_test COMMAND gradus_hot_test)
 
+add_executable(gradus_preprocess_test gradus_preprocess_test.cpp)
+target_link_libraries(gradus_preprocess_test PRIVATE tigon_build_options)
+add_test(NAME gradus_preprocess_test COMMAND gradus_preprocess_test)
+
 add_executable(btree_olc_adjacent_lock_test btree_olc_adjacent_lock_test.cpp)
 target_link_libraries(btree_olc_adjacent_lock_test PRIVATE tigon_build_options)
 add_test(NAME btree_olc_adjacent_lock_test COMMAND btree_olc_adjacent_lock_test)
@@ -25,6 +29,10 @@ add_test(NAME worker_runtime_stats_test COMMAND worker_runtime_stats_test)
 add_executable(worker_partition_selector_test worker_partition_selector_test.cpp)
 target_link_libraries(worker_partition_selector_test PRIVATE tigon_build_options)
 add_test(NAME worker_partition_selector_test COMMAND worker_partition_selector_test)
+
+add_executable(row_ref_test row_ref_test.cpp)
+target_link_libraries(row_ref_test PRIVATE tigon_build_options)
+add_test(NAME row_ref_test COMMAND row_ref_test)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cxl_memory_usage_test.cpp")
     add_executable(cxl_memory_usage_test cxl_memory_usage_test.cpp)

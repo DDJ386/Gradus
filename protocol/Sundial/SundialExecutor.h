@@ -7,6 +7,8 @@
 #include "core/Executor.h"
 #include "protocol/Sundial/Sundial.h"
 
+#include <cstring>
+
 namespace star {
 template <class Workload>
 class SundialExecutor : public Executor<Workload, Sundial<typename Workload::DatabaseType>>
@@ -108,7 +110,7 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
                                               void* results,
                                               void* results_meta) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
-            auto& scan_results = *reinterpret_cast<std::vector<Row>*>(results);
+            auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(results);
             auto& scan_result_meta = *reinterpret_cast<std::vector<void*>*>(results_meta);
             auto value_size = table->value_size();
             bool local_scan = false;
@@ -148,7 +150,9 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
                         return false;
                     }
 
-                    scan_results.emplace_back(key, table->key_size(), data_ptr, value_size);
+                    auto* value = txn.allocate_value_buffer(table_id, partition_id);
+                    std::memcpy(value, data_ptr, value_size);
+                    scan_results.emplace_back(key, table->key_size(), value);
                     scan_result_meta.push_back(meta_ptr);
 
                     // continue scan

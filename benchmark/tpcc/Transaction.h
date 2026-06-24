@@ -214,21 +214,21 @@ template <class Transaction> class NewOrder : public Transaction {
         }
         t_local_work.reset();
 
-        float W_TAX = storage->warehouse_value.W_TAX;
+        float W_TAX = storage->warehouse_value->W_TAX;
 
-        float D_TAX = storage->district_value.D_TAX;
+        float D_TAX = storage->district_value->D_TAX;
 
-        int32_t D_NEXT_O_ID = storage->district_value.D_NEXT_O_ID;
-        storage->district_value.D_NEXT_O_ID += 1;
+        int32_t D_NEXT_O_ID = storage->district_value->D_NEXT_O_ID;
+        storage->district_value->D_NEXT_O_ID += 1;
 
         if (context.operation_replication) {
             Encoder encoder(this->operation.data);
             this->operation.partition_id = this->partition_id;
             encoder << true << storage->district_key.D_W_ID << storage->district_key.D_ID
-                    << storage->district_value.D_NEXT_O_ID;
+                    << storage->district_value->D_NEXT_O_ID;
         }
 
-        float C_DISCOUNT = storage->customer_value[0].C_DISCOUNT;
+        float C_DISCOUNT = storage->customer_value[0]->C_DISCOUNT;
 
         // A new row is inserted into both the NEW-ORDER table and the ORDER
         // table to reflect the creation of the new order. O_CARRIER_ID is set
@@ -237,17 +237,11 @@ template <class Transaction> class NewOrder : public Transaction {
 
         auto newOrderTableID = new_order::tableID;
         storage->new_order_key = new_order::key(W_ID, D_ID, D_NEXT_O_ID);
-        storage->new_order_value.NO_DUMMY = 0;
         this->insert_row(
             newOrderTableID, W_ID - 1, storage->new_order_key, storage->new_order_value, true);
 
         auto orderTableID = order::tableID;
         storage->order_key[0] = order::key(W_ID, D_ID, D_NEXT_O_ID);
-        storage->order_value[0].O_ENTRY_D = Time::now();
-        storage->order_value[0].O_CARRIER_ID = 0;
-        storage->order_value[0].O_OL_CNT = query.O_OL_CNT;
-        storage->order_value[0].O_C_ID = query.C_ID;
-        storage->order_value[0].O_ALL_LOCAL = !query.isRemote();
         this->insert_row(
             orderTableID, W_ID - 1, storage->order_key[0], storage->order_value[0], true);
 
@@ -260,7 +254,7 @@ template <class Transaction> class NewOrder : public Transaction {
             int8_t OL_QUANTITY = query.INFO[i].OL_QUANTITY;
             int32_t OL_SUPPLY_W_ID = query.INFO[i].OL_SUPPLY_W_ID;
 
-            float I_PRICE = storage->item_values[i].I_PRICE;
+            float I_PRICE = storage->item_values[i]->I_PRICE;
 
             // S_QUANTITY, the quantity in stock, S_DIST_xx, where xx represents
             // the district number, and S_DATA are retrieved. If the retrieved
@@ -270,26 +264,26 @@ template <class Transaction> class NewOrder : public Transaction {
             // OL_QUANTITY and S_ORDER_CNT is incremented by 1. If the
             // order-line is remote, then S_REMOTE_CNT is incremented by 1.
 
-            if (storage->stock_values[i].S_QUANTITY >= OL_QUANTITY + 10) {
-                storage->stock_values[i].S_QUANTITY -= OL_QUANTITY;
+            if (storage->stock_values[i]->S_QUANTITY >= OL_QUANTITY + 10) {
+                storage->stock_values[i]->S_QUANTITY -= OL_QUANTITY;
             } else {
-                storage->stock_values[i].S_QUANTITY =
-                    storage->stock_values[i].S_QUANTITY - OL_QUANTITY + 91;
+                storage->stock_values[i]->S_QUANTITY =
+                    storage->stock_values[i]->S_QUANTITY - OL_QUANTITY + 91;
             }
 
-            storage->stock_values[i].S_YTD += OL_QUANTITY;
-            storage->stock_values[i].S_ORDER_CNT++;
+            storage->stock_values[i]->S_YTD += OL_QUANTITY;
+            storage->stock_values[i]->S_ORDER_CNT++;
 
             if (OL_SUPPLY_W_ID != W_ID) {
-                storage->stock_values[i].S_REMOTE_CNT++;
+                storage->stock_values[i]->S_REMOTE_CNT++;
             }
 
             if (context.operation_replication) {
                 Encoder encoder(this->operation.data);
                 encoder << storage->stock_keys[i].S_W_ID << storage->stock_keys[i].S_I_ID
-                        << storage->stock_values[i].S_QUANTITY << storage->stock_values[i].S_YTD
-                        << storage->stock_values[i].S_ORDER_CNT
-                        << storage->stock_values[i].S_REMOTE_CNT;
+                        << storage->stock_values[i]->S_QUANTITY << storage->stock_values[i]->S_YTD
+                        << storage->stock_values[i]->S_ORDER_CNT
+                        << storage->stock_values[i]->S_REMOTE_CNT;
             }
 
             if (this->execution_phase) {
@@ -311,58 +305,6 @@ template <class Transaction> class NewOrder : public Transaction {
                 // district number (OL_D_ID)
 
                 storage->order_line_keys[0][i] = order_line::key(W_ID, D_ID, D_NEXT_O_ID, i + 1);
-
-                storage->order_line_values[0][i].OL_I_ID = OL_I_ID;
-                storage->order_line_values[0][i].OL_SUPPLY_W_ID = OL_SUPPLY_W_ID;
-                storage->order_line_values[0][i].OL_DELIVERY_D = 0;
-                storage->order_line_values[0][i].OL_QUANTITY = OL_QUANTITY;
-                storage->order_line_values[0][i].OL_AMOUNT = OL_AMOUNT;
-
-                switch (D_ID) {
-                case 1:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_01;
-                    break;
-                case 2:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_02;
-                    break;
-                case 3:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_03;
-                    break;
-                case 4:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_04;
-                    break;
-                case 5:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_05;
-                    break;
-                case 6:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_06;
-                    break;
-                case 7:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_07;
-                    break;
-                case 8:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_08;
-                    break;
-                case 9:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_09;
-                    break;
-                case 10:
-                    storage->order_line_values[0][i].OL_DIST_INFO =
-                        storage->stock_values[i].S_DIST_10;
-                    break;
-                default:
-                    DCHECK(false);
-                    break;
-                }
 
                 /*
                  * Our current code does not correctly handle repeated access
@@ -396,6 +338,64 @@ template <class Transaction> class NewOrder : public Transaction {
             return TransactionResult::ABORT;
         }
         t_local_work.reset();
+
+        storage->new_order_value->NO_DUMMY = 0;
+
+        storage->order_value[0]->O_ENTRY_D = Time::now();
+        storage->order_value[0]->O_CARRIER_ID = 0;
+        storage->order_value[0]->O_OL_CNT = query.O_OL_CNT;
+        storage->order_value[0]->O_C_ID = query.C_ID;
+        storage->order_value[0]->O_ALL_LOCAL = !query.isRemote();
+
+        for (int i = 0; i < query.O_OL_CNT; i++) {
+            int32_t OL_I_ID = query.INFO[i].OL_I_ID;
+            int8_t OL_QUANTITY = query.INFO[i].OL_QUANTITY;
+            int32_t OL_SUPPLY_W_ID = query.INFO[i].OL_SUPPLY_W_ID;
+            float I_PRICE = storage->item_values[i]->I_PRICE;
+            float OL_AMOUNT = I_PRICE * OL_QUANTITY;
+
+            storage->order_line_values[0][i]->OL_I_ID = OL_I_ID;
+            storage->order_line_values[0][i]->OL_SUPPLY_W_ID = OL_SUPPLY_W_ID;
+            storage->order_line_values[0][i]->OL_DELIVERY_D = 0;
+            storage->order_line_values[0][i]->OL_QUANTITY = OL_QUANTITY;
+            storage->order_line_values[0][i]->OL_AMOUNT = OL_AMOUNT;
+
+            switch (D_ID) {
+            case 1:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_01;
+                break;
+            case 2:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_02;
+                break;
+            case 3:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_03;
+                break;
+            case 4:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_04;
+                break;
+            case 5:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_05;
+                break;
+            case 6:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_06;
+                break;
+            case 7:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_07;
+                break;
+            case 8:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_08;
+                break;
+            case 9:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_09;
+                break;
+            case 10:
+                storage->order_line_values[0][i]->OL_DIST_INFO = storage->stock_values[i]->S_DIST_10;
+                break;
+            default:
+                DCHECK(false);
+                break;
+            }
+        }
 
         return TransactionResult::READY_TO_COMMIT;
     }
@@ -529,7 +529,7 @@ template <class Transaction> class Payment : public Transaction {
             t_local_work.end();
             this->process_requests(worker_id, false);
             t_local_work.reset();
-            C_ID = storage->customer_name_idx_value.C_ID;
+            C_ID = storage->customer_name_idx_value->C_ID;
         }
 
         auto customerTableID = customer::tableID;
@@ -552,21 +552,21 @@ template <class Transaction> class Payment : public Transaction {
         t_local_work.reset();
 
         // the warehouse's year-to-date balance, is increased by H_AMOUNT.
-        storage->warehouse_value.W_YTD += H_AMOUNT;
+        storage->warehouse_value->W_YTD += H_AMOUNT;
 
         if (context.operation_replication) {
             this->operation.partition_id = this->partition_id;
             Encoder encoder(this->operation.data);
-            encoder << false << storage->warehouse_key.W_ID << storage->warehouse_value.W_YTD;
+            encoder << false << storage->warehouse_key.W_ID << storage->warehouse_value->W_YTD;
         }
 
         // the district's year-to-date balance, is increased by H_AMOUNT.
-        storage->district_value.D_YTD += H_AMOUNT;
+        storage->district_value->D_YTD += H_AMOUNT;
 
         if (context.operation_replication) {
             Encoder encoder(this->operation.data);
             encoder << storage->district_key.D_W_ID << storage->district_key.D_ID
-                    << storage->district_value.D_YTD;
+                    << storage->district_value->D_YTD;
         }
 
         // If the value of C_CREDIT is equal to "BC", then C_DATA is also
@@ -583,7 +583,7 @@ template <class Transaction> class Payment : public Transaction {
         char C_DATA[501];
         int total_written = 0;
         if (this->execution_phase) {
-            if (storage->customer_value[0].C_CREDIT == "BC") {
+            if (storage->customer_value[0]->C_CREDIT == "BC") {
                 int written;
 
                 written = std::sprintf(C_DATA + total_written, "%d ", C_ID);
@@ -604,17 +604,17 @@ template <class Transaction> class Payment : public Transaction {
                 written = std::sprintf(C_DATA + total_written, "%.2f ", H_AMOUNT);
                 total_written += written;
 
-                const char* old_C_DATA = storage->customer_value[0].C_DATA.c_str();
+                const char* old_C_DATA = storage->customer_value[0]->C_DATA.c_str();
 
                 std::memcpy(C_DATA + total_written, old_C_DATA, 500 - total_written);
                 C_DATA[500] = 0;
 
-                storage->customer_value[0].C_DATA.assign(C_DATA);
+                storage->customer_value[0]->C_DATA.assign(C_DATA);
             }
 
-            storage->customer_value[0].C_BALANCE -= H_AMOUNT;
-            storage->customer_value[0].C_YTD_PAYMENT += H_AMOUNT;
-            storage->customer_value[0].C_PAYMENT_CNT += 1;
+            storage->customer_value[0]->C_BALANCE -= H_AMOUNT;
+            storage->customer_value[0]->C_YTD_PAYMENT += H_AMOUNT;
+            storage->customer_value[0]->C_PAYMENT_CNT += 1;
         }
 
         if (context.operation_replication) {
@@ -623,9 +623,9 @@ template <class Transaction> class Payment : public Transaction {
                     << storage->customer_key[0].C_ID;
             encoder << uint32_t(total_written);
             encoder.write_n_bytes(C_DATA, total_written);
-            encoder << storage->customer_value[0].C_BALANCE
-                    << storage->customer_value[0].C_YTD_PAYMENT
-                    << storage->customer_value[0].C_PAYMENT_CNT;
+            encoder << storage->customer_value[0]->C_BALANCE
+                    << storage->customer_value[0]->C_YTD_PAYMENT
+                    << storage->customer_value[0]->C_PAYMENT_CNT;
         }
 
         char H_DATA[25];
@@ -636,8 +636,8 @@ template <class Transaction> class Payment : public Transaction {
 
             written = std::sprintf(H_DATA,
                                    "%s    %s",
-                                   storage->warehouse_value.W_NAME.c_str(),
-                                   storage->district_value.D_NAME.c_str());
+                                   storage->warehouse_value->W_NAME.c_str(),
+                                   storage->district_value->D_NAME.c_str());
             H_DATA[written] = 0;
 
             // A new row is inserted into the HISTORY table with
@@ -646,8 +646,6 @@ template <class Transaction> class Payment : public Transaction {
 
             auto historyTableID = history::tableID;
             storage->history_key = history::key(W_ID, D_ID, C_W_ID, C_D_ID, C_ID, Time::now());
-            storage->history_value.H_AMOUNT = H_AMOUNT;
-            storage->history_value.H_DATA.assign(H_DATA, written);
 
             this->insert_row(
                 historyTableID, W_ID - 1, storage->history_key, storage->history_value, true);
@@ -658,6 +656,11 @@ template <class Transaction> class Payment : public Transaction {
             return TransactionResult::ABORT;
         }
         t_local_work.reset();
+
+        if (this->execution_phase) {
+            storage->history_value->H_AMOUNT = H_AMOUNT;
+            storage->history_value->H_DATA.assign(H_DATA, written);
+        }
 
         return TransactionResult::READY_TO_COMMIT;
     }
@@ -753,7 +756,7 @@ template <class Transaction> class OrderStatus : public Transaction {
             t_local_work.end();
             this->process_requests(worker_id, false);
             t_local_work.reset();
-            C_ID = storage->customer_name_idx_value.C_ID;
+            C_ID = storage->customer_name_idx_value->C_ID;
         }
 
         auto customerTableID = customer::tableID;
@@ -991,7 +994,7 @@ template <class Transaction> class Delivery : public Transaction {
             }
             t_local_work.reset();
 
-            storage->order_value[D_ID - 1].O_CARRIER_ID = query.O_CARRIER_ID;
+            storage->order_value[D_ID - 1]->O_CARRIER_ID = query.O_CARRIER_ID;
 
             // The row in the CUSTOMER table with matching C_W_ID (equals W_ID),
             // C_D_ID (equals D_ID), and C_ID (equals O_C_ID) is selected and
@@ -999,7 +1002,7 @@ template <class Transaction> class Delivery : public Transaction {
             // (OL_AMOUNT) previously retrieved. C_DELIVERY_CNT is incremented
             // by 1.
 
-            auto C_ID = storage->order_value[D_ID - 1].O_C_ID; // get C_ID
+            auto C_ID = storage->order_value[D_ID - 1]->O_C_ID; // get C_ID
             auto customerTableID = customer::tableID;
             storage->customer_key[D_ID - 1] = customer::key(W_ID, D_ID, C_ID);
             this->search_for_update(customerTableID,
@@ -1031,8 +1034,8 @@ template <class Transaction> class Delivery : public Transaction {
                 sum_ol_amount += static_cast<order_line::value*>(order_line.value)->OL_AMOUNT;
             }
 
-            storage->customer_value[D_ID - 1].C_BALANCE += sum_ol_amount;
-            storage->customer_value[D_ID - 1].C_DELIVERY_CNT++;
+            storage->customer_value[D_ID - 1]->C_BALANCE += sum_ol_amount;
+            storage->customer_value[D_ID - 1]->C_DELIVERY_CNT++;
         }
 
         return TransactionResult::READY_TO_COMMIT;
@@ -1125,7 +1128,7 @@ template <class Transaction> class StockLevel : public Transaction {
         }
         t_local_work.reset();
 
-        auto D_NEXT_O_ID = storage->district_value.D_NEXT_O_ID;
+        auto D_NEXT_O_ID = storage->district_value->D_NEXT_O_ID;
 
         // All rows in the ORDER-LINE table with matching OL_W_ID (equals W_ID),
         // OL_D_ID (equals D_ID), and OL_O_ID (lower than D_NEXT_O_ID and
@@ -1286,7 +1289,7 @@ template <class Transaction> class Test : public Transaction {
         t_local_work.reset();
 
         // increment C_PAYMENT_CNT, whose inital value is 1
-        storage->customer_value[0].C_PAYMENT_CNT++;
+        storage->customer_value[0]->C_PAYMENT_CNT++;
 
         return TransactionResult::READY_TO_COMMIT;
     }

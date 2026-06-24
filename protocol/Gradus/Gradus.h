@@ -214,10 +214,16 @@ template <class Database> class Gradus {
                     CHECK(!readKey.get_write_lock_bit());
                     writeKey.set_hot_entry(readKey.get_hot_entry());
                     writeKey.set_tid(readKey.get_tid());
+                    if (writeKey.get_value() == nullptr) {
+                        writeKey.set_value(readKey.get_value());
+                    }
                     readKey.set_write_lock_bit();
                     continue;
                 }
                 writeKey.set_meta(readKey.get_meta());
+                if (writeKey.get_value() == nullptr) {
+                    writeKey.set_value(readKey.get_value());
+                }
                 CHECK(readKey.get_write_lock_bit() == false);
                 readKey.set_write_lock_bit();
                 continue;

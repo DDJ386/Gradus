@@ -190,6 +190,50 @@ class Row {
     void* value{nullptr};
 };
 
+class RowRef {
+  public:
+    RowRef() = default;
+
+    RowRef(const RowRef&) = delete;
+    RowRef& operator=(const RowRef&) = delete;
+
+    RowRef(RowRef&& other) noexcept : key(other.key), key_size(other.key_size), value(other.value) {
+        other.key = nullptr;
+        other.key_size = 0;
+        other.value = nullptr;
+    }
+
+    RowRef& operator=(RowRef&& other) noexcept {
+        if (this != &other) {
+            delete[] static_cast<char*>(key);
+            key = other.key;
+            key_size = other.key_size;
+            value = other.value;
+            other.key = nullptr;
+            other.key_size = 0;
+            other.value = nullptr;
+        }
+        return *this;
+    }
+
+    RowRef(const void* key, uint64_t key_size, void* value) {
+        this->key = new char[key_size];
+        std::memcpy(this->key, key, key_size);
+        this->key_size = key_size;
+        this->value = value;
+    }
+
+    ~RowRef() {
+        delete[] static_cast<char*>(key);
+        key = nullptr;
+        value = nullptr;
+    }
+
+    void* key{nullptr};
+    uint64_t key_size{0};
+    void* value{nullptr};
+};
+
 class RowView {
   public:
     RowView() = default;

@@ -12,13 +12,14 @@ namespace star {
 namespace tatp {
 struct Storage {
     subscriber::key subscriber_key;
-    subscriber::value subscriber_value;
+    subscriber::value* subscriber_value{nullptr};
 
     access_info::key access_info_key;
-    access_info::value access_info_value;
+    access_info::value* access_info_value{nullptr};
 
     void cleanup() {
-        // do nothing
+        subscriber_value = nullptr;
+        access_info_value = nullptr;
     }
 };
 

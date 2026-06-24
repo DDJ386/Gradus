@@ -366,7 +366,8 @@ class TwoPLPashaMessageHandler {
         DCHECK(dec.size() == 0);
 
         // do a scan to find all the tuples within the range plus the next tuple
-        std::vector<Row> scan_results;
+        std::vector<RowRef> scan_results;
+        std::vector<std::unique_ptr<char[]>> scan_value_buffers;
         std::vector<void*> scan_result_meta;
         auto scan_processor = [&](const void* key,
                                   void* meta_ptr,
@@ -396,7 +397,10 @@ class TwoPLPashaMessageHandler {
 
             // record the current row in scan_results
             // we do not care about the return value of move_row_in
-            scan_results.emplace_back(key, table.key_size(), data_ptr, table.value_size());
+            auto value = std::make_unique<char[]>(table.value_size());
+            std::memcpy(value.get(), data_ptr, table.value_size());
+            scan_results.emplace_back(key, table.key_size(), value.get());
+            scan_value_buffers.push_back(std::move(value));
             scan_result_meta.push_back(meta_ptr);
 
             if (migrating_next_key == true) {
@@ -473,7 +477,7 @@ class TwoPLPashaMessageHandler {
         const void* max_key = scanKey.get_scan_max_key();
         uint64_t limit = scanKey.get_scan_limit();
         int type = scanKey.get_request_type();
-        auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+        auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(scanKey.get_scan_res_vec());
         auto& scan_result_meta =
             *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
@@ -566,7 +570,9 @@ class TwoPLPashaMessageHandler {
             if (lock_success == true) {
                 // acquiring lock succeeds
                 if (locking_next_tuple == false) {
-                    scan_results.emplace_back(key, table.key_size(), scc_data->data, table.value_size());
+                    auto* value = txn->allocate_value_buffer(table.tableID(), table.partitionID());
+                    std::memcpy(value, scc_data->data, table.value_size());
+                    scan_results.emplace_back(key, table.key_size(), value);
                     scan_result_meta.push_back(cxl_row);
                     // continue scan
                     return false;

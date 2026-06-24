@@ -13,6 +13,7 @@
 #include "protocol/Silo/SiloRWKey.h"
 #include <chrono>
 #include <glog/logging.h>
+#include <memory>
 #include <vector>
 
 namespace star {
@@ -125,6 +126,7 @@ class SiloTransaction {
         operation.clear();
         readSet.clear();
         writeSet.clear();
+        valueBufferArena.clear();
     }
 
     bool should_abort() { return abort_lock || abort_read_validation || abort_insert || abort_delete; }
@@ -155,6 +157,28 @@ class SiloTransaction {
     }
 
     template <class KeyType, class ValueType>
+    void search_local_index(std::size_t table_id,
+                            std::size_t partition_id,
+                            const KeyType& key,
+                            ValueType*& value,
+                            bool readonly,
+                            std::size_t granule_id = 0) {
+        SiloRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        readKey.set_local_index_read_bit();
+        readKey.set_read_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
     void search_for_read(std::size_t table_id,
                          std::size_t partition_id,
                          const KeyType& key,
@@ -167,6 +191,26 @@ class SiloTransaction {
 
         readKey.set_key(&key);
         readKey.set_value(&value);
+
+        readKey.set_read_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
+    void search_for_read(std::size_t table_id,
+                         std::size_t partition_id,
+                         const KeyType& key,
+                         ValueType*& value,
+                         std::size_t granule_id = 0) {
+        SiloRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
 
         readKey.set_read_request_bit();
 
@@ -190,6 +234,43 @@ class SiloTransaction {
         readKey.set_read_request_bit();
 
         add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
+    void search_for_update(std::size_t table_id,
+                           std::size_t partition_id,
+                           const KeyType& key,
+                           ValueType*& value,
+                           std::size_t granule_id = 0) {
+        SiloRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        readKey.set_read_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
+    void update(std::size_t table_id,
+                std::size_t partition_id,
+                const KeyType& key,
+                ValueType* value,
+                std::size_t granule_id = 0) {
+        SiloRWKey writeKey;
+
+        writeKey.set_table_id(table_id);
+        writeKey.set_partition_id(partition_id);
+
+        writeKey.set_key(&key);
+        writeKey.set_value(value);
+
+        add_to_write_set(writeKey);
     }
 
     template <class KeyType, class ValueType>
@@ -283,6 +364,10 @@ class SiloTransaction {
             }
 
             const SiloRWKey& readKey = readSet[i];
+            if (readSet[i].get_value_slot() != nullptr) {
+                readSet[i].bind_value(allocate_value_buffer(readKey.get_table_id(), readKey.get_partition_id()));
+                bind_matching_write_values(readSet[i]);
+            }
             auto tid = readRequestHandler(readKey.get_table_id(),
                                           readKey.get_partition_id(),
                                           i,
@@ -331,6 +416,28 @@ class SiloTransaction {
         return writeSet.size() - 1;
     }
 
+    void bind_matching_write_values(const SiloRWKey& readKey) {
+        for (auto& writeKey : writeSet) {
+            if (writeKey.get_value() != nullptr) {
+                continue;
+            }
+            if (writeKey.get_table_id() == readKey.get_table_id()
+                && writeKey.get_partition_id() == readKey.get_partition_id()
+                && writeKey.get_key() == readKey.get_key()) {
+                writeKey.set_value(readKey.get_value());
+            }
+        }
+    }
+
+    void* allocate_value_buffer(std::size_t table_id, std::size_t partition_id) {
+        auto* table = get_table(table_id, partition_id);
+        CHECK(table != nullptr);
+        auto buffer = std::make_unique<char[]>(table->value_size());
+        auto* value = buffer.get();
+        valueBufferArena.push_back(std::move(buffer));
+        return value;
+    }
+
   public:
     std::size_t coordinator_id, partition_id;
     std::chrono::steady_clock::time_point startTime;
@@ -352,6 +459,7 @@ class SiloTransaction {
     std::size_t ith_replica;
     Operation operation;
     std::vector<SiloRWKey> readSet, writeSet;
+    std::vector<std::unique_ptr<char[]>> valueBufferArena;
     WALLogger* logger = nullptr;
     uint64_t txn_random_seed_start = 0;
     uint64_t transaction_id = 0;

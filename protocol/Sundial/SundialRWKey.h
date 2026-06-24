@@ -112,6 +112,17 @@ class SundialRWKey {
 
     void* get_value() const { return value; }
 
+    void set_value_slot(void** value_slot) { this->value_slot = value_slot; }
+
+    void** get_value_slot() const { return value_slot; }
+
+    void bind_value(void* value) {
+        this->value = value;
+        if (value_slot != nullptr) {
+            *value_slot = value;
+        }
+    }
+
     uint64_t get_rts() const { return rts; }
 
     void set_rts(uint64_t rts) { this->rts = rts; }
@@ -171,6 +182,7 @@ class SundialRWKey {
     uint64_t tid = 0;
     const void* key = nullptr;
     void* value = nullptr;
+    void** value_slot = nullptr;
     uint64_t rts = 0;
     uint64_t wts = 0;
     int32_t read_set_pos = -1;

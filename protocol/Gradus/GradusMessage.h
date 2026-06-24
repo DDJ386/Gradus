@@ -843,13 +843,14 @@ class GradusMessageHandler {
         CHECK(key_offset < txn->scanSet.size()) << "Invalid key offset in scan response: " << key_offset;
         GradusRWKey& scan_key = txn->scanSet[key_offset];
         CHECK(scan_key.get_scan_res_vec() != nullptr);
-        auto& scan_results = *static_cast<std::vector<Row>*>(scan_key.get_scan_res_vec());
+        auto& scan_results = *static_cast<std::vector<RowRef>*>(scan_key.get_scan_res_vec());
 
         DLOG(INFO) << "Start to process read for scan, partition_id: " << partition_id << ", table: " << table.tableID()
                    << ", transaction_id: " << txn->transaction_id
                    << ", number of keys in scan result: " << key_list.size();
         for (const auto& key : key_list) {
-            scan_results.emplace_back(key, key_size, nullptr, value_size);
+            void* value = txn->allocate_value_buffer(table_id, partition_id);
+            scan_results.emplace_back(key, key_size, value);
             GradusRWKey readKey;
             readKey.set_table_id(table_id);
             readKey.set_partition_id(partition_id);

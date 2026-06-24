@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <thread>
 namespace star {
@@ -140,6 +141,7 @@ class GradusTransaction {
         scanSet.clear();
         insertSet.clear();
         deleteSet.clear();
+        valueBufferArena.clear();
         commit_acquire_lock_time_us = 0;
         read_validation_time_us = 0;
         insert_prepare_time_us = 0;
@@ -215,6 +217,23 @@ class GradusTransaction {
     }
 
     template <class KeyType, class ValueType>
+    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
+                            bool readonly, std::size_t granule_id = 0) {
+        GradusRWKey readKey;
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        readKey.set_local_index_read_bit();
+        readKey.set_read_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
     void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
                          std::size_t granule_id = 0) {
         GradusRWKey readKey;
@@ -224,6 +243,23 @@ class GradusTransaction {
 
         readKey.set_key(&key);
         readKey.set_value(&value);
+
+        readKey.set_read_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
+    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
+                         std::size_t granule_id = 0) {
+        GradusRWKey readKey;
+
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
 
         readKey.set_read_request_bit();
 
@@ -247,6 +283,23 @@ class GradusTransaction {
     }
 
     template <class KeyType, class ValueType>
+    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
+                           std::size_t granule_id = 0) {
+        GradusRWKey readKey;
+        readKey.set_table_id(table_id);
+        readKey.set_partition_id(partition_id);
+
+        readKey.set_key(&key);
+        readKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        readKey.set_read_request_bit();
+        readKey.set_write_request_bit();
+
+        add_to_read_set(readKey);
+    }
+
+    template <class KeyType, class ValueType>
     void update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
                 std::size_t granule_id = 0) {
         GradusRWKey writeKey;
@@ -256,6 +309,24 @@ class GradusTransaction {
 
         writeKey.set_key(&key);
         writeKey.set_value(&value);
+
+        auto read_set_pos = get_read_key_pos(writeKey);
+        CHECK(read_set_pos != -1);
+        writeKey.set_read_set_pos(read_set_pos);
+
+        add_to_write_set(writeKey);
+    }
+
+    template <class KeyType, class ValueType>
+    void update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType* value,
+                std::size_t granule_id = 0) {
+        GradusRWKey writeKey;
+
+        writeKey.set_table_id(table_id);
+        writeKey.set_partition_id(partition_id);
+
+        writeKey.set_key(&key);
+        writeKey.set_value(value);
 
         auto read_set_pos = get_read_key_pos(writeKey);
         CHECK(read_set_pos != -1);
@@ -334,6 +405,21 @@ class GradusTransaction {
         add_to_insert_set(insertKey);
     }
 
+    template <class KeyType, class ValueType>
+    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
+                    std::size_t granule_id = 0) {
+        GradusRWKey insertKey;
+
+        insertKey.set_table_id(table_id);
+        insertKey.set_partition_id(partition_id);
+
+        insertKey.set_key(&key);
+        insertKey.set_value_slot(reinterpret_cast<void**>(&value));
+        value = nullptr;
+
+        add_to_insert_set(insertKey);
+    }
+
     template <class KeyType>
     void delete_row(std::size_t table_id, std::size_t partition_id, const KeyType& key, std::size_t granule_id = 0) {
         GradusRWKey deleteKey;
@@ -379,6 +465,9 @@ class GradusTransaction {
                        << ", partition_id: " << readSet[i].get_partition_id() << ", key_offset: " << i;
 
             const GradusRWKey& readKey = readSet[i];
+            if (readSet[i].get_value_slot() != nullptr) {
+                readSet[i].bind_value(allocate_value_buffer(readKey.get_table_id(), readKey.get_partition_id()));
+            }
             bool success = readRequestHandler(readKey.get_table_id(), readKey.get_partition_id(), i, readKey.get_key(),
                                               readKey.get_value());
 
@@ -421,6 +510,9 @@ class GradusTransaction {
             }
 
             const GradusRWKey& insertKey = insertSet[i];
+            if (insertSet[i].get_value_slot() != nullptr) {
+                insertSet[i].bind_value(allocate_value_buffer(insertKey.get_table_id(), insertKey.get_partition_id()));
+            }
             bool success = insertRequestHandler(insertKey.get_table_id(), insertKey.get_partition_id(), i,
                                                 insertKey.get_key(), insertKey.get_value());
             if (success == false) {
@@ -496,6 +588,15 @@ class GradusTransaction {
         return deleteSet.size() - 1;
     }
 
+    void* allocate_value_buffer(std::size_t table_id, std::size_t partition_id) {
+        auto* table = get_table(table_id, partition_id);
+        CHECK(table != nullptr);
+        auto buffer = std::make_unique<char[]>(table->value_size());
+        auto* value = buffer.get();
+        valueBufferArena.push_back(std::move(buffer));
+        return value;
+    }
+
   public:
     size_t coordinator_id, partition_id;
     uint64_t transaction_id;
@@ -506,6 +607,7 @@ class GradusTransaction {
     bool distributed_transaction{false};
 
     std::vector<GradusRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;
+    std::vector<std::unique_ptr<char[]>> valueBufferArena;
     uint64_t commit_tid{0};
 
     WALLogger* logger = nullptr;

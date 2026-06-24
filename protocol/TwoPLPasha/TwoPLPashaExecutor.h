@@ -15,6 +15,8 @@
 #include "protocol/TwoPLPasha/TwoPLPashaHelper.h"
 #include "protocol/TwoPLPasha/TwoPLPashaRWKey.h"
 
+#include <cstring>
+
 namespace star {
 template <class Workload>
 class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workload::DatabaseType>> {
@@ -225,7 +227,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                                   void*& next_row_meta,
                                                   bool& migration_required) -> bool {
                 ITable* table = this->db.find_table(table_id, partition_id);
-                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(results);
+                auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(results);
                 auto& scan_result_meta = *reinterpret_cast<std::vector<void*>*>(results_meta);
                 auto value_size = table->value_size();
                 bool local_scan = false;
@@ -304,8 +306,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         if (lock_success == true) {
                             // acquiring lock succeeds
                             if (locking_next_tuple == false) {
-                                scan_results.emplace_back(
-                                    key, table->key_size(), data_ptr, table->value_size());
+                                auto* value = txn.allocate_value_buffer(table_id, partition_id);
+                                std::memcpy(value, data_ptr, table->value_size());
+                                scan_results.emplace_back(key, table->key_size(), value);
                                 scan_result_meta.push_back(meta_ptr);
                                 // continue scan
                                 return false;
@@ -426,8 +429,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         if (lock_success == true) {
                             // acquiring lock succeeds
                             if (locking_next_tuple == false) {
-                                scan_results.emplace_back(
-                                    key, table->key_size(), scc_data->data, table->value_size());
+                                auto* value = txn.allocate_value_buffer(table_id, partition_id);
+                                std::memcpy(value, scc_data->data, table->value_size());
+                                scan_results.emplace_back(key, table->key_size(), value);
                                 scan_result_meta.push_back(cxl_row);
                                 // continue scan
                                 return false;
@@ -573,7 +577,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                                   void*& next_row_meta,
                                                   bool& migration_required) -> bool {
                 ITable* table = this->db.find_table(table_id, partition_id);
-                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(results);
+                auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(results);
                 auto& scan_result_meta = *reinterpret_cast<std::vector<void*>*>(results_meta);
                 auto value_size = table->value_size();
                 bool local_scan = false;
@@ -614,8 +618,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                             return false;
                         }
 
-                        scan_results.emplace_back(
-                            key, table->key_size(), data_ptr, table->value_size());
+                        auto* value = txn.allocate_value_buffer(table_id, partition_id);
+                        std::memcpy(value, data_ptr, table->value_size());
+                        scan_results.emplace_back(key, table->key_size(), value);
                         scan_result_meta.push_back(meta_ptr);
 
                         // continue scan

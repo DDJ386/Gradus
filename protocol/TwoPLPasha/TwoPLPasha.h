@@ -149,7 +149,7 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(scanKey.get_scan_res_vec());
                 auto& scan_result_meta =
                     *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
@@ -484,7 +484,7 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(scanKey.get_scan_res_vec());
                 auto& scan_result_meta =
                     *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
                 DCHECK(scan_results.size() > 0);
@@ -689,7 +689,7 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(scanKey.get_scan_res_vec());
                 auto& scan_result_meta =
                     *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
@@ -905,7 +905,7 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(scanKey.get_scan_res_vec());
                 auto& scan_result_meta =
                     *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 
@@ -1055,7 +1055,7 @@ template <class Database> class TwoPLPasha {
                 auto tableId = scanKey.get_table_id();
                 auto partitionId = scanKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
-                auto& scan_results = *reinterpret_cast<std::vector<Row>*>(scanKey.get_scan_res_vec());
+                auto& scan_results = *reinterpret_cast<std::vector<RowRef>*>(scanKey.get_scan_res_vec());
                 auto& scan_result_meta =
                     *reinterpret_cast<std::vector<void*>*>(scanKey.get_scan_res_meta_vec());
 

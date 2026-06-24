@@ -94,6 +94,17 @@ class SiloRWKey {
 
     void* get_value() const { return value; }
 
+    void set_value_slot(void** value_slot) { this->value_slot = value_slot; }
+
+    void** get_value_slot() const { return value_slot; }
+
+    void bind_value(void* value) {
+        this->value = value;
+        if (value_slot != nullptr) {
+            *value_slot = value;
+        }
+    }
+
   private:
     /*
      * A bitvec is a 32-bit word.
@@ -111,6 +122,7 @@ class SiloRWKey {
     uint64_t tid = 0;
     const void* key = nullptr;
     void* value = nullptr;
+    void** value_slot = nullptr;
 
   public:
     static constexpr uint64_t TABLE_ID_MASK = 0x1f;

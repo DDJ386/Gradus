@@ -135,6 +135,17 @@ class TwoPLPashaRWKey {
 
     void* get_value() const { return value; }
 
+    void set_value_slot(void** value_slot) { this->value_slot = value_slot; }
+
+    void** get_value_slot() const { return value_slot; }
+
+    void bind_value(void* value) {
+        this->value = value;
+        if (value_slot != nullptr) {
+            *value_slot = value;
+        }
+    }
+
     void set_lock_index(std::uint32_t lock_index) { this->lock_index = lock_index; }
 
     int32_t get_lock_index() { return lock_index; }
@@ -228,9 +239,10 @@ class TwoPLPashaRWKey {
      * write lock request bit is set when a write lock request is needed.
      * read lock request bit is set when a read lock request is needed.
      *
-     */
+    */
     const void* key = nullptr;
     void* value = nullptr;
+    void** value_slot = nullptr;
     uint64_t bitvec = 0;
     uint64_t tid = 0;
     int32_t lock_index = -1;
