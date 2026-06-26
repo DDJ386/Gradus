@@ -35,7 +35,7 @@ MATRIX = {
         # "Gradus",
         "hot_occ-cold-occ",
         "hot_occ-cold_2pl",
-        # "hot_2pl-cold_2pl",
+        "hot_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],
     ("neworder_remote_ratio", "payment_remote_ratio"): [

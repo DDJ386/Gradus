@@ -624,12 +624,22 @@ class GradusHot2PLCold2PLMessageHandler {
         rmeta.set_ownership(lock_for_write ? GradusHot2PLCold2PLMetadataRemote::Ownership::EXCLUSIVE
                                            : GradusHot2PLCold2PLMetadataRemote::Ownership::SHARED);
         rmeta.set_tid_from_message(tid);
-        auto read_tid = GradusHot2PLCold2PLHelper::read(rmeta, rw_key.get_value(), data_ptr, value_size);
+        bool lock_success = lock_for_write ? rmeta.try_lock_row() : rmeta.try_lock_row_read();
+        if (!lock_success) {
+            txn->set_abort_source(lock_for_write ? GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_REMOTE
+                                                 : GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_REMOTE);
+            return;
+        }
+        CHECK(rw_key.get_value_slot() != nullptr)
+            << "Cold 2PL read response must bind a value pointer instead of copying.";
+        uint64_t read_tid = rmeta.load_tid();
+        rw_key.bind_value(data_ptr);
         rw_key.set_meta(meta);
         rw_key.set_tid(read_tid);
         if (lock_for_write) {
-            rmeta.lock_row();
             rw_key.set_write_lock_bit();
+        } else {
+            rw_key.set_read_lock_bit();
         }
     }
 
@@ -929,15 +939,18 @@ class GradusHot2PLCold2PLMessageHandler {
         DLOG(INFO) << "Start to process read for scan, partition_id: " << partition_id << ", table: " << table.tableID()
                    << ", transaction_id: " << txn->transaction_id
                    << ", number of keys in scan result: " << key_list.size();
+
+        const auto result_base = scan_results.size();
         for (const auto& key : key_list) {
-            void* value = txn->allocate_value_buffer(table_id, partition_id);
-            scan_results.emplace_back(key, key_size, value);
+            scan_results.emplace_back(key, key_size, nullptr);
+        }
+        for (auto i = 0u; i < key_list.size(); ++i) {
+            auto& scan_result = scan_results[result_base + i];
             GradusHot2PLCold2PLRWKey readKey;
             readKey.set_table_id(table_id);
             readKey.set_partition_id(partition_id);
-            const auto& scan_result = scan_results.back();
             readKey.set_key(scan_result.key);
-            readKey.set_value(scan_result.value);
+            readKey.set_value_slot(&scan_result.value);
             if (scan_key.get_write_request_bit()) {
                 readKey.set_write_request_bit();
             }
@@ -1520,9 +1533,16 @@ class GradusHot2PLCold2PLMessageHandler {
             void* value_ptr = cxl_offset_to_pointer(value_offset);
             GradusHot2PLCold2PLRWKey& readKey = txn->readSet[key_offset];
             CHECK(lmeta.has_ownership(origin_node_id));
-            std::memcpy(readKey.get_value(), value_ptr, value_size);
+            if (!lmeta.try_lock_row_read()) {
+                txn->set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_INVALIDATE_RESPONSE);
+                return;
+            }
+            CHECK(readKey.get_value_slot() != nullptr)
+                << "Cold 2PL shared invalidate response must bind a value pointer instead of copying.";
+            readKey.bind_value(value_ptr);
             readKey.set_meta(&lmeta);
             readKey.set_tid(tid);
+            readKey.set_read_lock_bit();
         } else {
             if (success) {
                 lmeta.reset_ownership(source_node_id);
@@ -1589,7 +1609,9 @@ class GradusHot2PLCold2PLMessageHandler {
             rw_key.set_write_lock_bit();
             if (read_write) {
                 void* value_ptr = cxl_offset_to_pointer(value_offset);
-                std::memcpy(rw_key.get_value(), value_ptr, value_size);
+                CHECK(rw_key.get_value_slot() != nullptr)
+                    << "Cold 2PL invalidate response must bind a value pointer instead of copying.";
+                rw_key.bind_value(value_ptr);
                 rw_key.set_meta(&lmeta);
                 rw_key.set_tid(tid);
             } else {

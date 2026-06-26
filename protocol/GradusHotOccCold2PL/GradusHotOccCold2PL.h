@@ -513,6 +513,7 @@ template <class Database> class GradusHotOccCold2PL {
             if (rw_key.get_write_lock_bit()) {
                 continue;
             }
+            CHECK(false);
 
             // get write ownership and lock the record
             auto meta = rw_key.get_meta();

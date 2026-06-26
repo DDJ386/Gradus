@@ -201,22 +201,6 @@ class GradusHot2PLCold2PLTransaction {
     bool is_abort_ownership() const { return abort_source == GradusHot2PLCold2PLAbortSource::OWNERSHIP; }
 
     template <class KeyType, class ValueType>
-    void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
-                            bool readonly, std::size_t granule_id = 0) {
-        GradusHot2PLCold2PLRWKey readKey;
-        readKey.set_table_id(table_id);
-        readKey.set_partition_id(partition_id);
-
-        readKey.set_key(&key);
-        readKey.set_value(&value);
-
-        readKey.set_local_index_read_bit();
-        readKey.set_read_request_bit();
-
-        add_to_read_set(readKey);
-    }
-
-    template <class KeyType, class ValueType>
     void search_local_index(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
                             bool readonly, std::size_t granule_id = 0) {
         GradusHot2PLCold2PLRWKey readKey;
@@ -228,22 +212,6 @@ class GradusHot2PLCold2PLTransaction {
         value = nullptr;
 
         readKey.set_local_index_read_bit();
-        readKey.set_read_request_bit();
-
-        add_to_read_set(readKey);
-    }
-
-    template <class KeyType, class ValueType>
-    void search_for_read(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
-                         std::size_t granule_id = 0) {
-        GradusHot2PLCold2PLRWKey readKey;
-
-        readKey.set_table_id(table_id);
-        readKey.set_partition_id(partition_id);
-
-        readKey.set_key(&key);
-        readKey.set_value(&value);
-
         readKey.set_read_request_bit();
 
         add_to_read_set(readKey);
@@ -267,22 +235,6 @@ class GradusHot2PLCold2PLTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
-                           std::size_t granule_id = 0) {
-        GradusHot2PLCold2PLRWKey readKey;
-        readKey.set_table_id(table_id);
-        readKey.set_partition_id(partition_id);
-
-        readKey.set_key(&key);
-        readKey.set_value(&value);
-
-        readKey.set_read_request_bit();
-        readKey.set_write_request_bit();
-
-        add_to_read_set(readKey);
-    }
-
-    template <class KeyType, class ValueType>
     void search_for_update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
                            std::size_t granule_id = 0) {
         GradusHot2PLCold2PLRWKey readKey;
@@ -300,25 +252,7 @@ class GradusHot2PLCold2PLTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
-                std::size_t granule_id = 0) {
-        GradusHot2PLCold2PLRWKey writeKey;
-
-        writeKey.set_table_id(table_id);
-        writeKey.set_partition_id(partition_id);
-
-        writeKey.set_key(&key);
-        writeKey.set_value(&value);
-
-        auto read_set_pos = get_read_key_pos(writeKey);
-        CHECK(read_set_pos != -1);
-        writeKey.set_read_set_pos(read_set_pos);
-
-        add_to_write_set(writeKey);
-    }
-
-    template <class KeyType, class ValueType>
-    void update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType* value,
+    void update(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
                 std::size_t granule_id = 0) {
         GradusHot2PLCold2PLRWKey writeKey;
 
@@ -392,20 +326,6 @@ class GradusHot2PLCold2PLTransaction {
     }
 
     template <class KeyType, class ValueType>
-    void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType& value,
-                    std::size_t granule_id = 0) {
-        GradusHot2PLCold2PLRWKey insertKey;
-
-        insertKey.set_table_id(table_id);
-        insertKey.set_partition_id(partition_id);
-
-        insertKey.set_key(&key);
-        insertKey.set_value(&value);
-
-        add_to_insert_set(insertKey);
-    }
-
-    template <class KeyType, class ValueType>
     void insert_row(std::size_t table_id, std::size_t partition_id, const KeyType& key, ValueType*& value,
                     std::size_t granule_id = 0) {
         GradusHot2PLCold2PLRWKey insertKey;
@@ -465,9 +385,6 @@ class GradusHot2PLCold2PLTransaction {
                        << ", partition_id: " << readSet[i].get_partition_id() << ", key_offset: " << i;
 
             const GradusHot2PLCold2PLRWKey& readKey = readSet[i];
-            if (readSet[i].get_value_slot() != nullptr) {
-                readSet[i].bind_value(allocate_value_buffer(readKey.get_table_id(), readKey.get_partition_id()));
-            }
             bool success = readRequestHandler(readKey.get_table_id(), readKey.get_partition_id(), i, readKey.get_key(),
                                               readKey.get_value());
 
@@ -545,6 +462,9 @@ class GradusHot2PLCold2PLTransaction {
 
         t_local_work.end();
         process_net_request();
+        if (this->has_abort_source()) {
+            ret = true;
+        }
         return ret;
     }
 
