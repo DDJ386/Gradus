@@ -50,6 +50,10 @@ add_executable(row_ref_test row_ref_test.cpp)
 target_link_libraries(row_ref_test PRIVATE tigon_build_options)
 add_test(NAME row_ref_test COMMAND row_ref_test)
 
+add_executable(value_buffer_pool_test value_buffer_pool_test.cpp)
+target_link_libraries(value_buffer_pool_test PRIVATE tigon_build_options)
+add_test(NAME value_buffer_pool_test COMMAND value_buffer_pool_test)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cxl_memory_usage_test.cpp")
     add_executable(cxl_memory_usage_test cxl_memory_usage_test.cpp)
     target_link_libraries(cxl_memory_usage_test PRIVATE tigon_build_options)

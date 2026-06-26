@@ -2,6 +2,7 @@
 
 #include "common/CXLMemory.h"
 #include "common/Operation.h"
+#include "common/ValueBufferPool.h"
 #include "common/WALLogger.h"
 #include "core/Defs.h"
 #include "core/Partitioner.h"
@@ -15,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 namespace star {
 
 enum class GradusHotOccColdOccAbortSource : uint8_t {
@@ -47,7 +49,7 @@ class GradusHotOccColdOccTransaction {
         : coordinator_id(coordinator_id), partition_id(partition_id), partitioner(partitioner),
           startTime(std::chrono::steady_clock::now()), ith_replica(ith_replica) {}
 
-    virtual ~GradusHotOccColdOccTransaction() = default;
+    virtual ~GradusHotOccColdOccTransaction() { release_value_buffers(); }
 
     void set_logger(WALLogger* logger) { this->logger = logger; }
 
@@ -126,7 +128,14 @@ class GradusHotOccColdOccTransaction {
     // virtual ITable *getTable(size_t tableId, size_t partitionId) { return get_table(tableId,
     // partitionId); }
 
+    void set_value_buffer_pool(ValueBufferPool* pool) {
+        CHECK(pool != nullptr);
+        release_value_buffers();
+        value_buffer_pool = pool;
+    }
+
     void reset() {
+        release_value_buffers();
         pendingResponses = 0;
         network_size = 0;
         abort_source = GradusHotOccColdOccAbortSource::NONE;
@@ -141,7 +150,6 @@ class GradusHotOccColdOccTransaction {
         scanSet.clear();
         insertSet.clear();
         deleteSet.clear();
-        valueBufferArena.clear();
         commit_acquire_lock_time_us = 0;
         read_validation_time_us = 0;
         insert_prepare_time_us = 0;
@@ -591,10 +599,21 @@ class GradusHotOccColdOccTransaction {
     void* allocate_value_buffer(std::size_t table_id, std::size_t partition_id) {
         auto* table = get_table(table_id, partition_id);
         CHECK(table != nullptr);
-        auto buffer = std::make_unique<char[]>(table->value_size());
-        auto* value = buffer.get();
-        valueBufferArena.push_back(std::move(buffer));
+        const auto value_size = table->value_size();
+        auto* value = value_buffer_pool->allocate(value_size);
+        allocated_value_buffers.emplace_back(value_size, value);
         return value;
+    }
+
+    void release_value_buffers() {
+        if (value_buffer_pool == nullptr) {
+            allocated_value_buffers.clear();
+            return;
+        }
+        for (auto& buffer : allocated_value_buffers) {
+            value_buffer_pool->release(buffer.first, buffer.second);
+        }
+        allocated_value_buffers.clear();
     }
 
   public:
@@ -607,7 +626,8 @@ class GradusHotOccColdOccTransaction {
     bool distributed_transaction{false};
 
     std::vector<GradusHotOccColdOccRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;
-    std::vector<std::unique_ptr<char[]>> valueBufferArena;
+    ValueBufferPool* value_buffer_pool{&ValueBufferPool::local()};
+    std::vector<std::pair<std::size_t, void*>> allocated_value_buffers;
     uint64_t commit_tid{0};
 
     WALLogger* logger = nullptr;
