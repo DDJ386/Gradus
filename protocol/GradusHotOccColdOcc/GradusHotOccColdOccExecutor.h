@@ -448,15 +448,9 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
                 return true;
             }
 
-            bool lock_success = lmeta.try_lock_row();
-            if (!lock_success) {
-                txn.set_abort_source(GradusHotOccColdOccAbortSource::LOCK_COMMIT_LOCAL);
-                return false;
-            }
             auto tid = GradusHotOccColdOccHelper::read(lmeta, dest, src, size);
             read_key.set_meta(meta);
             read_key.set_tid(tid);
-            read_key.set_write_lock_bit();
             return true;
         }
         if (lmeta.has_ownership(this->coordinator_id) || lmeta.is_shared()) {
@@ -531,15 +525,9 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
                 txn.readSet[key_offset].set_tid(tid);
                 return true;
             } else if (lock_for_write && rmeta.get_ownership() == GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
-                bool lock_success = rmeta.try_lock_row();
-                if (!lock_success) {
-                    txn.set_abort_source(GradusHotOccColdOccAbortSource::LOCK_COMMIT_REMOTE);
-                    return false;
-                }
                 auto tid = GradusHotOccColdOccHelper::read(rmeta, dest, src, size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
-                read_key.set_write_lock_bit();
                 return true;
             } else {
                 // If do not have the ownership, then send a read request to the primary node

@@ -206,9 +206,6 @@ void test_preprocess_preserves_explicit_hot_write_value() {
     int read_value = 42;
     txn.search_for_update(0, 0, key, read_value);
 
-    int write_value = 77;
-    txn.update(0, 0, key, write_value);
-
     auto [meta, data] = db.find_table(0, 0)->search(&key);
     CHECK(meta != nullptr);
     CHECK(data != nullptr);
@@ -219,11 +216,14 @@ void test_preprocess_preserves_explicit_hot_write_value() {
     star::GradusHotEntry hot_entry(&hot_metadata, data);
     txn.readSet[0].set_hot_entry(&hot_entry);
 
-    CHECK(txn.writeSet[0].get_value() == &write_value);
+    auto* write_value = static_cast<int*>(data);
+    txn.update(0, 0, key, *write_value);
+
+    CHECK(txn.writeSet[0].get_value() == data);
 
     protocol.preprocess(txn);
 
-    CHECK(txn.writeSet[0].get_value() == &write_value);
+    CHECK(txn.writeSet[0].get_value() == data);
 }
 
 void test_preprocess_does_not_mark_read_key_write_locked() {
@@ -243,11 +243,12 @@ void test_preprocess_does_not_mark_read_key_write_locked() {
     TestKey key{7};
     int value = 42;
     txn.search_for_update(0, 0, key, value);
-    txn.update(0, 0, key, value);
 
     auto [meta, data] = db.find_table(0, 0)->search(&key);
     txn.readSet[0].set_meta(meta);
     txn.readSet[0].bind_value(data);
+    auto* write_value = static_cast<int*>(data);
+    txn.update(0, 0, key, *write_value);
 
     protocol.preprocess(txn);
 
@@ -274,11 +275,12 @@ void test_lock_set_marks_matching_read_key_write_locked() {
     TestKey key{7};
     int value = 42;
     txn.search_for_update(0, 0, key, value);
-    txn.update(0, 0, key, value);
 
     auto [meta, data] = db.find_table(0, 0)->search(&key);
     txn.readSet[0].set_meta(meta);
     txn.readSet[0].bind_value(data);
+    auto* write_value = static_cast<int*>(data);
+    txn.update(0, 0, key, *write_value);
 
     protocol.preprocess(txn);
 

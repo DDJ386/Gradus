@@ -627,10 +627,6 @@ class GradusHotOccColdOccMessageHandler {
         auto read_tid = GradusHotOccColdOccHelper::read(rmeta, rw_key.get_value(), data_ptr, value_size);
         rw_key.set_meta(meta);
         rw_key.set_tid(read_tid);
-        if (lock_for_write) {
-            rmeta.lock_row();
-            rw_key.set_write_lock_bit();
-        }
     }
 
     static void write_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
@@ -809,10 +805,7 @@ class GradusHotOccColdOccMessageHandler {
             return;
         }
         rmeta.set_ownership(GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE);
-        rmeta.lock_row();
         rmeta.store_tid(tid);
-        rw_key.set_write_lock_bit();
-        mark_matching_read_key_write_locked(txn, rw_key);
         rw_key.set_meta(meta);
         rw_key.set_tid(tid);
     }
@@ -1260,10 +1253,7 @@ class GradusHotOccColdOccMessageHandler {
             return;
         }
         rmeta.set_ownership(GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE);
-        rmeta.lock_row();
         rmeta.store_tid(tid);
-        rw_key.set_write_lock_bit();
-        mark_matching_read_key_write_locked(txn, rw_key);
         rw_key.set_meta(meta);
         rw_key.set_tid(tid);
     }
@@ -1577,23 +1567,11 @@ class GradusHotOccColdOccMessageHandler {
                                   : (req_type == GradusHotOccColdOccRequestType::DELETE) ? txn->deleteSet[key_offset]
                                   : (req_type == GradusHotOccColdOccRequestType::WRITE)  ? txn->writeSet[key_offset]
                                                                       : txn->scanSet[key_offset];
-            bool lock_success = lmeta.try_lock_row();
-            if (!lock_success) {
-                DLOG(INFO) << "Aborting txn: " << txn->transaction_id << " due to lock failure in "
-                           << (req_type == GradusHotOccColdOccRequestType::DELETE ? "delete" : "write")
-                           << " response handler for table_id: " << table.tableID()
-                           << ", partition_id: " << table.partitionID();
-                txn->set_abort_source(GradusHotOccColdOccAbortSource::LOCK_INVALIDATE_RESPONSE);
-                return;
-            }
-            rw_key.set_write_lock_bit();
             if (read_write) {
                 void* value_ptr = cxl_offset_to_pointer(value_offset);
                 std::memcpy(rw_key.get_value(), value_ptr, value_size);
                 rw_key.set_meta(&lmeta);
                 rw_key.set_tid(tid);
-            } else {
-                mark_matching_read_key_write_locked(txn, rw_key);
             }
         }
     }

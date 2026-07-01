@@ -2284,15 +2284,15 @@ void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
     hot_entry->hot_metadata().unlock_row();
 
     const auto initial_hot_tid = hot_entry->hot_metadata().load_tid();
-    std::uint64_t updated_value = 333;
-    txn.update(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, key, updated_value);
+    read_value = 333;
+    txn.update(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, key, read_value);
 
     CHECK(executor.protocol.commit(txn, executor.messages));
     CHECK(hot_entry->hot_metadata().load_tid() == initial_hot_tid + 1);
 
     auto* hot_value = static_cast<std::uint64_t*>(hot_entry->value);
     CHECK(hot_value != nullptr);
-    CHECK(*hot_value == updated_value);
+    CHECK(*hot_value == read_value);
     {
         std::shared_lock latch(hot_entry->hot_metadata());
         CHECK(hot_entry->hot_metadata().has_ownership(0));
@@ -2499,8 +2499,8 @@ void test_hot_update_uses_commit_tid_derived_from_hot_read_tid() {
 
     CHECK(!txn.process_requests(0));
 
-    std::uint64_t updated_value = 444;
-    txn.update(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, key, updated_value);
+    read_value = 444;
+    txn.update(GradusHotScanTestTable::kTableId, GradusHotScanTestTable::kPartitionId, key, read_value);
 
     CHECK(executor.protocol.commit(txn, executor.messages));
     CHECK(txn.commit_tid == 10);

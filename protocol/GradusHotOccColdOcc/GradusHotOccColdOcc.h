@@ -353,14 +353,15 @@ template <class Database> class GradusHotOccColdOcc {
     bool acquire_write_locks(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         ScopedTimer acquire_lock_timer([&](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
 
-        auto& writeSet = txn.writeSet;
-        auto& deleteSet = txn.deleteSet;
+        auto lock_plan = build_lock_plan(txn);
 
-        if (lock_set(txn, writeSet, messages) || lock_set(txn, deleteSet, messages)) {
-            if (!txn.has_abort_source()) {
-                txn.set_abort_source(GradusHotOccColdOccAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+        for (auto& target : lock_plan) {
+            if (prepare_lock_ownership(txn, target, messages)) {
+                if (!txn.has_abort_source()) {
+                    txn.set_abort_source(GradusHotOccColdOccAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_OWNERSHIP);
+                }
+                return true;
             }
-            return true;
         }
 
         sync_messages(txn);
@@ -369,6 +370,303 @@ template <class Database> class GradusHotOccColdOcc {
             return true;
         }
 
+        for (auto& target : lock_plan) {
+            if (lock_prepared_target(txn, target)) {
+                return true;
+            }
+        }
+
+        sync_messages(txn);
+
+        if (txn.has_abort_source()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    enum class LockTargetKind : uint8_t { Write = 0, Delete = 1 };
+
+    struct LockTarget {
+        LockTargetKind kind;
+        std::size_t index;
+    };
+
+    std::vector<LockTarget> build_lock_plan(TransactionType& txn) {
+        std::vector<LockTarget> plan;
+        plan.reserve(txn.writeSet.size() + txn.deleteSet.size());
+        for (std::size_t i = 0; i < txn.writeSet.size(); ++i) {
+            plan.push_back({LockTargetKind::Write, i});
+        }
+        for (std::size_t i = 0; i < txn.deleteSet.size(); ++i) {
+            plan.push_back({LockTargetKind::Delete, i});
+        }
+
+        std::sort(plan.begin(), plan.end(), [&](const LockTarget& a, const LockTarget& b) {
+            auto& a_key = lock_target_key(txn, a);
+            auto& b_key = lock_target_key(txn, b);
+            if (a_key.get_table_id() != b_key.get_table_id()) {
+                return a_key.get_table_id() < b_key.get_table_id();
+            }
+            if (a_key.get_partition_id() != b_key.get_partition_id()) {
+                return a_key.get_partition_id() < b_key.get_partition_id();
+            }
+            auto table = db.find_table(a_key.get_table_id(), a_key.get_partition_id());
+            const int key_cmp = table->compare_key(a_key.get_key(), b_key.get_key());
+            if (key_cmp != 0) {
+                return key_cmp < 0;
+            }
+            if (a.kind != b.kind) {
+                return static_cast<uint8_t>(a.kind) < static_cast<uint8_t>(b.kind);
+            }
+            return a.index < b.index;
+        });
+        return plan;
+    }
+
+    GradusHotOccColdOccRWKey& lock_target_key(TransactionType& txn, const LockTarget& target) {
+        return target.kind == LockTargetKind::Write ? txn.writeSet[target.index] : txn.deleteSet[target.index];
+    }
+
+    void process_remote_work_once(TransactionType& txn) {
+        if (txn.remote_request_handler) {
+            txn.remote_request_handler(0);
+        } else {
+            __builtin_ia32_pause();
+        }
+    }
+
+    template <class Metadata>
+    bool wait_until_unlocked(TransactionType& txn, Metadata& metadata, std::unique_lock<Metadata>& latch) {
+        while (metadata.is_row_locked()) {
+            latch.unlock();
+            process_remote_work_once(txn);
+            if (txn.has_abort_source()) {
+                return true;
+            }
+            latch.lock();
+        }
+        return false;
+    }
+
+    template <class Metadata>
+    bool lock_unlocked_row(TransactionType& txn, Metadata& metadata, std::unique_lock<Metadata>& latch) {
+        if (wait_until_unlocked(txn, metadata, latch)) {
+            return true;
+        }
+        CHECK(metadata.try_lock_row());
+        return false;
+    }
+
+    bool prepare_lock_ownership(TransactionType& txn, const LockTarget& target,
+                                std::vector<std::unique_ptr<Message>>& messages) {
+        if (txn.has_abort_source()) {
+            return true;
+        }
+        auto& rw_key = lock_target_key(txn, target);
+        if (rw_key.get_hot_entry() != nullptr || rw_key.get_write_lock_bit()) {
+            return false;
+        }
+
+        auto table_id = rw_key.get_table_id();
+        auto partition_id = rw_key.get_partition_id();
+        auto table = db.find_table(table_id, partition_id);
+        auto key = rw_key.get_key();
+        auto meta = rw_key.get_meta();
+        CHECK(meta != nullptr);
+
+        const bool has_master_partition = partitioner.has_master_partition(partition_id);
+        if (!has_master_partition) {
+            auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
+            std::unique_lock lg(rmeta);
+            if (!rmeta.is_valid()) {
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::READ_VALIDATION);
+                return true;
+            }
+            if (rmeta.get_ownership() == GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
+                return false;
+            }
+            txn.pendingResponses++;
+            DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                       << ", pendingResponses: " << txn.pendingResponses;
+            std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
+            Message& requestMessage = *messages[primary_node_id];
+            rw_key.set_hotset_sample_bit();
+            if (target.kind == LockTargetKind::Delete) {
+                txn.network_size += GradusHotOccColdOccMessageFactory::new_delete_request_message(
+                    requestMessage, *table, key, target.index);
+            } else {
+                txn.network_size += GradusHotOccColdOccMessageFactory::new_write_request_message(requestMessage, *table,
+                                                                                                 key, target.index);
+            }
+            return false;
+        }
+
+        sync_messages(txn);
+        if (txn.has_abort_source()) {
+            return true;
+        }
+
+        auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta);
+        std::unique_lock lg(lmeta);
+
+        auto coordinator_id = this->context.coordinator_id;
+
+        bool has_exclusive_ownership = [&]() -> bool {
+            if (lmeta.has_ownership(coordinator_id) && lmeta.is_exclusive()) {
+                return true;
+            }
+            if (lmeta.has_ownership(coordinator_id) && lmeta.ownership_count() == 1) {
+                if (!lmeta.is_valid() || lmeta.get_pending() != 0) {
+                    return false;
+                }
+                if (wait_until_unlocked(txn, lmeta, lg)) {
+                    return false;
+                }
+                lmeta.set_exclusive();
+                return true;
+            }
+            if (lmeta.ownership_count() == 0) {
+                if (!lmeta.is_valid() || lmeta.get_pending() != 0) {
+                    return false;
+                }
+                if (wait_until_unlocked(txn, lmeta, lg)) {
+                    return false;
+                }
+                lmeta.set_ownership(coordinator_id);
+                lmeta.set_exclusive();
+                return true;
+            }
+            return false;
+        }();
+        if (txn.has_abort_source()) {
+            return true;
+        }
+        if (has_exclusive_ownership) {
+            return false;
+        }
+
+        if (lmeta.get_pending() != 0) {
+            DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                       << " because there is already a pending conflicting request for table_id: " << table_id
+                       << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+            txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
+            return true;
+        }
+        if (lmeta.is_exclusive()) {
+            txn.pendingResponses++;
+            DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                       << ", pendingResponses: " << txn.pendingResponses;
+            std::size_t owner = lmeta.get_owner();
+
+            CHECK(owner != context.coordinator_id);
+
+            DLOG(INFO) << "Executor sending invalidate request to owner " << owner << " for write request from "
+                       << context.coordinator_id << ", transaction " << txn.transaction_id
+                       << ", key: " << table->get_plain_key(key) << ", key_offset: " << target.index;
+
+            lmeta.inc_pending();
+            Message& responseMessage = *(messages[owner]);
+            GradusHotOccColdOccRequestType req_type = target.kind == LockTargetKind::Delete
+                                                          ? GradusHotOccColdOccRequestType::DELETE
+                                                          : GradusHotOccColdOccRequestType::WRITE;
+            rw_key.set_hotset_sample_bit();
+            txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
+                responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, target.index);
+            return false;
+        }
+        if (!lmeta.has_ownership(this->context.coordinator_id) || lmeta.ownership_count() > 1) {
+            txn.pendingResponses++;
+            DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                       << ", pendingResponses: " << txn.pendingResponses;
+
+            std::size_t pending = 0;
+            for (std::size_t node_id = 0; node_id < lmeta.ownership_size(); ++node_id) {
+                if (node_id == context.coordinator_id || !lmeta.has_ownership(node_id))
+                    continue;
+                pending += 1;
+                Message& responseMessage = *(messages[node_id]);
+                GradusHotOccColdOccRequestType req_type = target.kind == LockTargetKind::Delete
+                                                              ? GradusHotOccColdOccRequestType::DELETE
+                                                              : GradusHotOccColdOccRequestType::WRITE;
+                rw_key.set_hotset_sample_bit();
+                txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
+                    responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, target.index);
+            }
+            CHECK(pending > 0);
+            lmeta.set_pending(pending);
+            CHECK(lmeta.get_pending() != 0);
+        }
+        return false;
+    }
+
+    bool lock_prepared_target(TransactionType& txn, const LockTarget& target) {
+        auto& rw_key = lock_target_key(txn, target);
+        if (rw_key.get_write_lock_bit()) {
+            return false;
+        }
+
+        if (rw_key.get_hot_entry() != nullptr) {
+            auto* hot_entry = rw_key.get_hot_entry();
+            std::unique_lock hot_latch(hot_entry->hot_metadata());
+            if (lock_unlocked_row(txn, hot_entry->hot_metadata(), hot_latch)) {
+                return true;
+            }
+            rw_key.set_write_lock_bit();
+            mark_matching_read_key_write_locked(txn, rw_key);
+            return false;
+        }
+
+        auto table_id = rw_key.get_table_id();
+        auto partition_id = rw_key.get_partition_id();
+        auto table = db.find_table(table_id, partition_id);
+        auto key = rw_key.get_key();
+        auto meta = rw_key.get_meta();
+        CHECK(meta != nullptr);
+
+        if (partitioner.has_master_partition(partition_id)) {
+            auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta);
+            std::unique_lock lg(lmeta);
+            if (!lmeta.is_valid()) {
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::READ_VALIDATION);
+                return true;
+            }
+            if (!(lmeta.ownership_count() == 1 && lmeta.has_ownership(this->context.coordinator_id)
+                  && lmeta.is_exclusive())) {
+                DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                           << " because prepared local ownership was lost before locking table_id: " << table_id
+                           << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
+                return true;
+            }
+            if (lock_unlocked_row(txn, lmeta, lg)) {
+                return true;
+            }
+            rw_key.set_tid(lmeta.load_tid());
+        } else {
+            auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
+            std::unique_lock lg(rmeta);
+            if (!rmeta.is_valid()) {
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::READ_VALIDATION);
+                return true;
+            }
+            if (rmeta.get_ownership() != GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
+                DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                           << " because prepared remote ownership was lost before locking table_id: " << table_id
+                           << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
+                return true;
+            }
+            if (lock_unlocked_row(txn, rmeta, lg)) {
+                return true;
+            }
+            rw_key.set_tid(rmeta.load_tid());
+        }
+
+        DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired lock for table_id: " << table_id
+                   << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+        rw_key.set_write_lock_bit();
+        mark_matching_read_key_write_locked(txn, rw_key);
         return false;
     }
 
@@ -508,194 +806,6 @@ template <class Database> class GradusHotOccColdOcc {
         }
         insert_prepare_timer.end();
 
-        return false;
-    }
-
-    bool lock_set(TransactionType& txn, std::vector<GradusHotOccColdOccRWKey>& set,
-                  std::vector<std::unique_ptr<Message>>& messages) {
-        if (txn.has_abort_source()) {
-            return true;
-        }
-        DLOG(INFO) << "Locking set for transaction: " << txn.transaction_id << ", set size: " << set.size();
-        for (auto i = 0; i < set.size(); ++i) {
-            auto& rw_key = set[i];
-            if (rw_key.get_hot_entry() != nullptr) {
-                auto* hot_entry = rw_key.get_hot_entry();
-                std::unique_lock hot_latch(hot_entry->hot_metadata());
-                if (!hot_entry->hot_metadata().try_lock_row()) {
-                    txn.set_abort_source(GradusHotOccColdOccAbortSource::LOCK_HOTSET_WRITE);
-                    return true;
-                }
-                rw_key.set_write_lock_bit();
-                mark_matching_read_key_write_locked(txn, rw_key);
-                continue;
-            }
-
-            auto table_id = rw_key.get_table_id();
-            auto partition_id = rw_key.get_partition_id();
-            auto table = db.find_table(table_id, partition_id);
-            auto key = rw_key.get_key();
-
-            if (rw_key.get_write_lock_bit()) {
-                continue;
-            }
-
-            // get write ownership and lock the record
-            auto meta = rw_key.get_meta();
-            CHECK(meta != nullptr);
-
-            bool has_master_partition = partitioner.has_master_partition(partition_id);
-            bool lock_success = false;
-            if (!has_master_partition) {
-                auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
-                std::unique_lock lg(rmeta);
-
-                bool has_exclusive_ownership = [&]() -> bool {
-                    if (rmeta.get_ownership() == GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
-                        return true;
-                    }
-                    return false;
-                }();
-
-                if (!has_exclusive_ownership) {
-                    txn.pendingResponses++;
-                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                               << ", pendingResponses: " << txn.pendingResponses;
-                    std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
-                    Message& requestMessage = *messages[primary_node_id];
-                    rw_key.set_hotset_sample_bit();
-                    if (rw_key.get_delete_request_bit()) {
-                        txn.network_size +=
-                            GradusHotOccColdOccMessageFactory::new_delete_request_message(requestMessage, *table, key, i);
-                    } else {
-                        txn.network_size +=
-                            GradusHotOccColdOccMessageFactory::new_write_request_message(requestMessage, *table, key, i);
-                    }
-                    continue;
-                }
-                lock_success = rmeta.try_lock_row();
-            } else {
-                sync_messages(txn);
-                if (txn.has_abort_source()) {
-                    return true;
-                }
-
-                auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta);
-                std::unique_lock lg(lmeta);
-
-                auto coordinator_id = this->context.coordinator_id;
-
-                bool has_exclusive_ownership = [&]() -> bool {
-                    if (lmeta.has_ownership(coordinator_id) && lmeta.is_exclusive()) {
-                        return true;
-                    }
-                    if (lmeta.has_ownership(coordinator_id) && lmeta.ownership_count() == 1) {
-                        // if there is no other sharer, we can directly upgrade to exclusive ownership without sending
-                        // invalidation messages
-                        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
-                            return false;
-                        }
-                        lmeta.set_exclusive();
-                        return true;
-                    }
-                    if (lmeta.ownership_count() == 0) {
-                        // if there is no current owner, we can directly acquire the ownership without sending
-                        // invalidation messages
-                        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
-                            return false;
-                        }
-                        lmeta.set_ownership(coordinator_id);
-                        lmeta.set_exclusive();
-                        return true;
-                    }
-                    return false;
-                }();
-                if (!has_exclusive_ownership) {
-                    if (lmeta.get_pending() != 0) {
-                        // TODO: we can optimize this by preemptible ownership
-                        DLOG(INFO) << "Abort transaction " << txn.transaction_id
-                                   << " because there is already a pending conflicting request for table_id: "
-                                   << table_id << ", partition_id: " << partition_id
-                                   << ", key: " << table->get_plain_key(key);
-                        txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
-                        return true;
-                    }
-                    if (lmeta.is_exclusive()) {
-                        txn.pendingResponses++;
-                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                                   << ", pendingResponses: " << txn.pendingResponses;
-                        std::size_t owner = lmeta.get_owner();
-
-                        CHECK(owner != context.coordinator_id);
-
-                        DLOG(INFO) << "Executor sending invalidate request to owner " << owner
-                                   << " for write request from " << context.coordinator_id << ", transaction "
-                                   << txn.transaction_id << ", key: " << table->get_plain_key(key)
-                                   << ", key_offset: " << i;
-
-                        lmeta.inc_pending();
-                        Message& responseMessage = *(messages[owner]);
-                        GradusHotOccColdOccRequestType req_type =
-                            rw_key.get_delete_request_bit() ? GradusHotOccColdOccRequestType::DELETE : GradusHotOccColdOccRequestType::WRITE;
-                        rw_key.set_hotset_sample_bit();
-                        txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                            responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, i);
-                        continue;
-                    }
-                    if (!lmeta.has_ownership(this->context.coordinator_id) || lmeta.ownership_count() > 1) {
-                        txn.pendingResponses++;
-                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                                   << ", pendingResponses: " << txn.pendingResponses;
-
-                        std::size_t pending = 0;
-                        for (std::size_t node_id = 0; node_id < lmeta.ownership_size(); ++node_id) {
-                            if (node_id == context.coordinator_id || !lmeta.has_ownership(node_id))
-                                continue;
-                            pending += 1;
-                            Message& responseMessage = *(messages[node_id]);
-                            GradusHotOccColdOccRequestType req_type =
-                                rw_key.get_delete_request_bit() ? GradusHotOccColdOccRequestType::DELETE : GradusHotOccColdOccRequestType::WRITE;
-                            rw_key.set_hotset_sample_bit();
-                            txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                                responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, i);
-                        }
-                        CHECK(pending > 0);
-                        lmeta.set_pending(pending);
-                        CHECK(lmeta.get_pending() != 0);
-                        continue;
-                    }
-                }
-                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(this->context.coordinator_id)
-                      && lmeta.is_exclusive());
-                lock_success = lmeta.try_lock_row();
-            }
-
-            if (!lock_success) {
-                txn.set_abort_source(has_master_partition ? GradusHotOccColdOccAbortSource::LOCK_COMMIT_LOCAL
-                                                          : GradusHotOccColdOccAbortSource::LOCK_COMMIT_REMOTE);
-                DLOG(INFO) << "Abort transaction " << txn.transaction_id
-                           << " because failed to acquire write lock for table_id: " << table_id
-                           << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
-                return true;
-            }
-
-            if (partitioner.has_master_partition(partition_id)) {
-                auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta);
-                rw_key.set_tid(lmeta.load_tid());
-            } else {
-                auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
-                rw_key.set_tid(rmeta.load_tid());
-            }
-
-            DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired lock for table_id: " << table_id
-                       << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
-            rw_key.set_write_lock_bit();
-            mark_matching_read_key_write_locked(txn, rw_key);
-        }
-        sync_messages(txn);
-        if (txn.has_abort_source()) {
-            return true;
-        }
         return false;
     }
 
