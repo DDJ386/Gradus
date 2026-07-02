@@ -23,6 +23,14 @@ def run_ycsb(
     cross_ratio: int,
     zipf_theta: float,
     num_key: int,
+    gradus_hotset_sample_probability: float,
+    gradus_hotset_window_ms: int,
+    gradus_hotset_heap_capacity: int,
+    gradus_hotset_sample_ring_capacity: int,
+    gradus_hotset_sketch_width: int,
+    gradus_hotset_sketch_depth: int,
+    gradus_hotset_sample_decay_factor: float,
+    gradus_hotset_reuse_difference_rate: float,
     debug: bool = False,
     extra_args: list[str] | None = None,
 ):
@@ -49,14 +57,30 @@ def run_ycsb(
         f"--cross_ratio={cross_ratio}",
         f"--zipf={zipf_theta}",
         f"--keys={num_key}",
+        f"--gradus_hotset_sample_probability={gradus_hotset_sample_probability}",
+        f"--gradus_hotset_window_ms={gradus_hotset_window_ms}",
+        f"--gradus_hotset_heap_capacity={gradus_hotset_heap_capacity}",
+        f"--gradus_hotset_sample_ring_capacity={gradus_hotset_sample_ring_capacity}",
+        f"--gradus_hotset_sketch_width={gradus_hotset_sketch_width}",
+        f"--gradus_hotset_sketch_depth={gradus_hotset_sketch_depth}",
+        f"--gradus_hotset_sample_decay_factor={gradus_hotset_sample_decay_factor}",
+        f"--gradus_hotset_reuse_difference_rate={gradus_hotset_reuse_difference_rate}",
     ]
     cmd.extend(extra_args or [])
     print("Running ycsb...")
 
-    logfile_dir = "results/logs/tpcc/"
+    logfile_dir = "results/logs/ycsb/"
 
     logfile_name = Template(
-        f"{protocol}_hn{host_num}_w{worker_num}_h${{host_id}}_{query_type}_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}.log"
+        f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
+        f"_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}"
+        f"_ghsp{gradus_hotset_sample_probability}"
+        f"_ghwm{gradus_hotset_window_ms}"
+        f"_ghhc{gradus_hotset_heap_capacity}"
+        f"_ghs{gradus_hotset_heap_capacity * host_num}"
+        f"_ghsw{gradus_hotset_sketch_width}"
+        f"_ghsd{gradus_hotset_sketch_depth}"
+        f"_ghdf{gradus_hotset_sample_decay_factor}.log"
     )
 
     launch_processes(
@@ -106,6 +130,14 @@ if __name__ == "__main__":
         cross_ratio=30,
         zipf_theta=0.7,
         num_key=30000,
+        gradus_hotset_sample_probability=0.1,
+        gradus_hotset_window_ms=1000,
+        gradus_hotset_heap_capacity=1024,
+        gradus_hotset_sample_ring_capacity=1024,
+        gradus_hotset_sketch_width=2048,
+        gradus_hotset_sketch_depth=4,
+        gradus_hotset_sample_decay_factor=0.5,
+        gradus_hotset_reuse_difference_rate=0.05,
         debug=debug,
         extra_args=passthrough_args,
     )
