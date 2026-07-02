@@ -14,6 +14,7 @@
 #include "core/Defs.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include <cstring>
 
 namespace star {
 namespace ycsb {
@@ -149,6 +150,24 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
 
         for (auto i = 0u; i < keys_num; i++) {
             auto key = query.Y_KEY[i];
+            if (this->execution_phase) {
+                ycsb::value digest;
+                const char* ycsb_fields[] = {
+                    storage->ycsb_values[i]->Y_F01.c_str(),
+                    storage->ycsb_values[i]->Y_F02.c_str(),
+                    storage->ycsb_values[i]->Y_F03.c_str(),
+                    storage->ycsb_values[i]->Y_F04.c_str(),
+                    storage->ycsb_values[i]->Y_F05.c_str(),
+                    storage->ycsb_values[i]->Y_F06.c_str(),
+                    storage->ycsb_values[i]->Y_F07.c_str(),
+                    storage->ycsb_values[i]->Y_F08.c_str(),
+                    storage->ycsb_values[i]->Y_F09.c_str(),
+                    storage->ycsb_values[i]->Y_F10.c_str()
+                };
+                for (const auto* field : ycsb_fields) {
+                    std::memcpy(&digest, field, sizeof(ycsb::value));
+                }
+            }
             if (query.UPDATE[i]) {
                 if (this->execution_phase) {
                     storage->ycsb_values[i]->Y_F01.assign(

@@ -830,10 +830,7 @@ template <class Database> class GradusHotOccCold2PL {
             CHECK(lmeta.is_row_locked());
 
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-            const void* row_data = nullptr;
-            table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
-            CHECK(row_data != nullptr);
-            GradusHotOccCold2PLHelper::clwb(row_data, table->value_size());
+            GradusHotOccCold2PLHelper::clwb(value, table->value_size());
             write_back_timer.end();
 
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
@@ -848,10 +845,7 @@ template <class Database> class GradusHotOccCold2PL {
             CHECK(rmeta.is_row_locked());
 
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-            const void* row_data = nullptr;
-            table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
-            CHECK(row_data != nullptr);
-            GradusHotOccCold2PLHelper::clwb(row_data, table->value_size());
+            GradusHotOccCold2PLHelper::clwb(value, table->value_size());
             write_back_timer.end();
 
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });

@@ -875,19 +875,13 @@ template <class Database> class GradusHot2PLCold2PL {
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
                 lmeta.store_tid(txn.commit_tid);
                 lmeta.set_valid(true);
-                auto row_data = table->search_value(key);
-                CHECK(row_data != nullptr);
-                GradusHot2PLCold2PLHelper::clwb(row_data, table->value_size());
+                GradusHot2PLCold2PLHelper::clwb(insertKey.get_value(), table->value_size());
                 write_back_timer.end();
             } else {
                 auto& rmeta = *static_cast<GradusHot2PLCold2PLMetadataRemote*>(meta);
 
                 ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-                const void* row_data = nullptr;
-                table->update(key, insertKey.get_value(),
-                              [&](const void*, const void* current_value) { row_data = current_value; });
-                CHECK(row_data != nullptr);
-                GradusHot2PLCold2PLHelper::clwb(row_data, table->value_size());
+                GradusHot2PLCold2PLHelper::clwb(insertKey.get_value(), table->value_size());
                 rmeta.store_tid(txn.commit_tid);
                 rmeta.set_valid(true);
                 write_back_timer.end();
@@ -934,10 +928,7 @@ template <class Database> class GradusHot2PLCold2PL {
             CHECK(lmeta.is_row_locked());
 
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-            const void* row_data = nullptr;
-            table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
-            CHECK(row_data != nullptr);
-            GradusHot2PLCold2PLHelper::clwb(row_data, table->value_size());
+            GradusHot2PLCold2PLHelper::clwb(value, table->value_size());
             write_back_timer.end();
 
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
@@ -952,10 +943,7 @@ template <class Database> class GradusHot2PLCold2PL {
             CHECK(rmeta.is_row_locked());
 
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-            const void* row_data = nullptr;
-            table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
-            CHECK(row_data != nullptr);
-            GradusHot2PLCold2PLHelper::clwb(row_data, table->value_size());
+            GradusHot2PLCold2PLHelper::clwb(value, table->value_size());
             write_back_timer.end();
 
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
