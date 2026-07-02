@@ -6,7 +6,7 @@ from .runners.run_ycsb import run_ycsb
 from .runners.utilities import kill_exps, clear_cxl_memory
 
 
-BASE_TPCC_ARGS = {
+BASE_ARGS = {
     "partition_num": 32,
     "log_path": "",
     "wal_group_commit_time": 0,
@@ -18,8 +18,7 @@ BASE_TPCC_ARGS = {
     "cxl_trans_entry_size": 512,
     "cxl_trans_entry_num": 1024,
     "hw_cc_budget": 1024 * 1024 * 40,
-    "query_type": "mixed",
-    "check_consistency": False,
+    "debug": False,
     "gradus_hotset_window_ms": 5000,
     "gradus_hotset_heap_capacity": 1024,
     "gradus_hotset_sample_ring_capacity": 1048576,
@@ -27,11 +26,36 @@ BASE_TPCC_ARGS = {
     "gradus_hotset_sketch_depth": 8,
     "gradus_hotset_sample_decay_factor": 0.5,
     "gradus_hotset_reuse_difference_rate": 0.1,
-    "debug": False,
 }
 
-TPCC_MATRIX = {
-    "protocol":[
+BASE_MATRIX = {
+    ("host_num", "worker_num"): [
+        # (2, 8),
+        # (4, 4),
+        (8, 2),
+    ],
+    "gradus_hotset_sample_probability": [
+        # 0.0,
+        # 0.01,
+        # 0.05,
+        # 0.1,
+        # 0.15,
+        # 0.25,
+        # 0.5,
+        # 0.8,
+        1.0,
+    ],
+    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
+        # (0, 0),
+        # (8192, 16384),
+        # (32768, 65536),
+        # (65536, 131072),
+        # (131072, 262144),
+        # (262144, 524288),
+        (524288, 1048576),
+        # (1048576, 2097152),
+    ],
+    "protocol": [
         # "TwoPLPasha",
         # "Gradus",
         "hot_occ-cold-occ",
@@ -39,6 +63,24 @@ TPCC_MATRIX = {
         "hot_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],
+}
+
+BASE_TPCC_ARGS = {
+    **BASE_ARGS,
+    "query_type": "mixed",
+    "check_consistency": False,
+}
+
+BASE_YCSB_ARGS = {
+    **BASE_ARGS,
+    "query_type": "rmw",
+    "cross_ratio": 70,
+    "zipf_theta": 0.7,
+    "num_key": 50000,
+}
+
+TPCC_MATRIX = {
+    **BASE_MATRIX,
     ("neworder_remote_ratio", "payment_remote_ratio"): [
         # (0, 0),
         # (10, 15),
@@ -48,94 +90,22 @@ TPCC_MATRIX = {
         # (50, 75),
         (60, 90),
     ],
-    ("host_num", "worker_num"): [
-        # (2, 8),
-        # (4, 4),
-        (8, 2),
-    ],
-    "gradus_hotset_sample_probability": [
-        # 0.0,
-        # 0.01,
-        # 0.05,
-        # 0.1,
-        # 0.15,
-        # 0.25,
-        # 0.5,
-        # 0.8,
-        1.0,
-    ],
-    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
-        # (0, 0),
-        # (8192, 16384),
-        # (32768, 65536),
-        # (65536, 131072),
-        # (131072, 262144),
-        # (262144, 524288),
-        (524288, 1048576),
-        # (1048576, 2097152),
-    ],
-}
-
-BASE_YCSB_ARGS = {
-    "partition_num": 32,
-    "log_path": "",
-    "wal_group_commit_time": 0,
-    "wal_group_commit_size": 0,
-    "time_to_run": 40,
-    "time_to_warmup": 30,
-    "time_to_cooldown": 0,
-    "use_cxl_transport": True,
-    "cxl_trans_entry_size": 512,
-    "cxl_trans_entry_num": 1024,
-    "query_type": "rmw",
-    "read_only_ratio": 90,
-    "cross_ratio": 70,
-    "zipf_theta": 0.7,
-    "num_key": 30000,
-    "debug": False,
-    "gradus_hotset_window_ms": 5000,
-    "gradus_hotset_heap_capacity": 1024,
-    "gradus_hotset_sample_ring_capacity": 1048576,
-    "gradus_hotset_sketch_width": 20480,
-    "gradus_hotset_sketch_depth": 8,
-    "gradus_hotset_sample_decay_factor": 0.5,
-    "gradus_hotset_reuse_difference_rate": 0.1,
 }
 
 YCSB_MATRIX = {
+    **BASE_MATRIX,
+    "read_only_ratio": [
+        # 50,
+        # 70,
+        90,
+    ],
     "protocol": [
         # "TwoPLPasha",
         # "Gradus",
-        # "hot_occ-cold-occ",
+        "hot_occ-cold-occ",
         "hot_occ-cold_2pl",
-        # "hot_2pl-cold_2pl",
+        "hot_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
-    ],
-    ("host_num", "worker_num"): [
-        # (2, 8),
-        # (4, 4),
-        (8, 2),
-    ],
-    "gradus_hotset_sample_probability": [
-        # 0.0,
-        # 0.01,
-        # 0.05,
-        # 0.1,
-        # 0.15,
-        # 0.25,
-        # 0.5,
-        # 0.8,
-        1.0,
-    ],
-    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
-        # (0, 0),
-        # (8192, 16384),
-        # (32768, 65536),
-        # (65536, 131072),
-        # (131072, 262144),
-        # (262144, 524288),
-        (524288, 1048576),
-        # (1048576, 2097152),
     ],
 }
 

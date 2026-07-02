@@ -217,6 +217,43 @@ void check_lock_set_skips_prelocked_hot_write_key() {
     hot_metadata.unlock_row();
 }
 
+void check_process_requests_allocates_dummy_read_buffer_without_rebinding_value() {
+    star::ValueBufferPool pool;
+    star::HashPartitioner partitioner(0, 1);
+    TestTable table;
+    TestTransaction txn(partitioner);
+    txn.set_value_buffer_pool(&pool);
+    txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
+        CHECK_EQ(table_id, 0);
+        CHECK_EQ(partition_id, 0);
+        return &table;
+    };
+
+    std::uint64_t key = 7;
+    std::uint64_t* read_value = nullptr;
+    txn.search_for_read(0, 0, key, read_value);
+
+    bool handler_called = false;
+    txn.readRequestHandler = [&](std::size_t table_id, std::size_t partition_id, std::size_t key_offset,
+                                 const void* request_key, void* value) {
+        CHECK_EQ(table_id, 0);
+        CHECK_EQ(partition_id, 0);
+        CHECK_EQ(key_offset, 0);
+        CHECK_EQ(request_key, &key);
+        CHECK_EQ(value, nullptr);
+        txn.readSet[key_offset].bind_value(&table.value);
+        handler_called = true;
+        return true;
+    };
+
+    const auto free_buffers_before = pool.free_buffer_count_for_test(table.value_size());
+    CHECK(!txn.process_requests(0));
+    CHECK(handler_called);
+    CHECK_EQ(read_value, &table.value);
+    txn.reset();
+    CHECK_GT(pool.free_buffer_count_for_test(table.value_size()), free_buffers_before);
+}
+
 } // namespace
 
 int main() {
@@ -225,5 +262,6 @@ int main() {
     check_hot_metadata_row_lock();
     check_rwkey_preserves_sample_and_read_lock_state();
     check_lock_set_skips_prelocked_hot_write_key();
+    check_process_requests_allocates_dummy_read_buffer_without_rebinding_value();
     return 0;
 }
