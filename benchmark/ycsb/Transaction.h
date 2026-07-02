@@ -4,6 +4,7 @@
 
 #pragma once
 
+#include "common/Time.h"
 #include "glog/logging.h"
 
 #include "benchmark/ycsb/Database.h"
@@ -152,49 +153,22 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
             auto key = query.Y_KEY[i];
             if (this->execution_phase) {
                 ycsb::value digest;
-                const char* ycsb_fields[] = {
-                    storage->ycsb_values[i]->Y_F01.c_str(),
-                    storage->ycsb_values[i]->Y_F02.c_str(),
-                    storage->ycsb_values[i]->Y_F03.c_str(),
-                    storage->ycsb_values[i]->Y_F04.c_str(),
-                    storage->ycsb_values[i]->Y_F05.c_str(),
-                    storage->ycsb_values[i]->Y_F06.c_str(),
-                    storage->ycsb_values[i]->Y_F07.c_str(),
-                    storage->ycsb_values[i]->Y_F08.c_str(),
-                    storage->ycsb_values[i]->Y_F09.c_str(),
-                    storage->ycsb_values[i]->Y_F10.c_str()
-                };
-                for (const auto* field : ycsb_fields) {
-                    std::memcpy(&digest, field, sizeof(ycsb::value));
-                }
+                std::memcpy(&digest, storage->ycsb_values[i], sizeof(ycsb::value));
+                asm volatile("" : : "m"(digest) : "memory");
             }
             if (query.UPDATE[i]) {
                 if (this->execution_phase) {
-                    storage->ycsb_values[i]->Y_F01.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F02.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F03.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F04.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F05.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F06.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F07.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F08.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F09.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
-                    storage->ycsb_values[i]->Y_F10.assign(
-                        random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    storage->ycsb_values[i]->Y_F01.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F02.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F03.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F04.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F05.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F06.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F07.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F08.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F09.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
+                    // storage->ycsb_values[i]->Y_F10.assign(random.a_string(YCSB_FIELD_SIZE, YCSB_FIELD_SIZE));
                 }
-
-                // this->update(ycsbTableID, context.getPartitionID(key),
-                //              storage->ycsb_keys[i], storage->ycsb_values[i],
-                //                         context.getGranule(key));
             }
         }
 
