@@ -25,7 +25,7 @@ BASE_ARGS = {
     "gradus_hotset_sketch_width": 20480,
     "gradus_hotset_sketch_depth": 8,
     "gradus_hotset_sample_decay_factor": 0.5,
-    "gradus_hotset_reuse_difference_rate": 0.1,
+    "gradus_hotset_reuse_difference_rate": 0.05,
 }
 
 BASE_MATRIX = {
@@ -59,7 +59,7 @@ BASE_MATRIX = {
         # "TwoPLPasha",
         # "Gradus",
         "hot_occ-cold-occ",
-        "hot_occ-cold_2pl",
+        # "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],
@@ -74,6 +74,7 @@ BASE_TPCC_ARGS = {
 BASE_YCSB_ARGS = {
     **BASE_ARGS,
     "query_type": "rmw",
+    "read_only_ratio": 0,
     "cross_ratio": 70,
     "zipf_theta": 0.7,
     "num_key": 50000,
@@ -94,18 +95,11 @@ TPCC_MATRIX = {
 
 YCSB_MATRIX = {
     **BASE_MATRIX,
-    "read_only_ratio": [
+    "read_write_ratio": [
+        # 10,
         # 50,
-        # 70,
-        90,
-    ],
-    "protocol": [
-        # "TwoPLPasha",
-        # "Gradus",
-        "hot_occ-cold-occ",
-        "hot_occ-cold_2pl",
-        "hot_2pl-cold_2pl",
-        # "hot_2pl-cold_occ",
+        # 90,
+        100,
     ],
 }
 

@@ -21,6 +21,7 @@ def run_ycsb(
     protocol: str,
     query_type: str,
     read_only_ratio: int,
+    read_write_ratio: int,
     cross_ratio: int,
     zipf_theta: float,
     num_key: int,
@@ -56,6 +57,7 @@ def run_ycsb(
         f"--protocol={protocol}",
         f"--query={query_type}",
         f"--read_only_ratio={read_only_ratio}",
+        f"--read_write_ratio={read_write_ratio}",
         f"--cross_ratio={cross_ratio}",
         f"--zipf={zipf_theta}",
         f"--keys={num_key}",
@@ -75,7 +77,7 @@ def run_ycsb(
 
     logfile_name = Template(
         f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
-        f"_ro{read_only_ratio}_co{cross_ratio}_z{zipf_theta}"
+        f"_ro{read_only_ratio}_rw{read_write_ratio}_co{cross_ratio}_z{zipf_theta}"
         f"_ghsp{gradus_hotset_sample_probability}"
         f"_ghwm{gradus_hotset_window_ms}"
         f"_ghhc{gradus_hotset_heap_capacity}"
@@ -130,6 +132,7 @@ if __name__ == "__main__":
         protocol="Gradus",
         query_type="mixed",
         read_only_ratio=10,
+        read_write_ratio=80,
         cross_ratio=30,
         zipf_theta=0.7,
         num_key=30000,
