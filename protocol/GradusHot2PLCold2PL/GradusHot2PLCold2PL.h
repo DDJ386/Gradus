@@ -913,7 +913,6 @@ template <class Database> class GradusHot2PLCold2PL {
 
         {
             ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
-            std::memcpy(data, writeKey.get_value(), table->value_size());
             GradusHot2PLCold2PLHelper::clwb(data, table->value_size());
         }
         {
