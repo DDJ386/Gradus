@@ -1553,10 +1553,12 @@ class GradusHot2PLCold2PLMessageHandler {
                 return;
             }
 
-            if (success) {
+            if (lmeta.get_ownership() == 0) {
                 lmeta.set_ownership(origin_node_id);
                 lmeta.set_exclusive();
                 lmeta.store_tid(tid);
+            } else {
+                success = false;
             }
 
             if (origin_node_id != txn->coordinator_id) {

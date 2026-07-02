@@ -1300,8 +1300,6 @@ class GradusHot2PLColdOccMessageHandler {
         auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr);
         {
             std::unique_lock lg(lmeta);
-            CHECK(lmeta.has_ownership(source_node_id))
-                << "Remove request from non-owner for key: " << table.get_plain_key(key);
             lmeta.set_valid(false);
         }
 
@@ -1533,10 +1531,12 @@ class GradusHot2PLColdOccMessageHandler {
                 return;
             }
 
-            if (success) {
+            if (lmeta.get_ownership() == 0) {
                 lmeta.set_ownership(origin_node_id);
                 lmeta.set_exclusive();
                 lmeta.store_tid(tid);
+            } else {
+                success = false;
             }
 
             if (origin_node_id != txn->coordinator_id) {
