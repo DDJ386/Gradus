@@ -813,7 +813,13 @@ template <class Database> class GradusHotOccCold2PL {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, true, txn.commit_tid);
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(true);
+            hot_metadata.clear_ownership();
+            hot_metadata.set_ownership(context.coordinator_id);
+            hot_metadata.store_tid(txn.commit_tid);
+            hot_metadata.unlock_row();
         }
     }
 
@@ -891,7 +897,12 @@ template <class Database> class GradusHotOccCold2PL {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, false, txn.commit_tid);
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(false);
+            hot_metadata.clear_ownership();
+            hot_metadata.store_tid(txn.commit_tid);
+            hot_metadata.unlock_row();
         }
     }
 
@@ -947,7 +958,15 @@ template <class Database> class GradusHotOccCold2PL {
         CHECK(meta != nullptr && data != nullptr);
         hot_entry->value = data;
         GradusHotOccCold2PLHelper::clwb(data, table->value_size());
-        hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, true, txn.commit_tid);
+        {
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(true);
+            hot_metadata.clear_ownership();
+            hot_metadata.set_ownership(context.coordinator_id);
+            hot_metadata.store_tid(txn.commit_tid);
+            hot_metadata.unlock_row();
+        }
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {

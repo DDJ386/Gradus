@@ -391,44 +391,7 @@ template <class Database> class GradusHot2PLCold2PL {
     }
 
     bool validate_read_set(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
-        auto& readSet = txn.readSet;
         auto& insertSet = txn.insertSet;
-
-        ScopedTimer read_validation_timer([&](uint64_t us) { txn.record_read_validation_time(us); });
-        for (auto& readKey : readSet) {
-            if (readKey.get_local_index_read_bit()) {
-                continue;
-            }
-            if (readKey.get_hot_entry() != nullptr) {
-                if (readKey.get_read_lock_bit() || readKey.get_write_lock_bit()) {
-                    continue;
-                }
-                auto* hot_entry = readKey.get_hot_entry();
-                std::shared_lock lg(hot_entry->hot_metadata());
-                if (!hot_entry->hot_metadata().is_valid()) {
-                    txn.set_abort_source(GradusHot2PLCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (!hot_entry->hot_metadata().has_ownership(this->context.coordinator_id)) {
-                    txn.set_abort_source(GradusHot2PLCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (hot_entry->hot_metadata().load_tid() != readKey.get_tid()) {
-                    txn.set_abort_source(GradusHot2PLCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (hot_entry->hot_metadata().is_row_locked() && !readKey.get_write_lock_bit()) {
-                    txn.set_abort_source(GradusHot2PLCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                continue;
-            }
-
-            auto partitionId = readKey.get_partition_id();
-            auto meta = readKey.get_meta();
-            CHECK(meta != nullptr);
-        }
-        read_validation_timer.end();
 
         ScopedTimer insert_prepare_timer([&](uint64_t us) { txn.record_insert_prepare_time(us); });
         for (auto i = 0u; i < insertSet.size(); ++i) {
@@ -911,7 +874,13 @@ template <class Database> class GradusHot2PLCold2PL {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, true, txn.commit_tid);
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(true);
+            hot_metadata.clear_ownership();
+            hot_metadata.set_ownership(context.coordinator_id);
+            hot_metadata.store_tid(txn.commit_tid);
+            hot_metadata.unlock_row();
         }
     }
 
@@ -989,7 +958,12 @@ template <class Database> class GradusHot2PLCold2PL {
         }
         {
             ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-            hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, false, txn.commit_tid);
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(false);
+            hot_metadata.clear_ownership();
+            hot_metadata.store_tid(txn.commit_tid);
+            hot_metadata.unlock_row();
         }
     }
 
@@ -1045,7 +1019,15 @@ template <class Database> class GradusHot2PLCold2PL {
         CHECK(meta != nullptr && data != nullptr);
         hot_entry->value = data;
         GradusHot2PLCold2PLHelper::clwb(data, table->value_size());
-        hot_entry->hot_metadata().unlock_after_write(context.coordinator_id, true, txn.commit_tid);
+        {
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(true);
+            hot_metadata.clear_ownership();
+            hot_metadata.set_ownership(context.coordinator_id);
+            hot_metadata.store_tid(txn.commit_tid);
+            hot_metadata.unlock_row();
+        }
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {

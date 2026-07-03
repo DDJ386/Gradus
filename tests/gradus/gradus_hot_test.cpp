@@ -612,7 +612,15 @@ void test_hot_metadata_uses_occ_write_latch_and_versions() {
         CHECK(metadata.is_row_locked());
     }
     CHECK(metadata.is_row_locked());
-    metadata.unlock_after_write(2, true, 17);
+    {
+        std::unique_lock latch(metadata);
+        metadata.set_valid(true);
+        metadata.clear_ownership();
+        metadata.set_ownership(2);
+        metadata.store_tid(17);
+    }
+    CHECK(metadata.is_row_locked());
+    metadata.unlock_row();
 
     CHECK(metadata.is_valid());
     CHECK(metadata.load_tid() == 17);
@@ -628,7 +636,14 @@ void test_hot_metadata_uses_occ_write_latch_and_versions() {
         CHECK(metadata.try_lock_row());
         CHECK(metadata.is_row_locked());
     }
-    metadata.unlock_after_write(0, false, 25);
+    {
+        std::unique_lock latch(metadata);
+        metadata.set_valid(false);
+        metadata.clear_ownership();
+        metadata.store_tid(25);
+    }
+    CHECK(metadata.is_row_locked());
+    metadata.unlock_row();
     CHECK(!metadata.is_valid());
     CHECK(metadata.load_tid() == 25);
     {
@@ -1311,8 +1326,12 @@ void test_rebuild_preserves_existing_hot_entry_metadata() {
     {
         std::unique_lock latch(old_entry->hot_metadata());
         CHECK(old_entry->hot_metadata().try_lock_row());
+        old_entry->hot_metadata().set_valid(true);
+        old_entry->hot_metadata().clear_ownership();
+        old_entry->hot_metadata().set_ownership(0);
+        old_entry->hot_metadata().store_tid(41);
     }
-    old_entry->hot_metadata().unlock_after_write(0, true, 41);
+    old_entry->hot_metadata().unlock_row();
 
     db.table.set_local_tid(99);
     runtime.enqueue_sample(0, hot_key, GradusHotScanTestTable::kPartitionId);
@@ -2479,8 +2498,12 @@ void test_hot_update_uses_commit_tid_derived_from_hot_read_tid() {
         {
             std::unique_lock latch(hot_entry->hot_metadata());
             CHECK(hot_entry->hot_metadata().try_lock_row());
+            hot_entry->hot_metadata().set_valid(true);
+            hot_entry->hot_metadata().clear_ownership();
+            hot_entry->hot_metadata().set_ownership(0);
+            hot_entry->hot_metadata().store_tid(i + 1);
         }
-        hot_entry->hot_metadata().unlock_after_write(0, true, i + 1);
+        hot_entry->hot_metadata().unlock_row();
     }
     CHECK(hot_entry->hot_metadata().load_tid() == 9);
 

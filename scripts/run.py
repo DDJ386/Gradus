@@ -59,7 +59,7 @@ BASE_MATRIX = {
         # "TwoPLPasha",
         # "Gradus",
         "hot_occ-cold-occ",
-        # "hot_occ-cold_2pl",
+        "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],
@@ -96,10 +96,10 @@ TPCC_MATRIX = {
 YCSB_MATRIX = {
     **BASE_MATRIX,
     "read_write_ratio": [
-        # 10,
+        10,
         # 50,
         # 90,
-        100,
+        # 100,
     ],
 }
 
@@ -127,8 +127,8 @@ def run_experiment(runner, config: dict):
 
 
 def main():
-    # for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
-    #     run_experiment(run_tpcc, config)
+    for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
+        run_experiment(run_tpcc, config)
     for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
         run_experiment(run_ycsb, config)
 

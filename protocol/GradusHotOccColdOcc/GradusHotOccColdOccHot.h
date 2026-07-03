@@ -213,28 +213,6 @@ class GradusHotOccColdOccHotMetadata {
         return (atomic_word.load(relaxed) & ((WRITTER_BIT | READER_MASK) << LATCH_OFFSET)) != 0;
     }
 
-    void unlock_after_write(std::size_t node, bool valid, uint64_t tid) {
-        CHECK(node < ownership_capacity);
-        CHECK(tid <= TID_MASK);
-        auto expected = atomic_word.load(relaxed);
-        while (true) {
-            CHECK(is_locked_word(expected));
-            CHECK(tid > tid_from_word(expected));
-
-            auto desired =
-                expected
-                & ~(LOCK_BIT | VALID_BIT | (TID_MASK << TID_OFFSET) | (OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET));
-            desired |= tid << TID_OFFSET;
-            if (valid) {
-                desired |= VALID_BIT;
-                desired |= 1ULL << (OWNERSHIP_BITS_OFFSET + node);
-            }
-            if (atomic_word.compare_exchange_strong(expected, desired, release, relaxed)) {
-                return;
-            }
-        }
-    }
-
     bool has_ownership(std::size_t node) const {
         CHECK(node < ownership_capacity);
         assert_read_latched();
@@ -248,7 +226,6 @@ class GradusHotOccColdOccHotMetadata {
         auto expected = atomic_word.load(acquire);
         while (true) {
             assert_valid();
-            assert_unlocked();
             if (expected & (1ULL << (OWNERSHIP_BITS_OFFSET + node))) {
                 return;
             }
@@ -275,6 +252,18 @@ class GradusHotOccColdOccHotMetadata {
     }
 
     [[nodiscard]] uint64_t load_tid() const { return tid_from_word(atomic_word.load(acquire)); }
+
+    void store_tid(uint64_t tid) {
+        CHECK(tid <= TID_MASK);
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            CHECK(tid > tid_from_word(expected));
+            const auto desired = (expected & ~(TID_MASK << TID_OFFSET)) | (tid << TID_OFFSET);
+            if (atomic_word.compare_exchange_strong(expected, desired, release, relaxed)) {
+                return;
+            }
+        }
+    }
 
     uint16_t get_ownership() const {
         assert_read_latched();
