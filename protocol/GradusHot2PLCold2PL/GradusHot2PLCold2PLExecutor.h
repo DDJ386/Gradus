@@ -409,10 +409,9 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Worker {
         }
 
         std::unique_lock lg(lmeta);
-        while (lock_for_write ? lmeta.is_row_locked() : lmeta.is_row_write_locked()) {
-            lg.unlock();
-            process_request();
-            lg.lock();
+        if (lock_for_write ? lmeta.is_row_locked() : lmeta.is_row_write_locked()) {
+            txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
+            return false;
         }
         if (table->tableID() == 9) {
             LOG(INFO) << "Read local row for table_id: " << table->tableID() << ", partition_id: " << table->partitionID()
@@ -566,10 +565,9 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Worker {
             const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
 
             std::unique_lock lg(rmeta);
-            while (lock_for_write ? rmeta.is_row_locked() : rmeta.is_row_write_locked()) {
-                lg.unlock();
-                process_request();
-                lg.lock();
+            if (lock_for_write ? rmeta.is_row_locked() : rmeta.is_row_write_locked()) {
+                txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_REMOTE);
+                return false;
             }
 
             if (!rmeta.is_valid()) {
