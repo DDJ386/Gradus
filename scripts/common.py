@@ -15,6 +15,20 @@ TPCC_LOG_FILE_RE = re.compile(
 )
 
 
+YCSB_LOG_FILE_RE = re.compile(
+    r"^(?P<protocol>.+)_hn(?P<host_num>\d+)_pn(?P<partition_num>\d+)_w(?P<worker_num>\d+)"
+    r"_h(?P<host_id>\d+)_(?P<query_type>.+)_ro(?P<read_only_ratio>\d+)"
+    r"_rw(?P<read_write_ratio>\d+)_co(?P<cross_ratio>\d+)_z(?P<zipf_theta>\d+(?:\.\d+)?)"
+    r"_ghsp(?P<gradus_hotset_sample_probability>\d+(?:\.\d+)?)"
+    r"_ghwm(?P<gradus_hotset_window_ms>\d+)"
+    r"_ghhc(?P<gradus_hotset_heap_capacity>\d+)"
+    r"(?:_ghs(?P<gradus_hotset_size>\d+))?"
+    r"_ghsw(?P<gradus_hotset_sketch_width>\d+)"
+    r"_ghsd(?P<gradus_hotset_sketch_depth>\d+)"
+    r"(?:_ghdf(?P<gradus_hotset_sample_decay_factor>\d+(?:\.\d+)?))?\.log$"
+)
+
+
 def make_tpcc_logfile_name_template(
     *,
     protocol: str,
@@ -35,6 +49,38 @@ def make_tpcc_logfile_name_template(
     return Template(
         f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
         f"_n{neworder_remote_ratio}_p{payment_remote_ratio}"
+        f"_ghsp{gradus_hotset_sample_probability}"
+        f"_ghwm{gradus_hotset_window_ms}"
+        f"_ghhc{gradus_hotset_heap_capacity}"
+        f"_ghs{gradus_hotset_size}"
+        f"_ghsw{gradus_hotset_sketch_width}"
+        f"_ghsd{gradus_hotset_sketch_depth}"
+        f"_ghdf{gradus_hotset_sample_decay_factor}.log"
+    )
+
+
+def make_ycsb_logfile_name_template(
+    *,
+    protocol: str,
+    host_num: int,
+    partition_num: int,
+    worker_num: int,
+    query_type: str,
+    read_only_ratio: int,
+    read_write_ratio: int,
+    cross_ratio: int,
+    zipf_theta: float,
+    gradus_hotset_sample_probability: float,
+    gradus_hotset_window_ms: int,
+    gradus_hotset_heap_capacity: int,
+    gradus_hotset_size: int,
+    gradus_hotset_sketch_width: int,
+    gradus_hotset_sketch_depth: int,
+    gradus_hotset_sample_decay_factor: float,
+) -> Template:
+    return Template(
+        f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
+        f"_ro{read_only_ratio}_rw{read_write_ratio}_co{cross_ratio}_z{zipf_theta}"
         f"_ghsp{gradus_hotset_sample_probability}"
         f"_ghwm{gradus_hotset_window_ms}"
         f"_ghhc{gradus_hotset_heap_capacity}"

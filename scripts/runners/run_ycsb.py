@@ -1,6 +1,4 @@
-import sys
-from string import Template
-
+from ..common import make_ycsb_logfile_name_template
 from .utilities import launch_processes
 
 
@@ -75,16 +73,23 @@ def run_ycsb(
 
     logfile_dir = "results/logs/ycsb/"
 
-    logfile_name = Template(
-        f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
-        f"_ro{read_only_ratio}_rw{read_write_ratio}_co{cross_ratio}_z{zipf_theta}"
-        f"_ghsp{gradus_hotset_sample_probability}"
-        f"_ghwm{gradus_hotset_window_ms}"
-        f"_ghhc{gradus_hotset_heap_capacity}"
-        f"_ghs{gradus_hotset_heap_capacity * host_num}"
-        f"_ghsw{gradus_hotset_sketch_width}"
-        f"_ghsd{gradus_hotset_sketch_depth}"
-        f"_ghdf{gradus_hotset_sample_decay_factor}.log"
+    logfile_name = make_ycsb_logfile_name_template(
+        protocol=protocol,
+        host_num=host_num,
+        partition_num=partition_num,
+        worker_num=worker_num,
+        query_type=query_type,
+        read_only_ratio=read_only_ratio,
+        read_write_ratio=read_write_ratio,
+        cross_ratio=cross_ratio,
+        zipf_theta=zipf_theta,
+        gradus_hotset_sample_probability=gradus_hotset_sample_probability,
+        gradus_hotset_window_ms=gradus_hotset_window_ms,
+        gradus_hotset_heap_capacity=gradus_hotset_heap_capacity,
+        gradus_hotset_size=gradus_hotset_heap_capacity * host_num,
+        gradus_hotset_sketch_width=gradus_hotset_sketch_width,
+        gradus_hotset_sketch_depth=gradus_hotset_sketch_depth,
+        gradus_hotset_sample_decay_factor=gradus_hotset_sample_decay_factor,
     )
 
     launch_processes(

@@ -35,14 +35,6 @@ BASE_MATRIX = {
         (8, 2),
     ],
     "gradus_hotset_sample_probability": [
-        # 0.0,
-        # 0.01,
-        # 0.05,
-        # 0.1,
-        # 0.15,
-        # 0.25,
-        # 0.5,
-        # 0.8,
         1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
@@ -50,9 +42,9 @@ BASE_MATRIX = {
         # (8192, 16384),
         # (32768, 65536),
         # (65536, 131072),
-        # (131072, 262144),
+        (131072, 262144),
         # (262144, 524288),
-        (524288, 1048576),
+        # (524288, 1048576),
         # (1048576, 2097152),
     ],
     "protocol": [
@@ -75,31 +67,39 @@ BASE_YCSB_ARGS = {
     **BASE_ARGS,
     "query_type": "rmw",
     "read_only_ratio": 0,
-    "cross_ratio": 70,
+    "cross_ratio": 90,
     "zipf_theta": 0.99,
-    "num_key": 50000,
+    "num_key": 100000,
 }
 
 TPCC_MATRIX = {
     **BASE_MATRIX,
     ("neworder_remote_ratio", "payment_remote_ratio"): [
-        # (0, 0),
-        # (10, 15),
-        # (20, 30),
-        # (30, 45),
-        # (40, 60),
-        # (50, 75),
-        (60, 90),
+        (0, 0),
+        (1, 15),
+        (10, 30),
+        (30, 45),
+        (50, 60),
+        (70, 75),
+        (90, 90),
     ],
 }
 
 YCSB_MATRIX = {
     **BASE_MATRIX,
+    "zipf_theta": [
+        0.3,
+        0.5,
+        0.7,
+        0.8,
+        0.9,
+        0.95,
+        0.99,
+    ],
     "read_write_ratio": [
         10,
-        # 50,
-        # 90,
-        # 100,
+        50,
+        90,
     ],
 }
 
