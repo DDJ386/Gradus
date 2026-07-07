@@ -99,14 +99,10 @@ struct NewOrderQuery {
                 this->INFO[i].OL_I_ID = 0;
             }
 
-            // TODO: The method for generating cross-partition here does not comply
-            // with the TPCC specification, need to be fixed.
-
-            // The first supplying warehouse number (OL_SUPPLY_W_ID) is selected
-            // as the home warehouse 90% of the time and as a remote warehouse
-            // 10% of the time.
-            if (i == 0 && random.uniform_dist(1, 100) <= context.newOrderCrossPartitionProbability
-                && context.partition_num > 1) {
+            // A supplying warehouse number (OL_SUPPLY_W_ID) is selected as the
+            // home warehouse 99% of the time and as a remote warehouse 1% of the
+            // time.
+            if (random.uniform_dist(1, 100) <= context.newOrderCrossPartitionProbability && context.partition_num > 1) {
                 // Select a remote warehouse that is different from the home warehouse
                 int32_t OL_SUPPLY_W_ID = random.uniform_dist(1, context.partition_num - 1);
                 if (OL_SUPPLY_W_ID >= W_ID) {

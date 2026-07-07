@@ -7,7 +7,7 @@ from .runners.utilities import kill_exps, clear_cxl_memory
 
 
 BASE_ARGS = {
-    "partition_num": 32,
+    "partition_num": 16,
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
@@ -76,7 +76,7 @@ BASE_YCSB_ARGS = {
     "query_type": "rmw",
     "read_only_ratio": 0,
     "cross_ratio": 70,
-    "zipf_theta": 0.7,
+    "zipf_theta": 0.99,
     "num_key": 50000,
 }
 

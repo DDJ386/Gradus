@@ -33,7 +33,7 @@ class Context : public star::Context {
 
     //   std::size_t getGranule(std::size_t key) { return key;}
 
-    int newOrderCrossPartitionProbability = 10; // out of 100
+    int newOrderCrossPartitionProbability = 1;  // out of 100
     int paymentCrossPartitionProbability = 15;  // out of 100
 
     int32_t get_partition_id(int32_t W_ID) const { return W_ID - 1; }
