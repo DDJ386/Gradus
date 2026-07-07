@@ -456,15 +456,6 @@ template <class Database> class GradusHotOccCold2PL {
         return false;
     }
 
-    template <class Metadata>
-    bool lock_unlocked_row(TransactionType& txn, Metadata& metadata, std::unique_lock<Metadata>& latch) {
-        if (wait_until_unlocked(txn, metadata, latch)) {
-            return true;
-        }
-        CHECK(metadata.try_lock_row());
-        return false;
-    }
-
     bool lock_prepared_target(TransactionType& txn, const LockTarget& target) {
         auto& rw_key = lock_target_key(txn, target);
         if (rw_key.get_write_lock_bit()) {
@@ -477,9 +468,18 @@ template <class Database> class GradusHotOccCold2PL {
         }
 
         std::unique_lock hot_latch(hot_entry->hot_metadata());
-        if (lock_unlocked_row(txn, hot_entry->hot_metadata(), hot_latch)) {
+        if (wait_until_unlocked(txn, hot_entry->hot_metadata(), hot_latch)) {
             return true;
         }
+        if (!hot_entry->hot_metadata().is_valid()) {
+            txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
+            return true;
+        }
+        if (!hot_entry->hot_metadata().has_ownership(this->context.coordinator_id)) {
+            txn.set_abort_source(GradusHotOccCold2PLAbortSource::OWNERSHIP);
+            return true;
+        }
+        CHECK(hot_entry->hot_metadata().try_lock_row());
         rw_key.set_write_lock_bit();
         mark_matching_read_key_write_locked(txn, rw_key);
         return false;

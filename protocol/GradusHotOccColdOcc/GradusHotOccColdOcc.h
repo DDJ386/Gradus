@@ -449,15 +449,6 @@ template <class Database> class GradusHotOccColdOcc {
         return false;
     }
 
-    template <class Metadata>
-    bool lock_unlocked_row(TransactionType& txn, Metadata& metadata, std::unique_lock<Metadata>& latch) {
-        if (wait_until_unlocked(txn, metadata, latch)) {
-            return true;
-        }
-        CHECK(metadata.try_lock_row());
-        return false;
-    }
-
     bool prepare_lock_ownership(TransactionType& txn, const LockTarget& target,
                                 std::vector<std::unique_ptr<Message>>& messages) {
         if (txn.has_abort_source()) {
@@ -523,6 +514,10 @@ template <class Database> class GradusHotOccColdOcc {
                 if (wait_until_unlocked(txn, lmeta, lg)) {
                     return false;
                 }
+                if (!lmeta.is_valid() || lmeta.get_pending() != 0 || !lmeta.has_ownership(coordinator_id)
+                    || lmeta.ownership_count() != 1) {
+                    return false;
+                }
                 lmeta.set_exclusive();
                 return true;
             }
@@ -531,6 +526,9 @@ template <class Database> class GradusHotOccColdOcc {
                     return false;
                 }
                 if (wait_until_unlocked(txn, lmeta, lg)) {
+                    return false;
+                }
+                if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.ownership_count() != 0) {
                     return false;
                 }
                 lmeta.set_ownership(coordinator_id);
@@ -609,9 +607,18 @@ template <class Database> class GradusHotOccColdOcc {
         if (rw_key.get_hot_entry() != nullptr) {
             auto* hot_entry = rw_key.get_hot_entry();
             std::unique_lock hot_latch(hot_entry->hot_metadata());
-            if (lock_unlocked_row(txn, hot_entry->hot_metadata(), hot_latch)) {
+            if (wait_until_unlocked(txn, hot_entry->hot_metadata(), hot_latch)) {
                 return true;
             }
+            if (!hot_entry->hot_metadata().is_valid()) {
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::READ_VALIDATION);
+                return true;
+            }
+            if (!hot_entry->hot_metadata().has_ownership(this->context.coordinator_id)) {
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
+                return true;
+            }
+            CHECK(hot_entry->hot_metadata().try_lock_row());
             rw_key.set_write_lock_bit();
             mark_matching_read_key_write_locked(txn, rw_key);
             return false;
@@ -639,9 +646,22 @@ template <class Database> class GradusHotOccColdOcc {
                 txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
                 return true;
             }
-            if (lock_unlocked_row(txn, lmeta, lg)) {
+            if (wait_until_unlocked(txn, lmeta, lg)) {
                 return true;
             }
+            if (!lmeta.is_valid()) {
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::READ_VALIDATION);
+                return true;
+            }
+            if (!(lmeta.ownership_count() == 1 && lmeta.has_ownership(this->context.coordinator_id)
+                  && lmeta.is_exclusive())) {
+                DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                           << " because prepared local ownership was lost after waiting for table_id: " << table_id
+                           << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
+                return true;
+            }
+            CHECK(lmeta.try_lock_row());
             rw_key.set_tid(lmeta.load_tid());
         } else {
             auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
@@ -657,9 +677,21 @@ template <class Database> class GradusHotOccColdOcc {
                 txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
                 return true;
             }
-            if (lock_unlocked_row(txn, rmeta, lg)) {
+            if (wait_until_unlocked(txn, rmeta, lg)) {
                 return true;
             }
+            if (!rmeta.is_valid()) {
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::READ_VALIDATION);
+                return true;
+            }
+            if (rmeta.get_ownership() != GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
+                DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                           << " because prepared remote ownership was lost after waiting for table_id: " << table_id
+                           << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+                txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
+                return true;
+            }
+            CHECK(rmeta.try_lock_row());
             rw_key.set_tid(rmeta.load_tid());
         }
 
