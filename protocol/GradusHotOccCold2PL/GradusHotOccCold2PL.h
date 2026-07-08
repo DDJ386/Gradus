@@ -105,6 +105,7 @@ template <class Database> class GradusHotOccCold2PL {
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 Message& removeMessage = *messages[primary_node_id];
                 txn.pendingResponses++;
+                txn.distributed_transaction = true;
                 txn.network_size += GradusHotOccCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
             }
         }
@@ -549,6 +550,7 @@ template <class Database> class GradusHotOccCold2PL {
             if (!partitioner.has_master_partition(partitionId)) {
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 txn.pendingResponses++;
+                txn.distributed_transaction = true;
                 Message& requestMessage = *messages[primary_node_id];
                 insertKey.set_hotset_sample_bit();
                 txn.network_size +=
@@ -890,6 +892,7 @@ template <class Database> class GradusHotOccCold2PL {
                     std::size_t primary_node_id = partitioner.master_coordinator(table->partitionID());
                     Message& removeMessage = *messages[primary_node_id];
                     txn.pendingResponses++;
+                    txn.distributed_transaction = true;
                     deleteKey.set_hotset_sample_bit();
                     txn.network_size += GradusHotOccCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
                 }
@@ -943,6 +946,7 @@ template <class Database> class GradusHotOccCold2PL {
             std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
             Message& removeMessage = *messages[primary_node_id];
             txn.pendingResponses++;
+            txn.distributed_transaction = true;
             deleteKey.set_hotset_sample_bit();
             txn.network_size += GradusHotOccCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
             write_back_timer.end();

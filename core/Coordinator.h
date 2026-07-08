@@ -217,7 +217,7 @@ class Coordinator {
                  total_abort_insert = 0, total_abort_delete = 0, total_abort_ownership = 0, total_local = 0,
                  total_si_in_serializable = 0, total_network_size = 0, total_local_access = 0,
                  total_local_cxl_access = 0, total_remote_access = 0, total_remote_access_with_req = 0,
-                 total_data_move_in = 0, total_data_move_out = 0;
+                 total_data_move_in = 0, total_data_move_out = 0, total_distributed_transaction = 0;
         int count = 0;
 
         do {
@@ -225,7 +225,7 @@ class Coordinator {
 
             uint64_t n_commit = 0, n_abort_no_retry = 0, n_abort_lock = 0, n_abort_insert = 0, n_abort_delete = 0,
                      n_abort_ownership = 0, n_abort_read_validation = 0, n_local = 0, n_si_in_serializable = 0,
-                     n_network_size = 0;
+                     n_network_size = 0, n_distributed_transaction = 0;
             uint64_t total_persistence_latency = 0;
             uint64_t total_txn_latency = 0;
             uint64_t total_queued_lock_latency = 0;
@@ -318,6 +318,9 @@ class Coordinator {
                 n_network_size += workers[i]->n_network_size.load();
                 workers[i]->n_network_size.store(0);
 
+                n_distributed_transaction += workers[i]->n_distributed_transaction.load();
+                workers[i]->n_distributed_transaction.store(0);
+
                 total_persistence_latency += workers[i]->last_window_persistence_latency.load();
                 total_txn_latency += workers[i]->last_window_txn_latency.load();
                 total_queued_lock_latency += workers[i]->last_window_queued_lock_req_latency.load();
@@ -352,6 +355,8 @@ class Coordinator {
                                      + n_abort_insert + n_abort_delete + n_abort_ownership;
             const auto avg_local_work_time = n_total_txn == 0 ? 0.0 : 1.0 * total_local_work_time / n_total_txn;
             const auto avg_remote_work_time = n_total_txn == 0 ? 0.0 : 1.0 * total_remote_work_time / n_total_txn;
+            const auto distributed_transaction_rate =
+                n_commit == 0 ? 0.0 : 100.0 * n_distributed_transaction / n_commit;
 
             LOG(INFO) << "commit: " << n_commit << " abort: "
                       << n_total_txn - n_commit
@@ -368,6 +373,8 @@ class Coordinator {
                       << ", avg message_wait: " << avg_remote_work_time << " us"
                       << ", network size: " << n_network_size
                       << ", avg network size: " << 1.0 * n_network_size / n_commit
+                      << ", distributed_transaction: " << n_distributed_transaction << " ("
+                      << distributed_transaction_rate << "%)"
                       << ", si_in_serializable: " << n_si_in_serializable << " "
                       << 100.0 * n_si_in_serializable / n_commit << " %"
                       << ", local: " << 100.0 * n_local / n_commit << " %"
@@ -398,6 +405,7 @@ class Coordinator {
                 total_local += n_local;
                 total_si_in_serializable += n_si_in_serializable;
                 total_network_size += n_network_size;
+                total_distributed_transaction += n_distributed_transaction;
                 total_local_access += n_local_access;
                 total_local_cxl_access += n_local_cxl_access;
                 total_remote_access += n_remote_access;
@@ -413,12 +421,17 @@ class Coordinator {
         double total_abort = total_abort_no_retry + total_abort_lock + total_abort_read_validation + total_abort_insert
                              + total_abort_delete + total_abort_ownership;
         double abort_rate = (total_abort) / (total_commit + total_abort + 0.0);
+        const auto average_distributed_transaction = 1.0 * total_distributed_transaction / count;
+        const auto distributed_transaction_rate =
+            total_commit == 0 ? 0.0 : 100.0 * total_distributed_transaction / total_commit;
         LOG(INFO) << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
                   << 1.0 * total_abort_no_retry / count << "/" << 1.0 * total_abort_lock / count << "/"
                   << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_insert / count << "/"
                   << 1.0 * total_abort_delete / count << "/" << 1.0 * total_abort_ownership / count
                   << "), abort_rate: " << abort_rate << ", network size: " << total_network_size
                   << ", avg network size: " << 1.0 * total_network_size / total_commit
+                  << ", distributed_transaction: " << average_distributed_transaction << " ("
+                  << distributed_transaction_rate << "%)"
                   << ", si_in_serializable: " << total_si_in_serializable << " "
                   << 100.0 * total_si_in_serializable / total_commit << " %"
                   << ", local: " << 100.0 * total_local / total_commit << " %"

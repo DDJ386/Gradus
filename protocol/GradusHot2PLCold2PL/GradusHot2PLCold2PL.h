@@ -105,6 +105,7 @@ template <class Database> class GradusHot2PLCold2PL {
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 Message& removeMessage = *messages[primary_node_id];
                 txn.pendingResponses++;
+                txn.distributed_transaction = true;
                 txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
             }
         }
@@ -420,6 +421,7 @@ template <class Database> class GradusHot2PLCold2PL {
             if (!partitioner.has_master_partition(partitionId)) {
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 txn.pendingResponses++;
+                txn.distributed_transaction = true;
                 Message& requestMessage = *messages[primary_node_id];
                 insertKey.set_hotset_sample_bit();
                 txn.network_size +=
@@ -507,6 +509,7 @@ template <class Database> class GradusHot2PLCold2PL {
 
                 if (!has_exclusive_ownership) {
                     txn.pendingResponses++;
+                    txn.distributed_transaction = true;
                     DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                                << ", pendingResponses: " << txn.pendingResponses;
                     std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
@@ -570,6 +573,7 @@ template <class Database> class GradusHot2PLCold2PL {
                     }
                     if (lmeta.is_exclusive()) {
                         txn.pendingResponses++;
+                        txn.distributed_transaction = true;
                         DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                                    << ", pendingResponses: " << txn.pendingResponses;
                         std::size_t owner = lmeta.get_owner();
@@ -592,6 +596,7 @@ template <class Database> class GradusHot2PLCold2PL {
                     }
                     if (!lmeta.has_ownership(this->context.coordinator_id) || lmeta.ownership_count() > 1) {
                         txn.pendingResponses++;
+                        txn.distributed_transaction = true;
                         DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                                    << ", pendingResponses: " << txn.pendingResponses;
 
@@ -951,6 +956,7 @@ template <class Database> class GradusHot2PLCold2PL {
                     std::size_t primary_node_id = partitioner.master_coordinator(table->partitionID());
                     Message& removeMessage = *messages[primary_node_id];
                     txn.pendingResponses++;
+                    txn.distributed_transaction = true;
                     deleteKey.set_hotset_sample_bit();
                     txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
                 }
@@ -1004,6 +1010,7 @@ template <class Database> class GradusHot2PLCold2PL {
             std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
             Message& removeMessage = *messages[primary_node_id];
             txn.pendingResponses++;
+            txn.distributed_transaction = true;
             deleteKey.set_hotset_sample_bit();
             txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
             write_back_timer.end();

@@ -49,6 +49,12 @@ class Worker {
         last_window_remote_work_time.fetch_add(remote_work_time);
     }
 
+    template <class Transaction> void record_committed_transaction_stats(const Transaction& txn) {
+        if (txn.distributed_transaction) {
+            n_distributed_transaction.fetch_add(1);
+        }
+    }
+
     template <class Transaction> void record_transaction_runtime_stats(Transaction& txn) {
         record_transaction_runtime_stats(txn.get_local_work_time(), txn.get_remote_work_time());
     }
@@ -57,7 +63,8 @@ class Worker {
     std::size_t coordinator_id;
     std::size_t id;
     std::atomic<uint64_t> n_commit, n_abort_no_retry, n_abort_lock, n_abort_read_validation, n_abort_insert,
-        n_abort_delete, n_abort_ownership, n_local, n_si_in_serializable, n_network_size;
+        n_abort_delete, n_abort_ownership, n_local, n_si_in_serializable, n_network_size,
+        n_distributed_transaction{0};
 
     std::atomic<uint64_t> n_failed_write_lock{0}, n_failed_read_lock{0}, n_failed_no_cmd{0}, n_failed_cmd_not_ready{0};
 

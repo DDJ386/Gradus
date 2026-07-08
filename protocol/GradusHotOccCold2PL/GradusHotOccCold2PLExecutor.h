@@ -218,6 +218,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                 txn.scanSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_scan_request_message(
                     *(this->messages[coordinatorID]), *table, min_key, max_key, limit, key_offset);
+                txn.distributed_transaction = true;
                 return true;
             }
             DCHECK(false) << "Should never reach here.";
@@ -684,6 +685,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                     db.global_total_commit.fetch_add(1);
 
                     n_commit.fetch_add(1);
+                    record_committed_transaction_stats(*transaction);
                     if (transaction->si_in_serializable) {
                         n_si_in_serializable.fetch_add(1);
                     }

@@ -158,6 +158,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                         db.global_total_commit.fetch_add(1);
 
                         n_commit.fetch_add(1);
+                        record_committed_transaction_stats(*transaction);
                         if (transaction->si_in_serializable) {
                             n_si_in_serializable.fetch_add(1);
                         }
