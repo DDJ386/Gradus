@@ -713,8 +713,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Worker {
                     record_abort(*transaction);
 
                     if (context.sleep_on_retry) {
-                        std::this_thread::sleep_for(
-                            std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
+                        sleep_for(random.uniform_dist(0, context.sleep_time));
                     }
                     random.set_seed(last_seed);
                     retry_transaction = true;
@@ -729,7 +728,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Worker {
                 record_abort(*transaction);
 
                 if (context.sleep_on_retry) {
-                    std::this_thread::sleep_for(std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
+                    sleep_for(random.uniform_dist(0, context.sleep_time));
                 }
 
                 random.set_seed(last_seed);
@@ -840,6 +839,20 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Worker {
         }
         CHECK(partitioner->has_master_partition(partition_id));
         return partition_id;
+    }
+
+    void sleep_for(uint64_t sleep_time_us) {
+        const auto sleep_time = std::chrono::microseconds(sleep_time_us);
+        const auto sleep_until = std::chrono::steady_clock::now() + sleep_time;
+        while (std::chrono::steady_clock::now() < sleep_until) {
+            process_request();
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= sleep_until) {
+                break;
+            }
+            const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(sleep_until - now);
+            std::this_thread::sleep_for(std::chrono::microseconds(1));
+        }
     }
 
     void handle_hotset_rebuild_if_needed() {
