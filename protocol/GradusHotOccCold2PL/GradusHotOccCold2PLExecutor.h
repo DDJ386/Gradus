@@ -698,6 +698,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                     auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
                                        std::chrono::steady_clock::now() - transaction->startTime)
                                        .count();
+                    last_window_txn_latency.fetch_add(latency);
 
                     // sample committed transaction for hotset
                     sample_committed_transaction(*transaction);

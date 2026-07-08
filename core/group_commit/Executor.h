@@ -130,6 +130,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                             auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
                                                std::chrono::steady_clock::now() - transaction->startTime)
                                                .count();
+                            last_window_txn_latency.fetch_add(latency);
                             write_latency.add(latency);
                             if (transaction->distributed_transaction) {
                                 dist_latency.add(latency);

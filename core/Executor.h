@@ -172,6 +172,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                             std::chrono::duration_cast<std::chrono::microseconds>(
                                 std::chrono::steady_clock::now() - transaction->startTime)
                                 .count();
+                        last_window_txn_latency.fetch_add(latency);
                         percentile.add(latency);
                         if (transaction->distributed_transaction) {
                             dist_latency.add(latency);
