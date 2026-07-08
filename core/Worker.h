@@ -49,12 +49,6 @@ class Worker {
         last_window_remote_work_time.fetch_add(remote_work_time);
     }
 
-    template <class Transaction> void record_committed_transaction_stats(const Transaction& txn) {
-        if (txn.distributed_transaction) {
-            n_distributed_transaction.fetch_add(1);
-        }
-    }
-
     template <class Transaction> void record_transaction_runtime_stats(Transaction& txn) {
         record_transaction_runtime_stats(txn.get_local_work_time(), txn.get_remote_work_time());
     }

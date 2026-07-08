@@ -15,10 +15,7 @@ root.img
 root.img.manifest
 
 docs/
-results/logs
-results/figures
-results/profiler
-results/tracks
+results/
 
 qemu_log*.txt
 OVMF_VARS.fd
