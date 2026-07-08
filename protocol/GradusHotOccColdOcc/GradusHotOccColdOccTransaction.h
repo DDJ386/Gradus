@@ -553,6 +553,9 @@ class GradusHotOccColdOccTransaction {
 
         t_local_work.end();
         process_net_request();
+        if (this->has_abort_source()) {
+            ret = true;
+        }
         return ret;
     }
 

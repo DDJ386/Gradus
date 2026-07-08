@@ -352,21 +352,16 @@ template <class Database> class Gradus {
 
     // if any lock fails, return true, indicating abort
     bool acquire_write_locks(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+        (void)messages;
         ScopedTimer acquire_lock_timer([&](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
 
         auto& writeSet = txn.writeSet;
         auto& deleteSet = txn.deleteSet;
 
-        if (lock_set(txn, writeSet, messages) || lock_set(txn, deleteSet, messages)) {
+        if (check_prelocked_set(txn, writeSet) || check_prelocked_set(txn, deleteSet)) {
             if (!txn.has_abort_source()) {
                 txn.set_abort_source(GradusAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
             }
-            return true;
-        }
-
-        sync_messages(txn);
-
-        if (txn.has_abort_source()) {
             return true;
         }
 
@@ -509,6 +504,64 @@ template <class Database> class Gradus {
             return true;
         }
         insert_prepare_timer.end();
+
+        return false;
+    }
+
+    bool check_prelocked_set(TransactionType& txn, std::vector<GradusRWKey>& set) {
+        if (txn.has_abort_source()) {
+            return true;
+        }
+
+        for (auto& rw_key : set) {
+            if (rw_key.get_hot_entry() != nullptr) {
+                auto* hot_entry = rw_key.get_hot_entry();
+                std::shared_lock hot_latch(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().has_ownership(this->context.coordinator_id)) {
+                    txn.set_abort_source(GradusAbortSource::OWNERSHIP);
+                    return true;
+                }
+                if (!rw_key.get_write_lock_bit() || !hot_entry->hot_metadata().is_row_locked()) {
+                    txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_WRITE);
+                    return true;
+                }
+                rw_key.set_tid(hot_entry->hot_metadata().load_tid());
+                mark_matching_read_key_write_locked(txn, rw_key);
+                continue;
+            }
+
+            auto meta = rw_key.get_meta();
+            CHECK(meta != nullptr);
+
+            if (partitioner.has_master_partition(rw_key.get_partition_id())) {
+                auto& lmeta = *static_cast<GradusMetadataLocal*>(meta);
+                std::shared_lock lg(lmeta);
+                if (!(lmeta.ownership_count() == 1 && lmeta.has_ownership(this->context.coordinator_id)
+                      && lmeta.is_exclusive())) {
+                    txn.set_abort_source(GradusAbortSource::OWNERSHIP);
+                    return true;
+                }
+                if (!rw_key.get_write_lock_bit() || !lmeta.is_row_locked()) {
+                    txn.set_abort_source(GradusAbortSource::LOCK_COMMIT_LOCAL);
+                    return true;
+                }
+                rw_key.set_tid(lmeta.load_tid());
+            } else {
+                auto& rmeta = *static_cast<GradusMetadataRemote*>(meta);
+                std::shared_lock lg(rmeta);
+                if (rmeta.get_ownership() != GradusMetadataRemote::Ownership::EXCLUSIVE) {
+                    txn.set_abort_source(GradusAbortSource::OWNERSHIP);
+                    return true;
+                }
+                if (!rw_key.get_write_lock_bit() || !rmeta.is_row_locked()) {
+                    txn.set_abort_source(GradusAbortSource::LOCK_COMMIT_REMOTE);
+                    return true;
+                }
+                rw_key.set_tid(rmeta.load_tid());
+            }
+
+            mark_matching_read_key_write_locked(txn, rw_key);
+        }
 
         return false;
     }

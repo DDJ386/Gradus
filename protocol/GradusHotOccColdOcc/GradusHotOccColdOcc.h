@@ -227,8 +227,9 @@ template <class Database> class GradusHotOccColdOcc {
 
         commit_prepare_timer.end();
 
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
         commit_and_release_lock(txn, messages);
-
+        commit_work_timer.end();
         DLOG(INFO) << "Transaction " << txn.transaction_id << " committed successfully.";
         return true;
     }
@@ -355,21 +356,6 @@ template <class Database> class GradusHotOccColdOcc {
         ScopedTimer acquire_lock_timer([&](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
 
         auto lock_plan = build_lock_plan(txn);
-
-        for (auto& target : lock_plan) {
-            if (prepare_lock_ownership(txn, target, messages)) {
-                if (!txn.has_abort_source()) {
-                    txn.set_abort_source(GradusHotOccColdOccAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_OWNERSHIP);
-                }
-                return true;
-            }
-        }
-
-        sync_messages(txn);
-
-        if (txn.has_abort_source()) {
-            return true;
-        }
 
         for (auto& target : lock_plan) {
             if (lock_prepared_target(txn, target)) {
@@ -886,7 +872,6 @@ template <class Database> class GradusHotOccColdOcc {
     }
 
     void commit_and_release_lock(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
-        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
         txn.commit_tid = generate_tid(txn);
 
         auto& readSet = txn.readSet;

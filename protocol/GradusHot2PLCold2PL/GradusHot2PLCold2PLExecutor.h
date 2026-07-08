@@ -414,22 +414,6 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Worker {
             txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
             return false;
         }
-        if (table->tableID() == 9) {
-            LOG(INFO) << "Read local row for table_id: " << table->tableID() << ", partition_id: " << table->partitionID()
-                      << ", key: " << table->get_plain_key(key) << ", tid: " << lmeta.load_tid()
-                      << ", is_valid: " << lmeta.is_valid() << ", is_row_locked: " << lmeta.is_row_locked()
-                      << ", is_row_write_locked: " << lmeta.is_row_write_locked()
-                      << ", has_ownership: " << lmeta.has_ownership(this->coordinator_id)
-                      << ", ownership_count: " << lmeta.ownership_count()
-                      << ", is_exclusive: " << lmeta.is_exclusive() << ", pending: " << lmeta.get_pending() << ", address: " << src;
-            CHECK(lmeta.is_valid()) << "Read local row for table_id: " << table->tableID() << ", partition_id: " << table->partitionID()
-                                    << ", key: " << table->get_plain_key(key) << ", tid: " << lmeta.load_tid()
-                                    << ", is_valid: " << lmeta.is_valid() << ", is_row_locked: " << lmeta.is_row_locked()
-                                    << ", is_row_write_locked: " << lmeta.is_row_write_locked()
-                                    << ", has_ownership: " << lmeta.has_ownership(this->coordinator_id)
-                                    << ", ownership_count: " << lmeta.ownership_count()
-                                    << ", is_exclusive: " << lmeta.is_exclusive() << ", pending: " << lmeta.get_pending() << ", address: " << src;
-        }
         if (!lmeta.is_valid()) {
             txn.set_abort_source(GradusHot2PLCold2PLAbortSource::READ_VALIDATION);
             return false;

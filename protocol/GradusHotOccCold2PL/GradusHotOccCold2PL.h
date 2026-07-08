@@ -241,7 +241,9 @@ template <class Database> class GradusHotOccCold2PL {
 
         commit_prepare_timer.end();
 
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
         commit_and_release_lock(txn, messages);
+        commit_work_timer.end();
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " committed successfully.";
         return true;
@@ -626,7 +628,6 @@ template <class Database> class GradusHotOccCold2PL {
     }
 
     void commit_and_release_lock(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
-        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
         txn.commit_tid = generate_tid(txn);
 
         auto& readSet = txn.readSet;
@@ -648,8 +649,7 @@ template <class Database> class GradusHotOccCold2PL {
                     } else if (readKey.get_delete_request_bit()) {
                         commit_hot_delete(txn, readKey, table, messages);
                     } else {
-                        ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-                        readKey.get_hot_entry()->hot_metadata().unlock_row();
+                        CHECK(false);
                     }
                     readKey.clear_write_lock_bit();
                 }
@@ -662,29 +662,11 @@ template <class Database> class GradusHotOccCold2PL {
                 CHECK(meta != nullptr);
                 auto table = db.find_table(readKey.get_table_id(), readKey.get_partition_id());
                 if (readKey.get_write_request_bit()) {
-                    DLOG(INFO) << "Committing write for table_id: " << readKey.get_table_id()
-                               << ", partition_id: " << readKey.get_partition_id()
-                               << " for transaction " << txn.transaction_id
-                               << ", key: " << table->get_plain_key(readKey.get_key());
                     commit_cold_write(txn, readKey, table);
-                    DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed write for table_id: "
-                               << readKey.get_table_id() << ", partition_id: " << readKey.get_partition_id()
-                               << ", key: " << table->get_plain_key(readKey.get_key());
                 } else if (readKey.get_delete_request_bit()) {
-                    DLOG(INFO) << "Committing delete for table_id: " << readKey.get_table_id()
-                               << ", partition_id: " << readKey.get_partition_id()
-                               << " for transaction " << txn.transaction_id
-                               << ", key: " << table->get_plain_key(readKey.get_key());
                     commit_cold_delete(txn, readKey, table, messages);
                 } else {
-                    ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
-                    if (partitioner.has_master_partition(readKey.get_partition_id())) {
-                        auto& lmeta = *static_cast<GradusHotOccCold2PLMetadataLocal*>(meta);
-                        lmeta.unlock_row();
-                    } else {
-                        auto& rmeta = *static_cast<GradusHotOccCold2PLMetadataRemote*>(meta);
-                        rmeta.unlock_row();
-                    }
+                    CHECK(false);
                 }
                 readKey.clear_write_lock_bit();
             }

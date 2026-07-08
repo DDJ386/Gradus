@@ -245,7 +245,9 @@ template <class Database> class GradusHot2PLCold2PL {
 
         commit_prepare_timer.end();
 
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
         commit_and_release_lock(txn, messages);
+        commit_work_timer.end();
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " committed successfully.";
         return true;
@@ -372,22 +374,58 @@ template <class Database> class GradusHot2PLCold2PL {
     bool acquire_write_locks(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
         ScopedTimer acquire_lock_timer([&](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
 
-        auto& writeSet = txn.writeSet;
-        auto& deleteSet = txn.deleteSet;
+        // if (check_prelocked_set(txn, txn.writeSet) || check_prelocked_set(txn, txn.deleteSet)) {
+        //     CHECK(false);
+        //     if (!txn.has_abort_source()) {
+        //         txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+        //     }
+        //     return true;
+        // }
 
-        if (lock_set(txn, writeSet, messages) || lock_set(txn, deleteSet, messages)) {
-            if (!txn.has_abort_source()) {
-                txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
-            }
-            return true;
-        }
+        return false;
+    }
 
-        sync_messages(txn);
-
+    bool check_prelocked_set(TransactionType& txn, std::vector<GradusHot2PLCold2PLRWKey>& set) {
         if (txn.has_abort_source()) {
             return true;
         }
 
+        for (auto& rw_key : set) {
+            if (!rw_key.get_write_lock_bit()) {
+                txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                return true;
+            }
+
+            if (rw_key.get_hot_entry() != nullptr) {
+                auto* hot_entry = rw_key.get_hot_entry();
+                std::shared_lock hot_latch(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().is_row_write_locked()) {
+                    txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                    return true;
+                }
+                mark_matching_read_key_write_locked(txn, rw_key);
+                continue;
+            }
+
+            auto meta = rw_key.get_meta();
+            CHECK(meta != nullptr);
+            if (partitioner.has_master_partition(rw_key.get_partition_id())) {
+                auto& lmeta = *static_cast<GradusHot2PLCold2PLMetadataLocal*>(meta);
+                std::shared_lock lg(lmeta);
+                if (!lmeta.is_row_write_locked()) {
+                    txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                    return true;
+                }
+            } else {
+                auto& rmeta = *static_cast<GradusHot2PLCold2PLMetadataRemote*>(meta);
+                std::shared_lock lg(rmeta);
+                if (!rmeta.is_row_write_locked()) {
+                    txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                    return true;
+                }
+            }
+            mark_matching_read_key_write_locked(txn, rw_key);
+        }
         return false;
     }
 
@@ -692,7 +730,6 @@ template <class Database> class GradusHot2PLCold2PL {
     }
 
     void commit_and_release_lock(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
-        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
         txn.commit_tid = generate_tid(txn);
 
         auto& readSet = txn.readSet;
