@@ -2,6 +2,7 @@
 
 #include "common/CXLMemory.h"
 #include "common/Operation.h"
+#include "common/Time.h"
 #include "common/ValueBufferPool.h"
 #include "common/WALLogger.h"
 #include "core/Defs.h"
@@ -89,17 +90,25 @@ class GradusHotOccColdOccTransaction {
 
     virtual size_t get_local_work_time() { return local_work_time_us; }
 
+    virtual void record_allocate_value_buffer_time(uint64_t ns) { allocate_value_buffer_time_ns += ns; }
+
+    virtual size_t get_allocate_value_buffer_time_ns() { return allocate_value_buffer_time_ns; }
+
     virtual void record_commit_work_time(uint64_t us) { commit_work_time_us += us; }
 
     virtual size_t get_commit_work_time() { return commit_work_time_us; }
 
-    virtual void record_commit_write_back_time(uint64_t us) { commit_write_back_time_us += us; }
+    virtual void record_commit_write_back_time(uint64_t ns) { commit_write_back_time_ns += ns; }
 
-    virtual size_t get_commit_write_back_time() { return commit_write_back_time_us; }
+    virtual size_t get_commit_write_back_time() { return commit_write_back_time_ns / 1000; }
 
-    virtual void record_commit_unlock_time(uint64_t us) { commit_unlock_time_us += us; }
+    virtual size_t get_commit_write_back_time_ns() { return commit_write_back_time_ns; }
 
-    virtual size_t get_commit_unlock_time() { return commit_unlock_time_us; }
+    virtual void record_commit_unlock_time(uint64_t ns) { commit_unlock_time_ns += ns; }
+
+    virtual size_t get_commit_unlock_time() { return commit_unlock_time_ns / 1000; }
+
+    virtual size_t get_commit_unlock_time_ns() { return commit_unlock_time_ns; }
 
     virtual void set_stall_time(uint64_t us) { stall_time_us = us; }
 
@@ -153,9 +162,9 @@ class GradusHotOccColdOccTransaction {
         commit_acquire_lock_time_us = 0;
         read_validation_time_us = 0;
         insert_prepare_time_us = 0;
-        commit_unlock_time_us = 0;
+        commit_unlock_time_ns = 0;
         commit_work_time_us = 0;
-        commit_write_back_time_us = 0;
+        commit_write_back_time_ns = 0;
         remote_work_time_us = 0;
         commit_prepare_time_us = 0;
         commit_persistence_time_us = 0;
@@ -163,6 +172,7 @@ class GradusHotOccColdOccTransaction {
         local_work_time_us = 0;
         stall_time_us = 0;
         handle_request_time_us = 0;
+        allocate_value_buffer_time_ns = 0;
     }
 
     virtual void reset_query() = 0;
@@ -600,6 +610,7 @@ class GradusHotOccColdOccTransaction {
     }
 
     void* allocate_value_buffer(std::size_t table_id, std::size_t partition_id) {
+        ScopedTimerNs timer([&, this](uint64_t ns) { this->record_allocate_value_buffer_time(ns); });
         auto* table = get_table(table_id, partition_id);
         CHECK(table != nullptr);
         const auto value_size = table->value_size();
@@ -661,9 +672,9 @@ class GradusHotOccColdOccTransaction {
     size_t commit_acquire_lock_time_us = 0;
     size_t read_validation_time_us = 0;
     size_t insert_prepare_time_us = 0;
-    size_t commit_unlock_time_us = 0;
+    size_t commit_unlock_time_ns = 0;
     size_t commit_work_time_us = 0;
-    size_t commit_write_back_time_us = 0;
+    size_t commit_write_back_time_ns = 0;
     size_t remote_work_time_us = 0;
     size_t commit_prepare_time_us = 0;
     size_t commit_persistence_time_us = 0;
@@ -671,6 +682,7 @@ class GradusHotOccColdOccTransaction {
     size_t local_work_time_us = 0;
     size_t stall_time_us = 0;
     size_t handle_request_time_us = 0;
+    size_t allocate_value_buffer_time_ns = 0;
     size_t n_abort = 0;
 
     // Some of the following variables are used by other protocols in the project, while others I'm

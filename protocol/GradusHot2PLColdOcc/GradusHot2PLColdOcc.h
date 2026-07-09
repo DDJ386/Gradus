@@ -212,6 +212,7 @@ template <class Database> class GradusHot2PLColdOcc {
         DLOG(INFO) << "Trying to commit transaction " << txn.transaction_id;
 
         if (acquire_write_locks(txn, messages)) {
+            commit_prepare_timer.end();
             abort(txn, messages);
             return false;
         }
@@ -219,6 +220,7 @@ template <class Database> class GradusHot2PLColdOcc {
         DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired all locks.";
 
         if (validate_read_set(txn, messages)) {
+            commit_prepare_timer.end();
             abort(txn, messages);
             return false;
         }
@@ -853,7 +855,7 @@ template <class Database> class GradusHot2PLColdOcc {
             }
 
             if (readKey.get_hot_entry() != nullptr) {
-                ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+                ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
                 readKey.get_hot_entry()->hot_metadata().unlock_row();
                 readKey.clear_write_lock_bit();
                 continue;
@@ -861,7 +863,7 @@ template <class Database> class GradusHot2PLColdOcc {
 
             auto meta = readKey.get_meta();
             CHECK(meta != nullptr);
-            ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             if (partitioner.has_master_partition(readKey.get_partition_id())) {
                 auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta);
                 lmeta.unlock_row();
@@ -938,7 +940,7 @@ template <class Database> class GradusHot2PLColdOcc {
 
             if (partitioner.has_master_partition(partitionId)) {
                 auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta);
-                ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+                ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
                 lmeta.store_tid(txn.commit_tid);
                 lmeta.set_valid(true);
                 auto row_data = table->search_value(key);
@@ -948,7 +950,7 @@ template <class Database> class GradusHot2PLColdOcc {
             } else {
                 auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta);
 
-                ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+                ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
                 const void* row_data = nullptr;
                 table->update(key, insertKey.get_value(),
                               [&](const void*, const void* current_value) { row_data = current_value; });
@@ -978,12 +980,12 @@ template <class Database> class GradusHot2PLColdOcc {
         CHECK(data != nullptr);
 
         {
-            ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             std::memcpy(data, writeKey.get_value(), table->value_size());
             GradusHot2PLColdOccHelper::clwb(data, table->value_size());
         }
         {
-            ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             auto& hot_metadata = hot_entry->hot_metadata();
             std::unique_lock hot_latch(hot_metadata);
             hot_metadata.set_valid(true);
@@ -1006,14 +1008,14 @@ template <class Database> class GradusHot2PLColdOcc {
 
             CHECK(lmeta.is_row_locked());
 
-            ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             const void* row_data = nullptr;
             table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
             CHECK(row_data != nullptr);
             GradusHot2PLColdOccHelper::clwb(row_data, table->value_size());
             write_back_timer.end();
 
-            ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             lmeta.store_tid(txn.commit_tid);
             lmeta.unlock_row();
             unlock_timer.end();
@@ -1024,14 +1026,14 @@ template <class Database> class GradusHot2PLColdOcc {
 
             CHECK(rmeta.is_row_locked());
 
-            ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             const void* row_data = nullptr;
             table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
             CHECK(row_data != nullptr);
             GradusHot2PLColdOccHelper::clwb(row_data, table->value_size());
             write_back_timer.end();
 
-            ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             rmeta.store_tid(txn.commit_tid);
             rmeta.unlock_row();
             unlock_timer.end();
@@ -1046,7 +1048,7 @@ template <class Database> class GradusHot2PLColdOcc {
         CHECK(hot_entry->hot_metadata().is_row_locked());
 
         {
-            ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             hot_entry->value = nullptr;
 
             auto key = deleteKey.get_key();
@@ -1074,7 +1076,7 @@ template <class Database> class GradusHot2PLColdOcc {
             }
         }
         {
-            ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             auto& hot_metadata = hot_entry->hot_metadata();
             std::unique_lock hot_latch(hot_metadata);
             hot_metadata.set_valid(false);
@@ -1095,13 +1097,13 @@ template <class Database> class GradusHot2PLColdOcc {
             CHECK(data != nullptr);
             auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta);
 
-            ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             table->remove(key);
             context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHot2PLColdOccMetadataLocal), CXLCCType::SWcc);
             context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
             write_back_timer.end();
 
-            ScopedTimer unlock_timer([&](uint64_t us) { txn.record_commit_unlock_time(us); });
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             lmeta.set_valid(false);
             lmeta.store_tid(txn.commit_tid);
             lmeta.unlock_row();
@@ -1113,7 +1115,7 @@ template <class Database> class GradusHot2PLColdOcc {
             auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta);
             CHECK(rmeta.is_row_locked());
 
-            ScopedTimer write_back_timer([&](uint64_t us) { txn.record_commit_write_back_time(us); });
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             rmeta.set_valid(false);
             rmeta.unlock_row();
             table->remove(key);
@@ -1149,8 +1151,6 @@ template <class Database> class GradusHot2PLColdOcc {
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {
-        ScopedTimer remote_timer([&](uint64_t us) { txn.record_remote_work_time(us); });
-
         DLOG(INFO) << "Flushing messages for transaction " << txn.transaction_id;
         txn.message_flusher();
         if (wait_response && txn.pendingResponses > 0) {

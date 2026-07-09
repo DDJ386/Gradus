@@ -218,6 +218,12 @@ class Coordinator {
                  total_si_in_serializable = 0, total_local_access = 0, total_local_cxl_access = 0,
                  total_remote_access = 0, total_remote_access_with_req = 0, total_data_move_in = 0,
                  total_data_move_out = 0, total_distributed_transaction = 0;
+        uint64_t total_gradus_commit_acquire_lock_time = 0, total_gradus_read_validation_time = 0,
+                 total_gradus_insert_prepare_time = 0, total_gradus_commit_work_time = 0,
+                 total_gradus_commit_write_back_time_ns = 0, total_gradus_commit_unlock_time_ns = 0,
+                 total_gradus_commit_prepare_time = 0, total_gradus_commit_persistence_time = 0,
+                 total_gradus_commit_replication_time = 0, total_gradus_stall_time = 0,
+                 total_gradus_handle_request_time = 0, total_gradus_allocate_value_buffer_time_ns = 0;
         int count = 0;
 
         do {
@@ -230,6 +236,18 @@ class Coordinator {
             uint64_t total_txn_latency = 0;
             uint64_t total_local_work_time = 0;
             uint64_t total_remote_work_time = 0;
+            uint64_t window_gradus_commit_acquire_lock_time = 0;
+            uint64_t window_gradus_read_validation_time = 0;
+            uint64_t window_gradus_insert_prepare_time = 0;
+            uint64_t window_gradus_commit_work_time = 0;
+            uint64_t window_gradus_commit_write_back_time_ns = 0;
+            uint64_t window_gradus_commit_unlock_time_ns = 0;
+            uint64_t window_gradus_commit_prepare_time = 0;
+            uint64_t window_gradus_commit_persistence_time = 0;
+            uint64_t window_gradus_commit_replication_time = 0;
+            uint64_t window_gradus_stall_time = 0;
+            uint64_t window_gradus_handle_request_time = 0;
+            uint64_t window_gradus_allocate_value_buffer_time_ns = 0;
             uint64_t n_local_access = 0, n_local_cxl_access = 0, n_remote_access = 0, n_remote_access_with_req = 0;
             uint64_t n_data_move_in = 0, n_data_move_out = 0;
             uint64_t n_gradus_abort_lock_hotset_read = 0, n_gradus_abort_lock_hotset_write = 0,
@@ -325,6 +343,45 @@ class Coordinator {
                 total_remote_work_time += workers[i]->last_window_remote_work_time.load();
                 workers[i]->last_window_remote_work_time.store(0);
 
+                window_gradus_commit_acquire_lock_time +=
+                    workers[i]->last_window_gradus_commit_acquire_lock_time.load();
+                workers[i]->last_window_gradus_commit_acquire_lock_time.store(0);
+
+                window_gradus_read_validation_time += workers[i]->last_window_gradus_read_validation_time.load();
+                workers[i]->last_window_gradus_read_validation_time.store(0);
+
+                window_gradus_insert_prepare_time += workers[i]->last_window_gradus_insert_prepare_time.load();
+                workers[i]->last_window_gradus_insert_prepare_time.store(0);
+
+                window_gradus_commit_work_time += workers[i]->last_window_gradus_commit_work_time.load();
+                workers[i]->last_window_gradus_commit_work_time.store(0);
+
+                window_gradus_commit_write_back_time_ns +=
+                    workers[i]->last_window_gradus_commit_write_back_time_ns.load();
+                workers[i]->last_window_gradus_commit_write_back_time_ns.store(0);
+
+                window_gradus_commit_unlock_time_ns += workers[i]->last_window_gradus_commit_unlock_time_ns.load();
+                workers[i]->last_window_gradus_commit_unlock_time_ns.store(0);
+
+                window_gradus_commit_prepare_time += workers[i]->last_window_gradus_commit_prepare_time.load();
+                workers[i]->last_window_gradus_commit_prepare_time.store(0);
+
+                window_gradus_commit_persistence_time += workers[i]->last_window_gradus_commit_persistence_time.load();
+                workers[i]->last_window_gradus_commit_persistence_time.store(0);
+
+                window_gradus_commit_replication_time += workers[i]->last_window_gradus_commit_replication_time.load();
+                workers[i]->last_window_gradus_commit_replication_time.store(0);
+
+                window_gradus_stall_time += workers[i]->last_window_gradus_stall_time.load();
+                workers[i]->last_window_gradus_stall_time.store(0);
+
+                window_gradus_handle_request_time += workers[i]->last_window_gradus_handle_request_time.load();
+                workers[i]->last_window_gradus_handle_request_time.store(0);
+
+                window_gradus_allocate_value_buffer_time_ns +=
+                    workers[i]->last_window_gradus_allocate_value_buffer_time_ns.load();
+                workers[i]->last_window_gradus_allocate_value_buffer_time_ns.store(0);
+
                 n_local_access += workers[i]->n_local_access.load();
                 workers[i]->n_local_access.store(0);
 
@@ -347,6 +404,29 @@ class Coordinator {
                                      + n_abort_insert + n_abort_delete + n_abort_ownership;
             const auto avg_local_work_time = n_total_txn == 0 ? 0.0 : 1.0 * total_local_work_time / n_total_txn;
             const auto avg_remote_work_time = n_total_txn == 0 ? 0.0 : 1.0 * total_remote_work_time / n_total_txn;
+            const auto avg_gradus_commit_acquire_lock_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_acquire_lock_time / n_total_txn;
+            const auto avg_gradus_read_validation_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_read_validation_time / n_total_txn;
+            const auto avg_gradus_insert_prepare_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_insert_prepare_time / n_total_txn;
+            const auto avg_gradus_commit_work_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_work_time / n_total_txn;
+            const auto avg_gradus_commit_write_back_time_us =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_write_back_time_ns / n_total_txn / 1000;
+            const auto avg_gradus_commit_unlock_time_us =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_unlock_time_ns / n_total_txn / 1000;
+            const auto avg_gradus_commit_prepare_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_prepare_time / n_total_txn;
+            const auto avg_gradus_commit_persistence_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_persistence_time / n_total_txn;
+            const auto avg_gradus_commit_replication_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_replication_time / n_total_txn;
+            const auto avg_gradus_stall_time = n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_stall_time / n_total_txn;
+            const auto avg_gradus_handle_request_time =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_handle_request_time / n_total_txn;
+            const auto avg_gradus_allocate_value_buffer_time_us =
+                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_allocate_value_buffer_time_ns / n_total_txn / 1000;
             const auto avg_txn_latency = n_commit == 0 ? 0.0 : 1.0 * total_txn_latency / n_commit;
             const auto distributed_transaction_rate =
                 n_commit == 0 ? 0.0 : 100.0 * n_distributed_transaction / n_commit;
@@ -355,10 +435,23 @@ class Coordinator {
                       << n_total_txn - n_commit
                       << " (" << n_abort_no_retry << "/" << n_abort_lock << "/" << n_abort_read_validation << "/"
                       << n_abort_insert << "/" << n_abort_delete << "/" << n_abort_ownership
-                      << "), persistence latency " << total_persistence_latency / (workers.size() - 1)
+                      << "), abort rate: " << 1.0 * (n_total_txn - n_commit) / n_total_txn
+                      << ", persistence latency " << total_persistence_latency / (workers.size() - 1)
                       << ", txn latency " << avg_txn_latency << " us"
                       << ", avg local_work: " << avg_local_work_time << " us"
                       << ", avg message_wait: " << avg_remote_work_time << " us"
+                      << ", commit acquire_lock: " << avg_gradus_commit_acquire_lock_time << " us"
+                      << ", commit read_validation: " << avg_gradus_read_validation_time << " us"
+                      << ", commit insert_prepare: " << avg_gradus_insert_prepare_time << " us"
+                      << ", commit_prepare: " << avg_gradus_commit_prepare_time << " us"
+                      << ", commit_work: " << avg_gradus_commit_work_time << " us"
+                      << ", write_back: " << avg_gradus_commit_write_back_time_us << " us"
+                      << ", unlock: " << avg_gradus_commit_unlock_time_us << " us"
+                      << ", persistence: " << avg_gradus_commit_persistence_time << " us"
+                      << ", replication: " << avg_gradus_commit_replication_time << " us"
+                      << ", handle_request: " << avg_gradus_handle_request_time << " us"
+                      << ", allocate_value_buffer: " << avg_gradus_allocate_value_buffer_time_us << " us"
+                      << ", stall: " << avg_gradus_stall_time << " us"
                       << ", distributed_transaction: " << n_distributed_transaction << " ("
                       << distributed_transaction_rate << "%)"
                       << ", si_in_serializable: " << n_si_in_serializable << " "
@@ -397,6 +490,18 @@ class Coordinator {
                 total_remote_access_with_req += n_remote_access_with_req;
                 total_data_move_in += n_data_move_in;
                 total_data_move_out += n_data_move_out;
+                total_gradus_commit_acquire_lock_time += window_gradus_commit_acquire_lock_time;
+                total_gradus_read_validation_time += window_gradus_read_validation_time;
+                total_gradus_insert_prepare_time += window_gradus_insert_prepare_time;
+                total_gradus_commit_work_time += window_gradus_commit_work_time;
+                total_gradus_commit_write_back_time_ns += window_gradus_commit_write_back_time_ns;
+                total_gradus_commit_unlock_time_ns += window_gradus_commit_unlock_time_ns;
+                total_gradus_commit_prepare_time += window_gradus_commit_prepare_time;
+                total_gradus_commit_persistence_time += window_gradus_commit_persistence_time;
+                total_gradus_commit_replication_time += window_gradus_commit_replication_time;
+                total_gradus_stall_time += window_gradus_stall_time;
+                total_gradus_handle_request_time += window_gradus_handle_request_time;
+                total_gradus_allocate_value_buffer_time_ns += window_gradus_allocate_value_buffer_time_ns;
             }
 
         } while (std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - startTime).count()
@@ -405,10 +510,34 @@ class Coordinator {
         count = timeToRun - warmup - cooldown;
         double total_abort = total_abort_no_retry + total_abort_lock + total_abort_read_validation + total_abort_insert
                              + total_abort_delete + total_abort_ownership;
+        double total_txn = total_commit + total_abort;
         double abort_rate = (total_abort) / (total_commit + total_abort + 0.0);
         const auto average_distributed_transaction = 1.0 * total_distributed_transaction / count;
         const auto distributed_transaction_rate =
             total_commit == 0 ? 0.0 : 100.0 * total_distributed_transaction / total_commit;
+        const auto total_avg_gradus_commit_acquire_lock_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_acquire_lock_time / total_txn;
+        const auto total_avg_gradus_read_validation_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_read_validation_time / total_txn;
+        const auto total_avg_gradus_insert_prepare_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_insert_prepare_time / total_txn;
+        const auto total_avg_gradus_commit_work_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_work_time / total_txn;
+        const auto total_avg_gradus_commit_write_back_time_us =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_write_back_time_ns / total_txn / 1000;
+        const auto total_avg_gradus_commit_unlock_time_us =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_unlock_time_ns / total_txn / 1000;
+        const auto total_avg_gradus_commit_prepare_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_prepare_time / total_txn;
+        const auto total_avg_gradus_commit_persistence_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_persistence_time / total_txn;
+        const auto total_avg_gradus_commit_replication_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_replication_time / total_txn;
+        const auto total_avg_gradus_stall_time = total_txn == 0 ? 0.0 : 1.0 * total_gradus_stall_time / total_txn;
+        const auto total_avg_gradus_handle_request_time =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_handle_request_time / total_txn;
+        const auto total_avg_gradus_allocate_value_buffer_time_us =
+            total_txn == 0 ? 0.0 : 1.0 * total_gradus_allocate_value_buffer_time_ns / total_txn / 1000;
         LOG(INFO) << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
                   << 1.0 * total_abort_no_retry / count << "/" << 1.0 * total_abort_lock / count << "/"
                   << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_insert / count << "/"
@@ -424,7 +553,19 @@ class Coordinator {
                   << ", remote_access: " << total_remote_access
                   << ", remote_access_with_req: " << total_remote_access_with_req << " ("
                   << 100.0 * total_remote_access_with_req / total_remote_access << "%)"
-                  << ", data_move_in: " << total_data_move_in << ", data_move_out: " << total_data_move_out;
+                  << ", data_move_in: " << total_data_move_in << ", data_move_out: " << total_data_move_out
+                  << ", gradus_breakdown avg acquire_lock: " << total_avg_gradus_commit_acquire_lock_time << " us"
+                  << ", read_validation: " << total_avg_gradus_read_validation_time << " us"
+                  << ", insert_prepare: " << total_avg_gradus_insert_prepare_time << " us"
+                  << ", commit_prepare: " << total_avg_gradus_commit_prepare_time << " us"
+                  << ", commit_work: " << total_avg_gradus_commit_work_time << " us"
+                  << ", write_back: " << total_avg_gradus_commit_write_back_time_us << " us"
+                  << ", unlock: " << total_avg_gradus_commit_unlock_time_us << " us"
+                  << ", persistence: " << total_avg_gradus_commit_persistence_time << " us"
+                  << ", replication: " << total_avg_gradus_commit_replication_time << " us"
+                  << ", handle_request: " << total_avg_gradus_handle_request_time << " us"
+                  << ", allocate_value_buffer: " << total_avg_gradus_allocate_value_buffer_time_us << " us"
+                  << ", stall: " << total_avg_gradus_stall_time << " us";
 
         if (gradus_hot_rebuild_thread != nullptr) {
             gradus_hot_rebuild_thread->stop();

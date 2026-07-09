@@ -650,7 +650,6 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
 
         bool retry_transaction = false;
         auto start_time = std::chrono::steady_clock::now();
-
         LOG(INFO) << "Executor " << id << " starts running transactions.";
 
         ProfilerRegisterThread();
@@ -674,8 +673,6 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
             }
 
             context.global_ebr_meta->enter_critical_section();
-            const auto local_work_before = transaction->get_local_work_time();
-            const auto remote_work_before = transaction->get_remote_work_time();
             auto result = transaction->execute(id);
             if (result == TransactionResult::READY_TO_COMMIT) {
                 bool commit = protocol.commit(*transaction, messages);
@@ -727,9 +724,8 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
                 random.set_seed(last_seed);
                 retry_transaction = true;
             }
-            record_transaction_runtime_stats(transaction->get_local_work_time() - local_work_before,
-                                             transaction->get_remote_work_time() - remote_work_before);
-
+            record_transaction_runtime_stats(*transaction);
+            record_gradus_transaction_breakdown_stats(*transaction);
             handle_hotset_rebuild_if_needed();
 
         } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
