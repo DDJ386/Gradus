@@ -112,7 +112,7 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
 
     with log_file.open("r", errors="ignore") as handle:
         for line in handle:
-            if "average commit:" in line:
+            if "Summary" in line:
                 throughput_match = THROUGHPUT_RE.search(line)
                 if throughput_match:
                     throughput = float(throughput_match.group("throughput"))
@@ -132,9 +132,7 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
                 distributed_transaction_match = DISTRIBUTED_TRANSACTION_RE.search(line)
                 if distributed_transaction_match:
                     distributed_transaction = float(distributed_transaction_match.group("distributed_transaction"))
-                    distributed_transaction_rate = float(
-                        distributed_transaction_match.group("distributed_transaction_rate")
-                    )
+                    distributed_transaction_rate = float(distributed_transaction_match.group("distributed_transaction_rate"))
 
                 for field, pattern in SUMMARY_TIMING_RE.items():
                     timing_match = pattern.search(line)
