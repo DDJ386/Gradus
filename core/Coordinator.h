@@ -432,7 +432,7 @@ class Coordinator {
             const auto distributed_transaction_rate =
                 n_commit == 0 ? 0.0 : 100.0 * n_distributed_transaction / n_commit;
 
-            LOG(INFO) << "Summary: " << "commit: " << n_commit << " abort: "
+            LOG(INFO) << "commit: " << n_commit << " abort: "
                       << n_total_txn - n_commit
                       << " (" << n_abort_no_retry << "/" << n_abort_lock << "/" << n_abort_read_validation << "/"
                       << n_abort_insert << "/" << n_abort_delete << "/" << n_abort_ownership
@@ -543,7 +543,7 @@ class Coordinator {
             total_txn == 0 ? 0.0 : 1.0 * total_gradus_handle_request_time / total_txn;
         const auto total_avg_gradus_allocate_value_buffer_time_us =
             total_txn == 0 ? 0.0 : 1.0 * total_gradus_allocate_value_buffer_time_ns / total_txn / 1000;
-        LOG(INFO) << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
+        LOG(INFO) << "Summary: " << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
                   << 1.0 * total_abort_no_retry / count << "/" << 1.0 * total_abort_lock / count << "/"
                   << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_insert / count << "/"
                   << 1.0 * total_abort_delete / count << "/" << 1.0 * total_abort_ownership / count
