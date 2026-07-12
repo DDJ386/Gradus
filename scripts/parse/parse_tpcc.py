@@ -1,14 +1,43 @@
 import math
+import re
 
 from dataclasses import dataclass
 from pathlib import Path
 from scripts.common import TPCC_LOG_FILE_RE
-from .common import THROUGHPUT_RE, ABORT_RATE_RE
+from .common import (
+    ABORT_RATE_RE,
+    DISTRIBUTED_TRANSACTION_RE,
+    FINAL_HOTSET_RE,
+    LOCAL_WORK_RE,
+    MESSAGE_WAIT_RE,
+    THROUGHPUT_RE,
+)
+
+
+SUMMARY_TIMING_FIELDS = {
+    "acquire_lock": "commit acquire_lock",
+    "read_validation": "commit read_validation",
+    "insert_prepare": "commit insert_prepare",
+    "commit_prepare": "commit_prepare",
+    "commit_work": "commit_work",
+    "write_back": "write_back",
+    "unlock": "unlock",
+    "persistence": "persistence",
+    "replication": "replication",
+    "handle_request": "handle_request",
+    "allocate_value_buffer": "allocate_value_buffer",
+    "stall": "stall",
+}
+SUMMARY_TIMING_RE = {
+    field: re.compile(rf"{re.escape(label)}:\s*(?P<value>[^\s,]+)\s*us")
+    for field, label in SUMMARY_TIMING_FIELDS.items()
+}
 
 
 @dataclass(frozen=True)
 class TPCCRecord:
     protocol: str
+    query_type: str
     host_num: int
     worker_num: int
     partition_num: int
@@ -24,6 +53,24 @@ class TPCCRecord:
     gradus_hotset_sample_decay_factor: float | None
     throughput: float
     abort_rate: float
+    local_work: float | None
+    message_wait: float | None
+    distributed_transaction: float | None
+    distributed_transaction_rate: float | None
+    final_hotset_size: int | None
+    final_hotset_capacity: int | None
+    acquire_lock: float | None
+    read_validation: float | None
+    insert_prepare: float | None
+    commit_prepare: float | None
+    commit_work: float | None
+    write_back: float | None
+    unlock: float | None
+    persistence: float | None
+    replication: float | None
+    handle_request: float | None
+    allocate_value_buffer: float | None
+    stall: float | None
 
 
 def parse_log_file(log_file: Path) -> TPCCRecord | None:
@@ -32,6 +79,7 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
         return None
 
     protocol = match.group("protocol")
+    query_type = match.group("query_type")
     host_num = int(match.group("host_num"))
     partition_num = int(match.group("partition_num"))
     worker_num = int(match.group("worker_num"))
@@ -54,27 +102,62 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
 
     throughput = None
     abort_rate = None
+    local_work = None
+    message_wait = None
+    distributed_transaction = None
+    distributed_transaction_rate = None
+    final_hotset_size = None
+    final_hotset_capacity = None
+    timing_fields: dict[str, float | None] = {field: None for field in SUMMARY_TIMING_FIELDS}
 
-    with log_file.open("r") as handle:
+    with log_file.open("r", errors="ignore") as handle:
         for line in handle:
             if "average commit:" in line:
                 throughput_match = THROUGHPUT_RE.search(line)
                 if throughput_match:
                     throughput = float(throughput_match.group("throughput"))
 
-            if "abort_rate:" in line:
                 abort_rate_match = ABORT_RATE_RE.search(line)
                 if abort_rate_match:
                     abort_rate = float(abort_rate_match.group("abort_rate"))
 
+                local_work_match = LOCAL_WORK_RE.search(line)
+                if local_work_match:
+                    local_work = float(local_work_match.group("local_work"))
+
+                message_wait_match = MESSAGE_WAIT_RE.search(line)
+                if message_wait_match:
+                    message_wait = float(message_wait_match.group("message_wait"))
+
+                distributed_transaction_match = DISTRIBUTED_TRANSACTION_RE.search(line)
+                if distributed_transaction_match:
+                    distributed_transaction = float(distributed_transaction_match.group("distributed_transaction"))
+                    distributed_transaction_rate = float(
+                        distributed_transaction_match.group("distributed_transaction_rate")
+                    )
+
+                for field, pattern in SUMMARY_TIMING_RE.items():
+                    timing_match = pattern.search(line)
+                    if timing_match:
+                        timing_fields[field] = float(timing_match.group("value"))
+
+            if "final hotset size:" in line:
+                final_hotset_match = FINAL_HOTSET_RE.search(line)
+                if final_hotset_match:
+                    final_hotset_size = int(final_hotset_match.group("final_hotset_size"))
+                    final_hotset_capacity = int(final_hotset_match.group("final_hotset_capacity"))
+
     if throughput is None or abort_rate is None:
-        return None
+        raise ValueError(f"{log_file}: missing final average commit or abort_rate summary")
 
     if not math.isfinite(throughput) or not math.isfinite(abort_rate):
-        return None
+        raise ValueError(
+            f"{log_file}: non-finite final summary metrics: throughput={throughput}, abort_rate={abort_rate}"
+        )
 
     return TPCCRecord(
         protocol=protocol,
+        query_type=query_type,
         host_num=host_num,
         worker_num=worker_num,
         partition_num=partition_num,
@@ -90,6 +173,24 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
         gradus_hotset_sample_decay_factor=gradus_hotset_sample_decay_factor,
         throughput=throughput,
         abort_rate=abort_rate,
+        local_work=local_work,
+        message_wait=message_wait,
+        distributed_transaction=distributed_transaction,
+        distributed_transaction_rate=distributed_transaction_rate,
+        final_hotset_size=final_hotset_size,
+        final_hotset_capacity=final_hotset_capacity,
+        acquire_lock=timing_fields["acquire_lock"],
+        read_validation=timing_fields["read_validation"],
+        insert_prepare=timing_fields["insert_prepare"],
+        commit_prepare=timing_fields["commit_prepare"],
+        commit_work=timing_fields["commit_work"],
+        write_back=timing_fields["write_back"],
+        unlock=timing_fields["unlock"],
+        persistence=timing_fields["persistence"],
+        replication=timing_fields["replication"],
+        handle_request=timing_fields["handle_request"],
+        allocate_value_buffer=timing_fields["allocate_value_buffer"],
+        stall=timing_fields["stall"],
     )
 
 
