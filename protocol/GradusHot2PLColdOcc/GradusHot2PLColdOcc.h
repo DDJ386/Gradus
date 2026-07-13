@@ -624,12 +624,16 @@ template <class Database> class GradusHot2PLColdOcc {
                     std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
                     Message& requestMessage = *messages[primary_node_id];
                     rw_key.set_hotset_sample_bit();
+                    CHECK(!(rw_key.get_write_request_bit() && rw_key.get_delete_request_bit()));
+                    CHECK(rw_key.get_write_request_bit() || rw_key.get_delete_request_bit());
                     if (rw_key.get_delete_request_bit()) {
                         txn.network_size +=
                             GradusHot2PLColdOccMessageFactory::new_delete_request_message(requestMessage, *table, key, i);
-                    } else {
+                    } else if (rw_key.get_write_request_bit()) {
                         txn.network_size +=
                             GradusHot2PLColdOccMessageFactory::new_write_request_message(requestMessage, *table, key, i);
+                    } else {
+                        CHECK(false);
                     }
                     continue;
                 }
@@ -814,6 +818,7 @@ template <class Database> class GradusHot2PLColdOcc {
             }
 
             CHECK(!(readKey.get_write_request_bit() && readKey.get_delete_request_bit()));
+            CHECK(readKey.get_write_request_bit() || readKey.get_delete_request_bit());
 
             if (readKey.get_write_request_bit()) {
                 if (readKey.get_hot_entry() != nullptr) {
@@ -854,24 +859,7 @@ template <class Database> class GradusHot2PLColdOcc {
                 continue;
             }
 
-            if (readKey.get_hot_entry() != nullptr) {
-                ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-                readKey.get_hot_entry()->hot_metadata().unlock_row();
-                readKey.clear_write_lock_bit();
-                continue;
-            }
-
-            auto meta = readKey.get_meta();
-            CHECK(meta != nullptr);
-            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-            if (partitioner.has_master_partition(readKey.get_partition_id())) {
-                auto& lmeta = *static_cast<GradusHot2PLColdOccMetadataLocal*>(meta);
-                lmeta.unlock_row();
-            } else {
-                auto& rmeta = *static_cast<GradusHot2PLColdOccMetadataRemote*>(meta);
-                rmeta.unlock_row();
-            }
-            readKey.clear_write_lock_bit();
+            CHECK(false);
         }
 
         for (auto i = 0u; i < writeSet.size(); ++i) {

@@ -887,6 +887,7 @@ template <class Database> class GradusHotOccColdOcc {
             }
 
             CHECK(!(readKey.get_write_request_bit() && readKey.get_delete_request_bit()));
+            CHECK(readKey.get_write_request_bit() || readKey.get_delete_request_bit());
 
             if (readKey.get_write_request_bit()) {
                 if (readKey.get_hot_entry() != nullptr) {
@@ -927,24 +928,7 @@ template <class Database> class GradusHotOccColdOcc {
                 continue;
             }
 
-            if (readKey.get_hot_entry() != nullptr) {
-                ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-                readKey.get_hot_entry()->hot_metadata().unlock_row();
-                readKey.clear_write_lock_bit();
-                continue;
-            }
-
-            auto meta = readKey.get_meta();
-            CHECK(meta != nullptr);
-            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-            if (partitioner.has_master_partition(readKey.get_partition_id())) {
-                auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta);
-                lmeta.unlock_row();
-            } else {
-                auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
-                rmeta.unlock_row();
-            }
-            readKey.clear_write_lock_bit();
+            CHECK(false);
         }
 
         for (auto i = 0u; i < writeSet.size(); ++i) {

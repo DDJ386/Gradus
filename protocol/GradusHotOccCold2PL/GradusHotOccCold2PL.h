@@ -645,6 +645,7 @@ template <class Database> class GradusHotOccCold2PL {
             if (readKey.get_hot_entry() != nullptr) {
                 if (readKey.get_write_lock_bit()) {
                     CHECK(!(readKey.get_write_request_bit() && readKey.get_delete_request_bit()));
+                    CHECK(readKey.get_write_request_bit() || readKey.get_delete_request_bit());
                     auto table = db.find_table(readKey.get_table_id(), readKey.get_partition_id());
                     if (readKey.get_write_request_bit()) {
                         commit_hot_write(txn, readKey, table);
@@ -661,6 +662,7 @@ template <class Database> class GradusHotOccCold2PL {
             auto meta = readKey.get_meta();
             if (readKey.get_write_lock_bit()) {
                 CHECK(!(readKey.get_write_request_bit() && readKey.get_delete_request_bit()));
+                CHECK(readKey.get_write_request_bit() || readKey.get_delete_request_bit());
                 CHECK(meta != nullptr);
                 auto table = db.find_table(readKey.get_table_id(), readKey.get_partition_id());
                 if (readKey.get_write_request_bit()) {
