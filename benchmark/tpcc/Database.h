@@ -17,6 +17,7 @@
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
+#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
 #include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccMetadata.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMetadata.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
@@ -57,6 +58,9 @@ class Database {
         }
         if (protocol == "hot_2pl-cold_2pl") {
             return static_cast<GradusHot2PLCold2PLMetadataLocal*>(meta_ptr)->is_valid();
+        }
+        if (protocol == "hot_wait_die_2pl-cold_2pl") {
+            return static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta_ptr)->is_valid();
         }
         if (protocol == "hot_2pl-cold_occ") {
             return static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr)->is_valid();
@@ -128,6 +132,9 @@ class Database {
         } else if (context.protocol == "hot_2pl-cold_2pl") {
             create_gradus_tables.template operator()<GradusHot2PLCold2PLMetadataLocal,
                                                      GradusHot2PLCold2PLMetadataRemote>("hot_2pl-cold_2pl");
+        } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
+            create_gradus_tables.template operator()<GradusHotWaitDie2PLCold2PLMetadataLocal,
+                                                     GradusHotWaitDie2PLCold2PLMetadataRemote>("hot_wait_die_2pl-cold_2pl");
         } else if (context.protocol == "hot_2pl-cold_occ") {
             create_gradus_tables.template operator()<GradusHot2PLColdOccMetadataLocal,
                                                      GradusHot2PLColdOccMetadataRemote>("hot_2pl-cold_occ");

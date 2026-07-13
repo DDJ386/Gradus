@@ -17,6 +17,7 @@
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
+#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
 #include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccMetadata.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMetadata.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
@@ -146,6 +147,9 @@ class Database {
             } else if (context.protocol == "hot_2pl-cold_2pl") {
                 create_gradus_table.template operator()<GradusHot2PLCold2PLMetadataLocal,
                                                         GradusHot2PLCold2PLMetadataRemote>();
+            } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
+                create_gradus_table.template operator()<GradusHotWaitDie2PLCold2PLMetadataLocal,
+                                                        GradusHotWaitDie2PLCold2PLMetadataRemote>();
             } else if (context.protocol == "hot_2pl-cold_occ") {
                 create_gradus_table.template operator()<GradusHot2PLColdOccMetadataLocal,
                                                         GradusHot2PLColdOccMetadataRemote>();
