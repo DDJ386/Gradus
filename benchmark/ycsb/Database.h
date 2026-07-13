@@ -137,7 +137,7 @@ class Database {
                                                    MetaInitFuncSundial>>(ycsbTableID, partitionID));
             } else if (context.protocol == "Gradus") {
                 create_gradus_table.template operator()<GradusMetadataLocal, GradusMetadataRemote>();
-            } else if (context.protocol == "hot_occ-cold-occ") {
+            } else if (context.protocol == "hot_occ-cold_occ") {
                 create_gradus_table.template operator()<GradusHotOccColdOccMetadataLocal,
                                                         GradusHotOccColdOccMetadataRemote>();
             } else if (context.protocol == "hot_occ-cold_2pl") {

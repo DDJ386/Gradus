@@ -26,7 +26,7 @@ YCSB_LOG_DIR = "results/logs/ycsb"
 OUTPUT_DIR = Path("results/figures/conflict_trend")
 
 PROTOCOL_STYLE = {
-    "hot_occ-cold-occ": ("OCC/OCC", "#0072B2", "o"),
+    "hot_occ-cold_occ": ("OCC/OCC", "#0072B2", "o"),
     "hot_occ-cold_2pl": ("OCC/2PL", "#D55E00", "s"),
     "hot_2pl-cold_2pl": ("2PL/2PL", "#009E73", "^"),
 }

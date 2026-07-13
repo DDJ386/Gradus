@@ -703,7 +703,7 @@ class Coordinator {
     template <class Context> void initHotsetRuntime(Context& context) {
         if (context.protocol == "Gradus") {
             initHotsetRuntimeFor<GradusHotSharedState, GradusHotRuntime>(context);
-        } else if (context.protocol == "hot_occ-cold-occ") {
+        } else if (context.protocol == "hot_occ-cold_occ") {
             initHotsetRuntimeFor<GradusHotOccColdOccHotSharedState, GradusHotOccColdOccHotRuntime>(context);
         } else if (context.protocol == "hot_occ-cold_2pl") {
             initHotsetRuntimeFor<GradusHotOccCold2PLHotSharedState, GradusHotOccCold2PLHotRuntime>(context);
@@ -721,7 +721,7 @@ class Coordinator {
         if (context.protocol == "Gradus") {
             gradus_hot_rebuild_thread =
                 std::make_unique<GradusHotRebuildThreadAdapter<GradusHotRebuildThread>>(id, db, context);
-        } else if (context.protocol == "hot_occ-cold-occ") {
+        } else if (context.protocol == "hot_occ-cold_occ") {
             gradus_hot_rebuild_thread =
                 std::make_unique<GradusHotRebuildThreadAdapter<GradusHotOccColdOccHotRebuildThread>>(id, db, context);
         } else if (context.protocol == "hot_occ-cold_2pl") {

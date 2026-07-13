@@ -49,7 +49,7 @@ class Database {
         if (protocol == "Gradus") {
             return static_cast<GradusMetadataLocal*>(meta_ptr)->is_valid();
         }
-        if (protocol == "hot_occ-cold-occ") {
+        if (protocol == "hot_occ-cold_occ") {
             return static_cast<GradusHotOccColdOccMetadataLocal*>(meta_ptr)->is_valid();
         }
         if (protocol == "hot_occ-cold_2pl") {
@@ -119,9 +119,9 @@ class Database {
 
         if (context.protocol == "Gradus") {
             create_gradus_tables.template operator()<GradusMetadataLocal, GradusMetadataRemote>("Gradus");
-        } else if (context.protocol == "hot_occ-cold-occ") {
+        } else if (context.protocol == "hot_occ-cold_occ") {
             create_gradus_tables.template operator()<GradusHotOccColdOccMetadataLocal,
-                                                     GradusHotOccColdOccMetadataRemote>("hot_occ-cold-occ");
+                                                     GradusHotOccColdOccMetadataRemote>("hot_occ-cold_occ");
         } else if (context.protocol == "hot_occ-cold_2pl") {
             create_gradus_tables.template operator()<GradusHotOccCold2PLMetadataLocal,
                                                      GradusHotOccCold2PLMetadataRemote>("hot_occ-cold_2pl");

@@ -68,7 +68,7 @@ class WorkerFactory {
             "Sundial",
             "TwoPLPasha",
             "Gradus",
-            "hot_occ-cold-occ",
+            "hot_occ-cold_occ",
             "hot_occ-cold_2pl",
             "hot_2pl-cold_2pl",
             "hot_2pl-cold_occ",
@@ -166,7 +166,7 @@ class WorkerFactory {
             }
 
             workers.push_back(manager);
-        } else if (context.protocol == "hot_occ-cold-occ") {
+        } else if (context.protocol == "hot_occ-cold_occ") {
             using TransactionType = star::GradusHotOccColdOccTransaction;
             using WorkloadType =
                 typename InferType<Context>::template WorkloadType<TransactionType>;
