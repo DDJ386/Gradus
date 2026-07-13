@@ -643,6 +643,7 @@ template <class Workload> class GradusExecutor : public Worker {
                                        std::chrono::steady_clock::now() - transaction->startTime)
                                        .count();
                     last_window_txn_latency.fetch_add(latency);
+                    record_gradus_transaction_stats(*transaction);
 
                     // sample committed transaction for hotset
                     sample_committed_transaction(*transaction);
@@ -671,8 +672,6 @@ template <class Workload> class GradusExecutor : public Worker {
                 random.set_seed(last_seed);
                 retry_transaction = true;
             }
-            record_transaction_runtime_stats(*transaction);
-            record_gradus_transaction_breakdown_stats(*transaction);
             handle_hotset_rebuild_if_needed();
 
         } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);

@@ -403,31 +403,31 @@ class Coordinator {
 
             const auto n_total_txn = n_commit + n_abort_no_retry + n_abort_lock + n_abort_read_validation
                                      + n_abort_insert + n_abort_delete + n_abort_ownership;
-            const auto avg_local_work_time = n_total_txn == 0 ? 0.0 : 1.0 * window_local_work_time / n_total_txn;
-            const auto avg_remote_work_time = n_total_txn == 0 ? 0.0 : 1.0 * window_remote_work_time / n_total_txn;
+            const auto avg_local_work_time = n_commit == 0 ? 0.0 : 1.0 * window_local_work_time / n_commit;
+            const auto avg_remote_work_time = n_commit == 0 ? 0.0 : 1.0 * window_remote_work_time / n_commit;
             const auto avg_gradus_commit_acquire_lock_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_acquire_lock_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_acquire_lock_time / n_commit;
             const auto avg_gradus_read_validation_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_read_validation_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_read_validation_time / n_commit;
             const auto avg_gradus_insert_prepare_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_insert_prepare_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_insert_prepare_time / n_commit;
             const auto avg_gradus_commit_work_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_work_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_work_time / n_commit;
             const auto avg_gradus_commit_write_back_time_us =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_write_back_time_ns / n_total_txn / 1000;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_write_back_time_ns / n_commit / 1000;
             const auto avg_gradus_commit_unlock_time_us =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_unlock_time_ns / n_total_txn / 1000;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_unlock_time_ns / n_commit / 1000;
             const auto avg_gradus_commit_prepare_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_prepare_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_prepare_time / n_commit;
             const auto avg_gradus_commit_persistence_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_persistence_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_persistence_time / n_commit;
             const auto avg_gradus_commit_replication_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_commit_replication_time / n_total_txn;
-            const auto avg_gradus_stall_time = n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_stall_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_replication_time / n_commit;
+            const auto avg_gradus_stall_time = n_commit == 0 ? 0.0 : 1.0 * window_gradus_stall_time / n_commit;
             const auto avg_gradus_handle_request_time =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_handle_request_time / n_total_txn;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_handle_request_time / n_commit;
             const auto avg_gradus_allocate_value_buffer_time_us =
-                n_total_txn == 0 ? 0.0 : 1.0 * window_gradus_allocate_value_buffer_time_ns / n_total_txn / 1000;
+                n_commit == 0 ? 0.0 : 1.0 * window_gradus_allocate_value_buffer_time_ns / n_commit / 1000;
             const auto avg_txn_latency = n_commit == 0 ? 0.0 : 1.0 * total_txn_latency / n_commit;
             const auto distributed_transaction_rate =
                 n_commit == 0 ? 0.0 : 100.0 * n_distributed_transaction / n_commit;
@@ -513,36 +513,38 @@ class Coordinator {
         count = timeToRun - warmup - cooldown;
         double total_abort = total_abort_no_retry + total_abort_lock + total_abort_read_validation + total_abort_insert
                              + total_abort_delete + total_abort_ownership;
-        double total_txn = total_commit + total_abort;
         double abort_rate = (total_abort) / (total_commit + total_abort + 0.0);
         const auto average_distributed_transaction = 1.0 * total_distributed_transaction / count;
         const auto distributed_transaction_rate =
             total_commit == 0 ? 0.0 : 100.0 * total_distributed_transaction / total_commit;
-        const auto total_avg_local_work_time = total_txn == 0 ? 0.0 : 1.0 * total_local_work_time / total_txn;
-        const auto total_avg_remote_work_time = total_txn == 0 ? 0.0 : 1.0 * total_remote_work_time / total_txn;
+        const auto total_avg_local_work_time =
+            total_commit == 0 ? 0.0 : 1.0 * total_local_work_time / total_commit;
+        const auto total_avg_remote_work_time =
+            total_commit == 0 ? 0.0 : 1.0 * total_remote_work_time / total_commit;
         const auto total_avg_gradus_commit_acquire_lock_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_acquire_lock_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_commit_acquire_lock_time / total_commit;
         const auto total_avg_gradus_read_validation_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_read_validation_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_read_validation_time / total_commit;
         const auto total_avg_gradus_insert_prepare_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_insert_prepare_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_insert_prepare_time / total_commit;
         const auto total_avg_gradus_commit_work_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_work_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_commit_work_time / total_commit;
         const auto total_avg_gradus_commit_write_back_time_us =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_write_back_time_ns / total_txn / 1000;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_commit_write_back_time_ns / total_commit / 1000;
         const auto total_avg_gradus_commit_unlock_time_us =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_unlock_time_ns / total_txn / 1000;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_commit_unlock_time_ns / total_commit / 1000;
         const auto total_avg_gradus_commit_prepare_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_prepare_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_commit_prepare_time / total_commit;
         const auto total_avg_gradus_commit_persistence_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_persistence_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_commit_persistence_time / total_commit;
         const auto total_avg_gradus_commit_replication_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_commit_replication_time / total_txn;
-        const auto total_avg_gradus_stall_time = total_txn == 0 ? 0.0 : 1.0 * total_gradus_stall_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_commit_replication_time / total_commit;
+        const auto total_avg_gradus_stall_time =
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_stall_time / total_commit;
         const auto total_avg_gradus_handle_request_time =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_handle_request_time / total_txn;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_handle_request_time / total_commit;
         const auto total_avg_gradus_allocate_value_buffer_time_us =
-            total_txn == 0 ? 0.0 : 1.0 * total_gradus_allocate_value_buffer_time_ns / total_txn / 1000;
+            total_commit == 0 ? 0.0 : 1.0 * total_gradus_allocate_value_buffer_time_ns / total_commit / 1000;
         LOG(INFO) << "Summary: " << "average commit: " << 1.0 * total_commit / count << " abort: " << total_abort / count << " ("
                   << 1.0 * total_abort_no_retry / count << "/" << 1.0 * total_abort_lock / count << "/"
                   << 1.0 * total_abort_read_validation / count << "/" << 1.0 * total_abort_insert / count << "/"

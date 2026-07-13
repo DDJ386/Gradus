@@ -361,13 +361,13 @@ template <class Database> class GradusHot2PLColdOcc {
         auto& writeSet = txn.writeSet;
         auto& deleteSet = txn.deleteSet;
 
-        if (check_prelocked_set(txn, writeSet) || check_prelocked_set(txn, deleteSet)) {
-            CHECK(false);
-            if (!txn.has_abort_source()) {
-                txn.set_abort_source(GradusHot2PLColdOccAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
-            }
-            return true;
-        }
+        // if (check_prelocked_set(txn, writeSet) || check_prelocked_set(txn, deleteSet)) {
+        //     CHECK(false);
+        //     if (!txn.has_abort_source()) {
+        //         txn.set_abort_source(GradusHot2PLColdOccAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+        //     }
+        //     return true;
+        // }
 
         return false;
     }

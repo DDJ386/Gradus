@@ -49,11 +49,9 @@ class Worker {
         last_window_remote_work_time.fetch_add(remote_work_time);
     }
 
-    template <class Transaction> void record_transaction_runtime_stats(Transaction& txn) {
+    template <class Transaction> void record_gradus_transaction_stats(Transaction& txn) {
         record_transaction_runtime_stats(txn.get_local_work_time(), txn.get_remote_work_time());
-    }
 
-    template <class Transaction> void record_gradus_transaction_breakdown_stats(Transaction& txn) {
         last_window_gradus_commit_acquire_lock_time.fetch_add(txn.get_commit_acquire_lock_time());
         last_window_gradus_read_validation_time.fetch_add(txn.get_read_validation_time());
         last_window_gradus_insert_prepare_time.fetch_add(txn.get_insert_prepare_time());
