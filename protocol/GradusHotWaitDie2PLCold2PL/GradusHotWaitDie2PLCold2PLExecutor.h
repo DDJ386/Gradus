@@ -212,9 +212,9 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                            << ", partition_id: " << partition_id << ", txn_id: " << txn.transaction_id
                            << ", min_key: " << table->get_plain_key(min_key);
                 txn.pendingResponses++;
+                auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                            << ", pendingResponses: " << txn.pendingResponses;
-                auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                 txn.scanSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_scan_request_message(
                     *(this->messages[coordinatorID]), *table, min_key, max_key, limit, key_offset);
@@ -313,18 +313,32 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
         const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
 
         std::unique_lock hot_latch(hot_meta);
-        if (lock_for_write ? hot_meta.is_row_locked() : hot_meta.is_row_write_locked()) {
-            txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
+        const bool lock_success = lock_for_write ? hot_meta.try_lock_row(txn, hot_latch)
+                                                 : hot_meta.try_lock_row_read(txn, hot_latch);
+        if (!lock_success) {
+            txn.set_abort_source(lock_for_write ? GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_WRITE
+                                                : GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_READ);
             return false;
         }
 
+        auto release_hot_lock = [&]() {
+            hot_latch.unlock();
+            if (lock_for_write) {
+                hot_meta.unlock_row();
+            } else {
+                hot_meta.unlock_row_read();
+            }
+        };
+
         if (!hot_meta.is_valid()) {
+            release_hot_lock();
             txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::READ_VALIDATION);
             return false;
         }
 
         auto* data = hot_entry->value;
         if (data == nullptr) {
+            release_hot_lock();
             txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::READ_VALIDATION);
             return false;
         }
@@ -334,25 +348,16 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
             hot_meta.set_ownership(this->coordinator_id);
         }
         if (lock_for_write) {
-            if (!hot_meta.try_lock_row()) {
-                txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
-                return false;
-            }
             read_key.set_write_lock_bit();
         } else {
-            if (!hot_meta.try_lock_row_read()) {
-                txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
-                return false;
-            }
             read_key.set_read_lock_bit();
         }
 
         CHECK(read_key.get_value_slot() != nullptr) << "Hot 2PL read must bind a value pointer instead of copying.";
-        const auto tid = hot_meta.load_tid();
         read_key.bind_value(data);
 
         read_key.set_hot_entry(hot_entry);
-        read_key.set_tid(tid);
+        read_key.set_tid(0);
         read_key.set_read_request_bit();
         return true;
     }
@@ -378,7 +383,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
         auto& hot_meta = hot_entry->hot_metadata();
         auto& insert_key = txn.insertSet[key_offset];
         insert_key.set_hot_entry(hot_entry);
-        insert_key.set_tid(hot_meta.load_tid());
+        insert_key.set_tid(0);
         return true;
     }
 
@@ -521,10 +526,10 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
             // Otherwise, we need to send a invalidate request to the owner node
             CHECK(lmeta.is_exclusive());
             txn.pendingResponses++;
-            DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
-                       << ", pendingResponses: " << txn.pendingResponses;
             std::size_t coordinatorID;
             coordinatorID = lmeta.get_owner();
+            DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                       << ", pendingResponses: " << txn.pendingResponses;
 
             lmeta.set_pending(1);
             Message& requesetMessage = *(messages[coordinatorID]);
@@ -668,6 +673,9 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
             }
 
             context.global_ebr_meta->enter_critical_section();
+            transaction->commit_tid = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count();
             auto result = transaction->execute(id);
             if (result == TransactionResult::READY_TO_COMMIT) {
                 bool commit = protocol.commit(*transaction, messages);

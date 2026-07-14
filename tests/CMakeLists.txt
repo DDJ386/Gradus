@@ -26,6 +26,10 @@ add_executable(hot_2pl_cold_2pl_behavior_test gradus/hot_2pl_cold_2pl_behavior_t
 target_link_libraries(hot_2pl_cold_2pl_behavior_test PRIVATE tigon_build_options)
 add_test(NAME hot_2pl_cold_2pl_behavior_test COMMAND hot_2pl_cold_2pl_behavior_test)
 
+add_executable(hot_wait_die_2pl_cold_2pl_behavior_test gradus/hot_wait_die_2pl_cold_2pl_behavior_test.cpp)
+target_link_libraries(hot_wait_die_2pl_cold_2pl_behavior_test PRIVATE tigon_build_options)
+add_test(NAME hot_wait_die_2pl_cold_2pl_behavior_test COMMAND hot_wait_die_2pl_cold_2pl_behavior_test)
+
 add_executable(btree_olc_adjacent_lock_test btree_olc_adjacent_lock_test.cpp)
 target_link_libraries(btree_olc_adjacent_lock_test PRIVATE tigon_build_options)
 add_test(NAME btree_olc_adjacent_lock_test COMMAND btree_olc_adjacent_lock_test)
@@ -42,9 +46,11 @@ add_executable(btree_olc_cxl_test btree_olc_cxl_test.cpp)
 target_link_libraries(btree_olc_cxl_test PRIVATE tigon_build_options)
 add_test(NAME btree_olc_cxl_test COMMAND btree_olc_cxl_test)
 
-add_executable(worker_runtime_stats_test worker_runtime_stats_test.cpp)
-target_link_libraries(worker_runtime_stats_test PRIVATE tigon_build_options)
-add_test(NAME worker_runtime_stats_test COMMAND worker_runtime_stats_test)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/worker_runtime_stats_test.cpp")
+    add_executable(worker_runtime_stats_test worker_runtime_stats_test.cpp)
+    target_link_libraries(worker_runtime_stats_test PRIVATE tigon_build_options)
+    add_test(NAME worker_runtime_stats_test COMMAND worker_runtime_stats_test)
+endif()
 
 add_executable(worker_partition_selector_test worker_partition_selector_test.cpp)
 target_link_libraries(worker_partition_selector_test PRIVATE tigon_build_options)

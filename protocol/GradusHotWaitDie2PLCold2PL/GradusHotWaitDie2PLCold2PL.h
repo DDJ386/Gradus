@@ -63,7 +63,9 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
                 return;
             }
             if (rw_key.get_write_lock_bit()) {
-                hot_entry->hot_metadata().unlock_row();
+                auto& hot_metadata = hot_entry->hot_metadata();
+                std::unique_lock hot_latch(hot_metadata);
+                hot_metadata.unlock_row();
             }
         };
 
@@ -71,7 +73,9 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
         for (auto i = 0u; i < insertSet.size(); i++) {
             auto& insertKey = insertSet[i];
             if (insertKey.get_hot_entry() != nullptr && insertKey.get_write_lock_bit()) {
-                insertKey.get_hot_entry()->hot_metadata().unlock_row();
+                auto& hot_metadata = insertKey.get_hot_entry()->hot_metadata();
+                std::unique_lock hot_latch(hot_metadata);
+                hot_metadata.unlock_row();
             }
 
             if (!insertKey.get_materialized())
@@ -117,12 +121,14 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
                 continue;
             }
             if (readKey.get_hot_entry() != nullptr) {
+                auto& hot_metadata = readKey.get_hot_entry()->hot_metadata();
+                std::unique_lock hot_latch(hot_metadata);
                 if (readKey.get_write_lock_bit()) {
-                    readKey.get_hot_entry()->hot_metadata().unlock_row();
+                    hot_metadata.unlock_row();
                     readKey.clear_write_lock_bit();
                 }
                 if (readKey.get_read_lock_bit()) {
-                    readKey.get_hot_entry()->hot_metadata().unlock_row_read();
+                    hot_metadata.unlock_row_read();
                     readKey.clear_read_lock_bit();
                 }
                 continue;
@@ -440,7 +446,7 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             if (insertKey.get_hot_entry() != nullptr) {
                 auto* hot_entry = insertKey.get_hot_entry();
                 std::unique_lock hot_latch(hot_entry->hot_metadata());
-                if (!hot_entry->hot_metadata().try_lock_row()) {
+                if (!hot_entry->hot_metadata().try_lock_row(txn, hot_latch)) {
                     txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_INSERT);
                     return true;
                 }
@@ -449,7 +455,7 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
                     txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::INSERT);
                     return true;
                 }
-                insertKey.set_tid(hot_entry->hot_metadata().load_tid());
+                insertKey.set_tid(0);
                 insertKey.set_write_lock_bit();
             }
             auto tableId = insertKey.get_table_id();
@@ -512,7 +518,7 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
                 }
                 auto* hot_entry = rw_key.get_hot_entry();
                 std::unique_lock hot_latch(hot_entry->hot_metadata());
-                if (!hot_entry->hot_metadata().try_lock_row()) {
+                if (!hot_entry->hot_metadata().try_lock_row(txn, hot_latch)) {
                     txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_WRITE);
                     return true;
                 }
@@ -705,38 +711,8 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
         txn.readSet[read_set_pos].set_write_lock_bit();
     }
 
-    uint64_t generate_tid(TransactionType& txn) {
-        auto& readSet = txn.readSet;
-        auto& writeSet = txn.writeSet;
-        auto& deleteSet = txn.deleteSet;
-
-        uint64_t next_tid = 0;
-        for (auto& readKey : readSet) {
-            if (readKey.get_local_index_read_bit()) {
-                continue;
-            }
-            next_tid = std::max(next_tid, readKey.get_tid());
-        }
-        for (auto& writeKey : writeSet) {
-            next_tid = std::max(next_tid, writeKey.get_tid());
-        }
-        for (auto& deleteKey : deleteSet) {
-            next_tid = std::max(next_tid, deleteKey.get_tid());
-        }
-        for (auto& insertKey : txn.insertSet) {
-            if (insertKey.get_hot_entry() == nullptr) {
-                continue;
-            }
-            next_tid = std::max(next_tid, insertKey.get_tid());
-        }
-
-        next_tid = std::max(next_tid, max_tid) + 1;
-        max_tid = next_tid;
-        return next_tid;
-    }
-
     void commit_and_release_lock(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
-        txn.commit_tid = generate_tid(txn);
+        CHECK(txn.commit_tid != 0);
 
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
@@ -764,7 +740,9 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
                 }
                 if (readKey.get_read_lock_bit()) {
                     ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-                    readKey.get_hot_entry()->hot_metadata().unlock_row_read();
+                    auto& hot_metadata = readKey.get_hot_entry()->hot_metadata();
+                    std::unique_lock hot_latch(hot_metadata);
+                    hot_metadata.unlock_row_read();
                     readKey.clear_read_lock_bit();
                 }
                 continue;
@@ -921,7 +899,6 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             hot_metadata.set_valid(true);
             hot_metadata.clear_ownership();
             hot_metadata.set_ownership(context.coordinator_id);
-            hot_metadata.store_tid(txn.commit_tid);
             hot_metadata.unlock_row();
         }
     }
@@ -1005,7 +982,6 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             std::unique_lock hot_latch(hot_metadata);
             hot_metadata.set_valid(false);
             hot_metadata.clear_ownership();
-            hot_metadata.store_tid(txn.commit_tid);
             hot_metadata.unlock_row();
         }
     }
@@ -1069,7 +1045,6 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             hot_metadata.set_valid(true);
             hot_metadata.clear_ownership();
             hot_metadata.set_ownership(context.coordinator_id);
-            hot_metadata.store_tid(txn.commit_tid);
             hot_metadata.unlock_row();
         }
     }
@@ -1090,6 +1065,5 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
     const DatabaseType& db;
     const ContextType& context;
     const Partitioner& partitioner;
-    uint64_t max_tid = 0;
 };
 } // namespace star
