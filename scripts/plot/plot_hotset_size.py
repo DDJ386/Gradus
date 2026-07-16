@@ -26,6 +26,13 @@ TPCC_LOG_DIR = "results/logs/tpcc"
 YCSB_LOG_DIR = "results/logs/ycsb"
 OUTPUT_DIR = Path("results/figures/hotset_size")
 
+PROTOCOL_STYLE = {
+    "hot_occ-cold_occ": ("OCC/OCC", "#0072B2", "o"),
+    "hot_occ-cold_2pl": ("OCC/2PL", "#D55E00", "s"),
+    "hot_wait_die_2pl-cold_2pl": ("WaitDie/2PL", "#CC79A7", "D"),
+    "hot_2pl-cold_2pl": ("2PL/2PL", "#009E73", "^"),
+}
+
 
 def configured_hotset_size(record: Any) -> int:
     if record.gradus_hotset_size is not None:
@@ -97,14 +104,15 @@ def plot_group(key: tuple, protocol_data: dict[str, dict[int, tuple[float, float
 
     fig, axes = plt.subplots(nrows=1, ncols=2, figsize=(9.5, 3.5), constrained_layout=True)
     for protocol, data in sorted(protocol_data.items()):
+        label, color, marker = PROTOCOL_STYLE.get(protocol, (protocol, None, "o"))
         points = [(size, data[size]) for size in hotset_sizes if size in data]
         if not points:
             continue
         xs = [size for size, _ in points]
         throughput = [value[0] for _, value in points]
         distributed_rate = [value[1] for _, value in points]
-        axes[0].plot(xs, throughput, marker="o", label=protocol)
-        axes[1].plot(xs, distributed_rate, marker="o", label=protocol)
+        axes[0].plot(xs, throughput, color=color, marker=marker, label=label)
+        axes[1].plot(xs, distributed_rate, color=color, marker=marker, label=label)
 
     axes[0].set_ylabel("Throughput")
     axes[1].set_ylabel("Distributed Transaction (%)")

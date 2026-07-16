@@ -25,7 +25,7 @@ BASE_ARGS = {
     "gradus_hotset_sketch_width": 20480,
     "gradus_hotset_sketch_depth": 8,
     "gradus_hotset_sample_decay_factor": 0.5,
-    "gradus_hotset_reuse_difference_rate": 0.05,
+    "gradus_hotset_reuse_difference_rate": 0.001,
 }
 
 BASE_MATRIX = {
@@ -50,9 +50,9 @@ BASE_MATRIX = {
     "protocol": [
         # "TwoPLPasha",
         # "Gradus",
-        # "hot_occ-cold_occ",
-        # "hot_occ-cold_2pl",
-        # "hot_2pl-cold_2pl",
+        "hot_occ-cold_occ",
+        "hot_occ-cold_2pl",
+        "hot_2pl-cold_2pl",
         "hot_wait_die_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],
@@ -128,10 +128,10 @@ def run_experiment(runner, config: dict):
 
 
 def main():
-    for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
-        run_experiment(run_ycsb, config)
     for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
         run_experiment(run_tpcc, config)
+    for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
+        run_experiment(run_ycsb, config)
 
 
 if __name__ == "__main__":

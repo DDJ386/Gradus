@@ -90,6 +90,7 @@ def protocol_label(protocol: str) -> str:
         "hot_occ-cold_occ": "OCC/OCC",
         "hot_occ-cold-occ": "OCC/OCC",
         "hot_occ-cold_2pl": "OCC/2PL",
+        "hot_wait_die_2pl-cold_2pl": "WaitDie/2PL",
         "hot_2pl-cold_2pl": "2PL/2PL",
     }
     return labels.get(protocol, protocol)

@@ -43,7 +43,7 @@ void ensure_cxlalloc_initialized() {
     std::call_once(once, [] { star::init_cxlalloc_for_given_thread(1, 0, 1, 0); });
 }
 
-void check_waiting_request_dies_when_older_conflict_is_granted_after_enqueue() {
+void check_younger_request_fails_against_prior_waiting_conflict() {
     ensure_cxlalloc_initialized();
 
     star::HashPartitioner partitioner(0, 1);
@@ -63,30 +63,47 @@ void check_waiting_request_dies_when_older_conflict_is_granted_after_enqueue() {
     std::size_t handler_calls = 0;
     txn.remote_request_handler = [&](std::size_t) {
         ++handler_calls;
-        CHECK(handler_calls == 1) << "wait-die requester kept waiting after an older conflict was granted";
-
-        std::unique_lock handler_latch(metadata);
-        older_waiter->grant();
-        metadata.atomic_word.fetch_or(
-            star::GradusHotWaitDie2PLCold2PLHotMetadata::ROW_WRITTER_BIT
-                << star::GradusHotWaitDie2PLCold2PLHotMetadata::ROW_LOCK_OFFSET,
-            std::memory_order_release);
         return std::size_t{0};
     };
 
     std::unique_lock latch(metadata);
     CHECK(!metadata.try_lock_row(txn, latch));
-    CHECK(handler_calls == 1);
+    CHECK(handler_calls == 0);
     CHECK(metadata.load_wait_list_head_offset() == older_waiter_offset);
     CHECK(older_waiter->next_offset == 0);
     latch.unlock();
+}
 
-    metadata.unlock_row();
+void check_granted_node_fails_younger_conflicting_successor() {
+    ensure_cxlalloc_initialized();
+
+    star::GradusHotWaitDie2PLCold2PLHotMetadata metadata{true, 1};
+    auto* older_reader = star::GradusHotWaitDie2PLCold2PLHotMetadata::allocate_wait_node(
+        100, star::GradusHotWaitDie2PLCold2PLHotLockMode::READ);
+    auto* younger_writer = star::GradusHotWaitDie2PLCold2PLHotMetadata::allocate_wait_node(
+        200, star::GradusHotWaitDie2PLCold2PLHotLockMode::WRITE);
+    const auto older_reader_offset = star::GradusHotWaitDie2PLCold2PLHotMetadata::wait_node_offset(older_reader);
+    const auto younger_writer_offset = star::GradusHotWaitDie2PLCold2PLHotMetadata::wait_node_offset(younger_writer);
+
+    {
+        std::unique_lock latch(metadata);
+        metadata.append_wait_node(older_reader_offset);
+        metadata.append_wait_node(younger_writer_offset);
+        metadata.grant_waiters();
+    }
+
+    CHECK(older_reader->is_granted());
+    CHECK_EQ(younger_writer->status.load(std::memory_order_acquire),
+             static_cast<uint8_t>(star::GradusHotWaitDie2PLCold2PLHotLockStatus::FAILED));
+
+    std::unique_lock latch(metadata);
+    metadata.unlock_row_read();
 }
 
 } // namespace
 
 int main() {
-    check_waiting_request_dies_when_older_conflict_is_granted_after_enqueue();
+    check_granted_node_fails_younger_conflicting_successor();
+    check_younger_request_fails_against_prior_waiting_conflict();
     return 0;
 }
