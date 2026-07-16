@@ -42,10 +42,10 @@ BASE_MATRIX = {
         # (8192, 16384),
         # (32768, 65536),
         # (65536, 131072),
-        (131072, 262144),
+        # (131072, 262144),
         (262144, 524288),
-        (524288, 1048576),
-        (1048576, 2097152),
+        # (524288, 1048576),
+        # (1048576, 2097152),
     ],
     "protocol": [
         # "TwoPLPasha",
@@ -89,18 +89,18 @@ TPCC_MATRIX = {
 YCSB_MATRIX = {
     **BASE_MATRIX,
     "zipf_theta": [
-        0.3,
-        0.5,
+        # 0.3,
+        # 0.5,
         0.7,
-        0.8,
-        0.9,
-        0.95,
-        0.99,
+        # 0.8,
+        # 0.9,
+        # 0.95,
+        # 0.99,
     ],
     "read_write_ratio": [
         10,
-        50,
-        90,
+        # 50,
+        # 90,
     ],
 }
 
@@ -128,8 +128,8 @@ def run_experiment(runner, config: dict):
 
 
 def main():
-    for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
-        run_experiment(run_tpcc, config)
+    # for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
+    #     run_experiment(run_tpcc, config)
     for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
         run_experiment(run_ycsb, config)
 

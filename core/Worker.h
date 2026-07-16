@@ -51,6 +51,7 @@ class Worker {
 
     template <class Transaction> void record_gradus_transaction_stats(Transaction& txn) {
         record_transaction_runtime_stats(txn.get_local_work_time(), txn.get_remote_work_time());
+        last_window_local_process_time.fetch_add(txn.get_local_process_time());
 
         last_window_gradus_commit_acquire_lock_time.fetch_add(txn.get_commit_acquire_lock_time());
         last_window_gradus_read_validation_time.fetch_add(txn.get_read_validation_time());
@@ -87,6 +88,7 @@ class Worker {
     std::atomic<uint64_t> last_window_lock_req_latency{0};
     std::atomic<uint64_t> last_window_active_txns{0};
     std::atomic<uint64_t> last_window_local_work_time{0};
+    std::atomic<uint64_t> last_window_local_process_time{0};
     std::atomic<uint64_t> last_window_remote_work_time{0};
     std::atomic<uint64_t> last_window_gradus_commit_acquire_lock_time{0};
     std::atomic<uint64_t> last_window_gradus_read_validation_time{0};

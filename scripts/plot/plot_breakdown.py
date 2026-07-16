@@ -27,6 +27,7 @@ OUTPUT_DIR = Path("results/figures/breakdown")
 
 RAW_FIELDS = [
     "local_work",
+    "local_process",
     "message_wait",
     "allocate_value_buffer",
     "acquire_lock",
@@ -39,8 +40,9 @@ RAW_FIELDS = [
 ]
 
 BREAKDOWN_FIELDS = [
+    ("local_work", "workload"),
     ("allocate_value_buffer", "alloc_buffer"),
-    ("local_work_other", "local_other"),
+    ("local_process_other", "local_process"),
     ("message_wait", "remote_work"),
     ("acquire_lock", "acquire_lock"),
     ("read_validation", "read_validation"),
@@ -52,8 +54,9 @@ BREAKDOWN_FIELDS = [
 ]
 
 FIELD_COLORS = {
+    "local_work": "#0072B2",
     "allocate_value_buffer": "#56B4E9",
-    "local_work_other": "#0072B2",
+    "local_process_other": "#2A9D8F",
     "message_wait": "#D55E00",
     "acquire_lock": "#009E73",
     "read_validation": "#CC79A7",
@@ -122,8 +125,9 @@ def residual(total: float | None, *parts: float | None) -> float:
 
 def breakdown_values(metrics: dict[str, float]) -> dict[str, float]:
     return {
+        "local_work": value_or_zero(metrics.get("local_work")),
         "allocate_value_buffer": value_or_zero(metrics.get("allocate_value_buffer")),
-        "local_work_other": residual(metrics.get("local_work"), metrics.get("allocate_value_buffer")),
+        "local_process_other": residual(metrics.get("local_process"), metrics.get("allocate_value_buffer")),
         "message_wait": value_or_zero(metrics.get("message_wait")),
         "acquire_lock": value_or_zero(metrics.get("acquire_lock")),
         "read_validation": value_or_zero(metrics.get("read_validation")),

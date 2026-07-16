@@ -90,6 +90,10 @@ class GradusHot2PLCold2PLTransaction {
 
     virtual size_t get_local_work_time() { return local_work_time_us; }
 
+    virtual void record_local_process_time(uint64_t us) { local_process_time_us += us; }
+
+    virtual size_t get_local_process_time() { return local_process_time_us; }
+
     virtual void record_allocate_value_buffer_time(uint64_t ns) { allocate_value_buffer_time_ns += ns; }
 
     virtual size_t get_allocate_value_buffer_time_ns() { return allocate_value_buffer_time_ns; }
@@ -170,6 +174,7 @@ class GradusHot2PLCold2PLTransaction {
         commit_persistence_time_us = 0;
         commit_replication_time_us = 0;
         local_work_time_us = 0;
+        local_process_time_us = 0;
         stall_time_us = 0;
         handle_request_time_us = 0;
         allocate_value_buffer_time_ns = 0;
@@ -390,7 +395,7 @@ class GradusHot2PLCold2PLTransaction {
 
     bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
         bool ret = false;
-        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_process([&, this](uint64_t us) { this->record_local_process_time(us); });
 
         DLOG(INFO) << "Processing read requests for transaction " << transaction_id;
         // processing read requests
@@ -410,7 +415,7 @@ class GradusHot2PLCold2PLTransaction {
                        << ", partition_id: " << readKey.get_partition_id() << ", key_offset: " << i
                        << ", success: " << success;
             if (success == false) {
-                t_local_work.end();
+                t_local_process.end();
                 process_net_request();
                 return true;
             }
@@ -430,7 +435,7 @@ class GradusHot2PLCold2PLTransaction {
                 scanRequestHandler(scanKey.get_table_id(), scanKey.get_partition_id(), i, scanKey.get_scan_min_key(),
                                    scanKey.get_scan_max_key(), scanKey.get_scan_limit(), scanKey.get_scan_res_vec());
             if (success == false) {
-                t_local_work.end();
+                t_local_process.end();
                 process_net_request();
                 return true;
             }
@@ -452,7 +457,7 @@ class GradusHot2PLCold2PLTransaction {
                                                 insertKey.get_key(), insertKey.get_value());
             if (success == false) {
                 this->set_abort_source(GradusHot2PLCold2PLAbortSource::INSERT);
-                t_local_work.end();
+                t_local_process.end();
                 process_net_request();
                 return true;
             }
@@ -471,14 +476,14 @@ class GradusHot2PLCold2PLTransaction {
                 deleteRequestHandler(deleteKey.get_table_id(), deleteKey.get_partition_id(), i, deleteKey.get_key());
             if (success == false) {
                 this->set_abort_source(GradusHot2PLCold2PLAbortSource::DELETE);
-                t_local_work.end();
+                t_local_process.end();
                 process_net_request();
                 return true;
             }
             deleteSet[i].set_processed();
         }
 
-        t_local_work.end();
+        t_local_process.end();
         process_net_request();
         if (this->has_abort_source()) {
             ret = true;
@@ -597,6 +602,7 @@ class GradusHot2PLCold2PLTransaction {
     size_t commit_persistence_time_us = 0;
     size_t commit_replication_time_us = 0;
     size_t local_work_time_us = 0;
+    size_t local_process_time_us = 0;
     size_t stall_time_us = 0;
     size_t handle_request_time_us = 0;
     size_t allocate_value_buffer_time_ns = 0;

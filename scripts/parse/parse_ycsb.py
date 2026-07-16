@@ -8,6 +8,7 @@ from .common import (
     ABORT_RATE_RE,
     DISTRIBUTED_TRANSACTION_RE,
     FINAL_HOTSET_RE,
+    LOCAL_PROCESS_RE,
     LOCAL_WORK_RE,
     MESSAGE_WAIT_RE,
     THROUGHPUT_RE,
@@ -56,6 +57,7 @@ class YCSBRecord:
     throughput: float
     abort_rate: float
     local_work: float | None
+    local_process: float | None
     message_wait: float | None
     distributed_transaction: float | None
     distributed_transaction_rate: float | None
@@ -107,6 +109,7 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
     throughput = None
     abort_rate = None
     local_work = None
+    local_process = None
     message_wait = None
     distributed_transaction = None
     distributed_transaction_rate = None
@@ -128,6 +131,10 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
                 local_work_match = LOCAL_WORK_RE.search(line)
                 if local_work_match:
                     local_work = float(local_work_match.group("local_work"))
+
+                local_process_match = LOCAL_PROCESS_RE.search(line)
+                if local_process_match:
+                    local_process = float(local_process_match.group("local_process"))
 
                 message_wait_match = MESSAGE_WAIT_RE.search(line)
                 if message_wait_match:
@@ -178,6 +185,7 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
         throughput=throughput,
         abort_rate=abort_rate,
         local_work=local_work,
+        local_process=local_process,
         message_wait=message_wait,
         distributed_transaction=distributed_transaction,
         distributed_transaction_rate=distributed_transaction_rate,

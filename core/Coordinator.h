@@ -219,7 +219,7 @@ class Coordinator {
                  total_si_in_serializable = 0, total_local_access = 0, total_local_cxl_access = 0,
                  total_remote_access = 0, total_remote_access_with_req = 0, total_data_move_in = 0,
                  total_data_move_out = 0, total_distributed_transaction = 0, total_local_work_time = 0,
-                 total_remote_work_time = 0;
+                 total_local_process_time = 0, total_remote_work_time = 0;
         uint64_t total_gradus_commit_acquire_lock_time = 0, total_gradus_read_validation_time = 0,
                  total_gradus_insert_prepare_time = 0, total_gradus_commit_work_time = 0,
                  total_gradus_commit_write_back_time_ns = 0, total_gradus_commit_unlock_time_ns = 0,
@@ -237,6 +237,7 @@ class Coordinator {
             uint64_t total_persistence_latency = 0;
             uint64_t total_txn_latency = 0;
             uint64_t window_local_work_time = 0;
+            uint64_t window_local_process_time = 0;
             uint64_t window_remote_work_time = 0;
             uint64_t window_gradus_commit_acquire_lock_time = 0;
             uint64_t window_gradus_read_validation_time = 0;
@@ -342,6 +343,9 @@ class Coordinator {
                 window_local_work_time += workers[i]->last_window_local_work_time.load();
                 workers[i]->last_window_local_work_time.store(0);
 
+                window_local_process_time += workers[i]->last_window_local_process_time.load();
+                workers[i]->last_window_local_process_time.store(0);
+
                 window_remote_work_time += workers[i]->last_window_remote_work_time.load();
                 workers[i]->last_window_remote_work_time.store(0);
 
@@ -405,6 +409,7 @@ class Coordinator {
             const auto n_total_txn = n_commit + n_abort_no_retry + n_abort_lock + n_abort_read_validation
                                      + n_abort_insert + n_abort_delete + n_abort_ownership;
             const auto avg_local_work_time = n_commit == 0 ? 0.0 : 1.0 * window_local_work_time / n_commit;
+            const auto avg_local_process_time = n_commit == 0 ? 0.0 : 1.0 * window_local_process_time / n_commit;
             const auto avg_remote_work_time = n_commit == 0 ? 0.0 : 1.0 * window_remote_work_time / n_commit;
             const auto avg_gradus_commit_acquire_lock_time =
                 n_commit == 0 ? 0.0 : 1.0 * window_gradus_commit_acquire_lock_time / n_commit;
@@ -441,6 +446,7 @@ class Coordinator {
                       << ", persistence latency " << total_persistence_latency / (workers.size() - 1)
                       << ", txn latency " << avg_txn_latency << " us"
                       << ", avg local_work: " << avg_local_work_time << " us"
+                      << ", avg local_process: " << avg_local_process_time << " us"
                       << ", avg message_wait: " << avg_remote_work_time << " us"
                       << ", commit acquire_lock: " << avg_gradus_commit_acquire_lock_time << " us"
                       << ", commit read_validation: " << avg_gradus_read_validation_time << " us"
@@ -493,6 +499,7 @@ class Coordinator {
                 total_data_move_in += n_data_move_in;
                 total_data_move_out += n_data_move_out;
                 total_local_work_time += window_local_work_time;
+                total_local_process_time += window_local_process_time;
                 total_remote_work_time += window_remote_work_time;
                 total_gradus_commit_acquire_lock_time += window_gradus_commit_acquire_lock_time;
                 total_gradus_read_validation_time += window_gradus_read_validation_time;
@@ -520,6 +527,8 @@ class Coordinator {
             total_commit == 0 ? 0.0 : 100.0 * total_distributed_transaction / total_commit;
         const auto total_avg_local_work_time =
             total_commit == 0 ? 0.0 : 1.0 * total_local_work_time / total_commit;
+        const auto total_avg_local_process_time =
+            total_commit == 0 ? 0.0 : 1.0 * total_local_process_time / total_commit;
         const auto total_avg_remote_work_time =
             total_commit == 0 ? 0.0 : 1.0 * total_remote_work_time / total_commit;
         const auto total_avg_gradus_commit_acquire_lock_time =
@@ -552,6 +561,7 @@ class Coordinator {
                   << 1.0 * total_abort_delete / count << "/" << 1.0 * total_abort_ownership / count
                   << "), abort_rate: " << abort_rate
                   << ", avg local_work: " << total_avg_local_work_time << " us"
+                  << ", avg local_process: " << total_avg_local_process_time << " us"
                   << ", avg message_wait: " << total_avg_remote_work_time << " us"
                   << ", distributed_transaction: " << average_distributed_transaction << " ("
                   << distributed_transaction_rate << "%)"
