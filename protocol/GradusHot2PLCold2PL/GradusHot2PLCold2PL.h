@@ -915,14 +915,9 @@ template <class Database> class GradusHot2PLCold2PL {
             GradusHot2PLCold2PLHelper::clwb(data, table->value_size());
         }
         {
-            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             auto& hot_metadata = hot_entry->hot_metadata();
-            std::unique_lock hot_latch(hot_metadata);
-            hot_metadata.set_valid(true);
-            hot_metadata.clear_ownership();
-            hot_metadata.set_ownership(context.coordinator_id);
-            hot_metadata.store_tid(txn.commit_tid);
-            hot_metadata.unlock_row();
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            hot_metadata.commit_and_unlock_row(true, context.coordinator_id, txn.commit_tid);
         }
     }
 
@@ -1000,13 +995,9 @@ template <class Database> class GradusHot2PLCold2PL {
             }
         }
         {
-            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             auto& hot_metadata = hot_entry->hot_metadata();
-            std::unique_lock hot_latch(hot_metadata);
-            hot_metadata.set_valid(false);
-            hot_metadata.clear_ownership();
-            hot_metadata.store_tid(txn.commit_tid);
-            hot_metadata.unlock_row();
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            hot_metadata.commit_and_unlock_row(false, context.coordinator_id, txn.commit_tid);
         }
     }
 
@@ -1065,12 +1056,7 @@ template <class Database> class GradusHot2PLCold2PL {
         GradusHot2PLCold2PLHelper::clwb(data, table->value_size());
         {
             auto& hot_metadata = hot_entry->hot_metadata();
-            std::unique_lock hot_latch(hot_metadata);
-            hot_metadata.set_valid(true);
-            hot_metadata.clear_ownership();
-            hot_metadata.set_ownership(context.coordinator_id);
-            hot_metadata.store_tid(txn.commit_tid);
-            hot_metadata.unlock_row();
+            hot_metadata.commit_and_unlock_row(true, context.coordinator_id, txn.commit_tid);
         }
     }
 

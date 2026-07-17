@@ -315,10 +315,12 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
         std::unique_lock hot_latch(hot_meta);
         while (hot_meta.is_row_locked()) {
             hot_latch.unlock();
-            process_request();
-            while(hot_meta.is_row_locked()) {
-                _mm_pause();
-            }
+            do {
+                process_request();
+                if (txn.has_abort_source()) {
+                    return true;
+                }
+            } while (hot_meta.is_row_locked());
             hot_latch.lock();
         }
 
@@ -388,7 +390,12 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
         std::unique_lock lg(lmeta);
         while (lmeta.is_row_locked()) {
             lg.unlock();
-            process_request();
+            do {
+                process_request();
+                if (txn.has_abort_source()) {
+                    return true;
+                }
+            } while (lmeta.is_row_locked());            
             lg.lock();
         }
         if (!lmeta.is_valid()) {
@@ -512,7 +519,12 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
             std::unique_lock lg(rmeta);
             while (rmeta.is_row_locked()) {
                 lg.unlock();
-                process_request();
+                do {
+                    process_request();
+                    if (txn.has_abort_source()) {
+                        return true;
+                    }
+                } while (rmeta.is_row_locked());
                 lg.lock();
             }
 

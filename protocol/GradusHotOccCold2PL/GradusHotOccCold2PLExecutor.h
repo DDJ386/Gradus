@@ -320,10 +320,12 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Worker {
         std::unique_lock hot_latch(hot_meta);
         while (hot_meta.is_row_locked()) {
             hot_latch.unlock();
-            process_request();
-            while(hot_meta.is_row_locked()) {
-                _mm_pause();
-            }
+            do {
+                process_request();
+                if (txn.has_abort_source()) {
+                    return true;
+                }
+            } while (hot_meta.is_row_locked());
             hot_latch.lock();
         }
 

@@ -452,10 +452,12 @@ template <class Database> class GradusHotOccCold2PL {
     bool wait_until_unlocked(TransactionType& txn, Metadata& metadata, std::unique_lock<Metadata>& latch) {
         while (metadata.is_row_locked()) {
             latch.unlock();
-            process_remote_work_once(txn);
-            if (txn.has_abort_source()) {
-                return true;
-            }
+            do {
+                process_remote_work_once(txn);
+                if (txn.has_abort_source()) {
+                    return true;
+                }
+            } while (metadata.is_row_locked());
             latch.lock();
         }
         return false;
@@ -470,6 +472,13 @@ template <class Database> class GradusHotOccCold2PL {
         auto* hot_entry = rw_key.get_hot_entry();
         if (hot_entry == nullptr) {
             return false;
+        }
+
+        while (hot_entry->hot_metadata().is_row_locked()) {
+            process_remote_work_once(txn);
+            if (txn.has_abort_source()) {
+                return true;
+            }
         }
 
         std::unique_lock hot_latch(hot_entry->hot_metadata());
@@ -501,7 +510,15 @@ template <class Database> class GradusHotOccCold2PL {
             }
             if (readKey.get_hot_entry() != nullptr) {
                 auto* hot_entry = readKey.get_hot_entry();
+                if (hot_entry->hot_metadata().is_row_locked() && !readKey.get_write_lock_bit()) {
+                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
+                    return true;
+                }
                 std::shared_lock lg(hot_entry->hot_metadata());
+                if (hot_entry->hot_metadata().is_row_locked() && !readKey.get_write_lock_bit()) {
+                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
+                    return true;
+                }
                 if (!hot_entry->hot_metadata().is_valid()) {
                     txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
                     return true;
@@ -511,10 +528,6 @@ template <class Database> class GradusHotOccCold2PL {
                     return true;
                 }
                 if (hot_entry->hot_metadata().load_tid() != readKey.get_tid()) {
-                    txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
-                    return true;
-                }
-                if (hot_entry->hot_metadata().is_row_locked() && !readKey.get_write_lock_bit()) {
                     txn.set_abort_source(GradusHotOccCold2PLAbortSource::READ_VALIDATION);
                     return true;
                 }
@@ -800,14 +813,9 @@ template <class Database> class GradusHotOccCold2PL {
             GradusHotOccCold2PLHelper::clwb(data, table->value_size());
         }
         {
-            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             auto& hot_metadata = hot_entry->hot_metadata();
-            std::unique_lock hot_latch(hot_metadata);
-            hot_metadata.set_valid(true);
-            hot_metadata.clear_ownership();
-            hot_metadata.set_ownership(context.coordinator_id);
-            hot_metadata.store_tid(txn.commit_tid);
-            hot_metadata.unlock_row();
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            hot_metadata.commit_and_unlock_row(true, context.coordinator_id, txn.commit_tid);
         }
     }
 
@@ -885,13 +893,9 @@ template <class Database> class GradusHotOccCold2PL {
             }
         }
         {
-            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
             auto& hot_metadata = hot_entry->hot_metadata();
-            std::unique_lock hot_latch(hot_metadata);
-            hot_metadata.set_valid(false);
-            hot_metadata.clear_ownership();
-            hot_metadata.store_tid(txn.commit_tid);
-            hot_metadata.unlock_row();
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            hot_metadata.commit_and_unlock_row(false, context.coordinator_id, txn.commit_tid);
         }
     }
 
@@ -950,12 +954,7 @@ template <class Database> class GradusHotOccCold2PL {
         GradusHotOccCold2PLHelper::clwb(data, table->value_size());
         {
             auto& hot_metadata = hot_entry->hot_metadata();
-            std::unique_lock hot_latch(hot_metadata);
-            hot_metadata.set_valid(true);
-            hot_metadata.clear_ownership();
-            hot_metadata.set_ownership(context.coordinator_id);
-            hot_metadata.store_tid(txn.commit_tid);
-            hot_metadata.unlock_row();
+            hot_metadata.commit_and_unlock_row(true, context.coordinator_id, txn.commit_tid);
         }
     }
 

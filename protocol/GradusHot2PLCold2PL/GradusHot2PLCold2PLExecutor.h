@@ -312,6 +312,11 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Worker {
         auto& hot_meta = hot_entry->hot_metadata();
         const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
 
+        if (lock_for_write ? hot_meta.is_row_locked() : hot_meta.is_row_write_locked()) {
+            txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
+            return false;
+        }
+
         std::unique_lock hot_latch(hot_meta);
         if (lock_for_write ? hot_meta.is_row_locked() : hot_meta.is_row_write_locked()) {
             txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);

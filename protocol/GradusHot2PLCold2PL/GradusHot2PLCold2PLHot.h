@@ -160,6 +160,29 @@ class GradusHot2PLCold2PLHotMetadata {
 
     void unlock_row_read() { atomic_word.fetch_sub(1ULL << ROW_LOCK_OFFSET, release); }
 
+    void commit_and_unlock_row(bool valid, std::size_t owner, uint64_t tid) {
+        CHECK(tid <= TID_MASK);
+        CHECK(!valid || owner < ownership_capacity);
+
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            CHECK((expected & (ROW_WRITTER_BIT << ROW_LOCK_OFFSET)) != 0);
+            CHECK((expected & (ROW_READER_MASK << ROW_LOCK_OFFSET)) == 0);
+            CHECK(tid > tid_from_word(expected));
+
+            auto desired = expected & ~((TID_MASK << TID_OFFSET) | VALID_BIT
+                                        | (ROW_LOCK_MASK << ROW_LOCK_OFFSET)
+                                        | (OWNERSHIP_BITS_MASK << OWNERSHIP_BITS_OFFSET));
+            desired |= tid << TID_OFFSET;
+            if (valid) {
+                desired |= VALID_BIT | (1ULL << (OWNERSHIP_BITS_OFFSET + owner));
+            }
+            if (atomic_word.compare_exchange_strong(expected, desired, release, relaxed)) {
+                return;
+            }
+        }
+    }
+
     [[nodiscard]] bool is_row_locked() const {
         return (atomic_word.load(relaxed) & (ROW_LOCK_MASK << ROW_LOCK_OFFSET)) != 0;
     }

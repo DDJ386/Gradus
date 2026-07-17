@@ -53,7 +53,7 @@ BASE_MATRIX = {
         "hot_occ-cold_occ",
         "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
-        "hot_wait_die_2pl-cold_2pl",
+        # "hot_wait_die_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],
 }
