@@ -11,8 +11,8 @@ BASE_ARGS = {
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
-    "time_to_run": 40,
-    "time_to_warmup": 30,
+    "time_to_run": 60,
+    "time_to_warmup": 50,
     "time_to_cooldown": 0,
     "use_cxl_transport": True,
     "cxl_trans_entry_size": 512,
@@ -21,11 +21,12 @@ BASE_ARGS = {
     "debug": False,
     "gradus_hotset_window_ms": 5000,
     "gradus_hotset_heap_capacity": 1024,
+    "gradus_hotset_size": 8192,
     "gradus_hotset_sample_ring_capacity": 1048576,
     "gradus_hotset_sketch_width": 20480,
     "gradus_hotset_sketch_depth": 8,
     "gradus_hotset_sample_decay_factor": 0.5,
-    "gradus_hotset_reuse_difference_rate": 0.001,
+    "gradus_hotset_reuse_difference_rate": 0.01,
 }
 
 BASE_MATRIX = {
@@ -37,15 +38,16 @@ BASE_MATRIX = {
     "gradus_hotset_sample_probability": [
         1.0,
     ],
-    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
-        # (0, 0),
-        # (8192, 16384),
-        # (32768, 65536),
-        # (65536, 131072),
-        # (131072, 262144),
-        (262144, 524288),
-        # (524288, 1048576),
-        # (1048576, 2097152),
+    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width", "gradus_hotset_size"): [
+        # (0, 0, 0),
+        # (8192, 16384, 65536),
+        # (32768, 65536, 262144),
+        # (65536, 131072, 524288),
+        # (131072, 262144, 1048576),
+        # (262144, 524288, 2097152),
+        # (524288, 1048576, 4194304),
+        # (1048576, 2097152, 8388608),
+        (1048576, 2097152, 2097152),
     ],
     "protocol": [
         # "TwoPLPasha",
@@ -53,7 +55,7 @@ BASE_MATRIX = {
         "hot_occ-cold_occ",
         "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
-        # "hot_wait_die_2pl-cold_2pl",
+        "hot_wait_die_2pl-cold_2pl",
         # "hot_2pl-cold_occ",
     ],
 }
@@ -91,11 +93,11 @@ YCSB_MATRIX = {
     "zipf_theta": [
         # 0.3,
         # 0.5,
-        0.7,
+        # 0.7,
         # 0.8,
         # 0.9,
         # 0.95,
-        # 0.99,
+        0.99,
     ],
     "read_write_ratio": [
         10,

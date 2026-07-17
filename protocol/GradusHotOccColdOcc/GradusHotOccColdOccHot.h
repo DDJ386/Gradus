@@ -714,7 +714,11 @@ class GradusHotOccColdOccHotSharedState {
     static constexpr std::size_t SAMPLE_BUFFER_COUNT = 2;
 
     GradusHotOccColdOccHotSharedState(std::size_t host_num, std::size_t sample_capacity)
-        : host_num(host_num), sample_capacity(sample_capacity) {
+        : GradusHotOccColdOccHotSharedState(host_num, sample_capacity, sample_capacity) {}
+
+    GradusHotOccColdOccHotSharedState(std::size_t host_num, std::size_t sample_capacity,
+                                      std::size_t metadata_capacity)
+        : host_num(host_num), sample_capacity(sample_capacity), metadata_capacity(metadata_capacity) {
         CHECK(host_num > 0 && host_num <= MAX_HOSTS);
         for (std::size_t i = 0; i < MAX_HOSTS; ++i) {
             for (std::size_t buffer_id = 0; buffer_id < SAMPLE_BUFFER_COUNT; ++buffer_id) {
@@ -735,9 +739,9 @@ class GradusHotOccColdOccHotSharedState {
                 }
                 set_sample_buffer(host, buffer_id, samples);
             }
-            auto* metadata = CXLHWccAllocator<GradusHotOccColdOccHotMetadata>::allocate(sample_capacity).get();
-            auto* value_offsets = CXLSWccAllocator<uint64_t>::allocate(sample_capacity).get();
-            for (std::size_t i = 0; i < this->sample_capacity; ++i) {
+            auto* metadata = CXLHWccAllocator<GradusHotOccColdOccHotMetadata>::allocate(metadata_capacity).get();
+            auto* value_offsets = CXLSWccAllocator<uint64_t>::allocate(metadata_capacity).get();
+            for (std::size_t i = 0; i < metadata_capacity; ++i) {
                 new (&metadata[i]) GradusHotOccColdOccHotMetadata();
                 value_offsets[i] = 0;
             }
@@ -771,7 +775,7 @@ class GradusHotOccColdOccHotSharedState {
     }
 
     GradusHotOccColdOccHotMetadata* metadata_slot(std::size_t host_id, std::size_t slot) const {
-        CHECK(slot < sample_capacity);
+        CHECK(slot < metadata_capacity);
         return &metadata_buffer(host_id)[slot];
     }
 
@@ -783,7 +787,7 @@ class GradusHotOccColdOccHotSharedState {
     }
 
     uint64_t* value_offset_slot(std::size_t host_id, std::size_t slot) const {
-        CHECK(slot < sample_capacity);
+        CHECK(slot < metadata_capacity);
         return &value_offset_buffer(host_id)[slot];
     }
 
@@ -888,7 +892,9 @@ class GradusHotOccColdOccHotSharedState {
 
     std::size_t hosts() const { return host_num; }
 
-    std::size_t capacity() const { return sample_capacity; }
+    std::size_t sample_capacity_value() const { return sample_capacity; }
+
+    std::size_t metadata_capacity_value() const { return metadata_capacity; }
 
   private:
     void set_sample_buffer(std::size_t host_id, std::size_t buffer_id, GradusHotOccColdOccHotSample* samples) {
@@ -931,6 +937,7 @@ class GradusHotOccColdOccHotSharedState {
 
     std::size_t host_num;
     std::size_t sample_capacity;
+    std::size_t metadata_capacity;
     std::atomic<uint64_t> sample_offsets[MAX_HOSTS][SAMPLE_BUFFER_COUNT];
     std::atomic<uint64_t> metadata_offsets[MAX_HOSTS];
     std::atomic<uint64_t> value_offset_offsets[MAX_HOSTS];
@@ -1114,11 +1121,11 @@ class GradusHotOccColdOccHotRuntime {
 
     SampleScoreMap collect_and_merge_published_samples(const GradusHotOccColdOccHotSharedState& shared_state) const {
         SampleScoreMap key_partitions;
-        key_partitions.reserve(shared_state.hosts() * shared_state.capacity());
+        key_partitions.reserve(shared_state.hosts() * shared_state.sample_capacity_value());
 
         for (std::size_t host = 0; host < shared_state.hosts(); ++host) {
             const GradusHotOccColdOccHotSample* buffer = shared_state.published_sample_buffer(host);
-            const auto count = std::min(shared_state.sample_count(host), shared_state.capacity());
+            const auto count = std::min(shared_state.sample_count(host), shared_state.sample_capacity_value());
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& sample = buffer[i];
                 auto [it, inserted] = key_partitions.try_emplace(sample.key, std::make_pair(sample.partition_id, 0));
@@ -1174,7 +1181,7 @@ class GradusHotOccColdOccHotRuntime {
                                                                     const PartitionerType& partitioner,
                                                                     const SampleScoreMap& key_partitions) const {
         const auto hotset_capacity =
-            std::min(context.gradus_hotset_size, shared_state.hosts() * shared_state.capacity());
+            std::min(context.gradus_hotset_size, shared_state.hosts() * shared_state.metadata_capacity_value());
 
         std::vector<GradusHotOccColdOccHotCandidate> sampled_candidates;
         sampled_candidates.reserve(key_partitions.size());
@@ -1191,9 +1198,20 @@ class GradusHotOccColdOccHotRuntime {
             }
             return lhs.key < rhs.key;
         });
-        if (sampled_candidates.size() > hotset_capacity) {
-            sampled_candidates.resize(hotset_capacity);
+        std::array<std::size_t, GradusHotOccColdOccHotSharedState::MAX_HOSTS> accepted_by_owner{};
+        std::size_t accepted_count = 0;
+        for (std::size_t i = 0; i < sampled_candidates.size() && accepted_count < hotset_capacity; ++i) {
+            auto& candidate = sampled_candidates[i];
+            if (accepted_by_owner[candidate.owner] >= shared_state.metadata_capacity_value()) {
+                continue;
+            }
+            ++accepted_by_owner[candidate.owner];
+            if (accepted_count != i) {
+                sampled_candidates[accepted_count] = std::move(candidate);
+            }
+            ++accepted_count;
         }
+        sampled_candidates.resize(accepted_count);
         sort_candidates_by_key(sampled_candidates);
         return sampled_candidates;
     }
@@ -1204,7 +1222,7 @@ class GradusHotOccColdOccHotRuntime {
         DCHECK(std::is_sorted(cached_hot_candidates.begin(), cached_hot_candidates.end(), candidate_key_less));
         for (const auto& candidate : cached_hot_candidates) {
             DCHECK(candidate.owner < shared_state.hosts());
-            DCHECK(candidate.slot < shared_state.capacity());
+            DCHECK(candidate.slot < shared_state.metadata_capacity_value());
         }
 
         RebuildPlan plan;
@@ -1261,7 +1279,7 @@ class GradusHotOccColdOccHotRuntime {
         }
 
         const auto hotset_capacity =
-            std::min(context.gradus_hotset_size, shared_state.hosts() * shared_state.capacity());
+            std::min(context.gradus_hotset_size, shared_state.hosts() * shared_state.metadata_capacity_value());
         const auto union_size = plan.retained.size() + plan.inserted.size() + plan.removed.size();
         if (union_size >= hotset_capacity) {
             return false;
@@ -1279,7 +1297,7 @@ class GradusHotOccColdOccHotRuntime {
                     ++inserted_count;
                 }
             }
-            if (next_slot_by_owner[owner] + inserted_count > shared_state.capacity()) {
+            if (next_slot_by_owner[owner] + inserted_count > shared_state.metadata_capacity_value()) {
                 return false;
             }
         }
@@ -1294,14 +1312,14 @@ class GradusHotOccColdOccHotRuntime {
             std::array<std::size_t, GradusHotOccColdOccHotSharedState::MAX_HOSTS> next_slot_by_owner{};
             for (const auto& candidate : cached_hot_candidates) {
                 CHECK(candidate.owner < shared_state.hosts());
-                CHECK(candidate.slot < shared_state.capacity());
+                CHECK(candidate.slot < shared_state.metadata_capacity_value());
                 next_slot_by_owner[candidate.owner] =
                     std::max(next_slot_by_owner[candidate.owner], candidate.slot + 1);
             }
             for (auto& candidate : plan.inserted) {
                 CHECK(candidate.slot == GradusHotOccColdOccHotCandidate::UNASSIGNED_SLOT);
                 candidate.slot = next_slot_by_owner[candidate.owner]++;
-                CHECK(candidate.slot < shared_state.capacity());
+                CHECK(candidate.slot < shared_state.metadata_capacity_value());
             }
             return;
         }
@@ -1320,12 +1338,12 @@ class GradusHotOccColdOccHotRuntime {
 
         auto allocate_free_slot = [&](std::size_t owner) {
             CHECK(owner < shared_state.hosts());
-            CHECK(shared_state.capacity() > 0);
+            CHECK(shared_state.metadata_capacity_value() > 0);
             const auto start_slot = start_slot_by_owner[owner];
             auto& current_slot = current_slot_by_owner[owner];
             do {
                 const auto slot = current_slot;
-                current_slot = (current_slot + 1) % shared_state.capacity();
+                current_slot = (current_slot + 1) % shared_state.metadata_capacity_value();
                 if (shared_state.hot_value_offset(owner, slot) == 0) {
                     return slot;
                 }
@@ -1338,7 +1356,7 @@ class GradusHotOccColdOccHotRuntime {
         for (auto& candidate : plan.inserted) {
             CHECK(candidate.slot == GradusHotOccColdOccHotCandidate::UNASSIGNED_SLOT);
             candidate.slot = allocate_free_slot(candidate.owner);
-            CHECK(candidate.slot < shared_state.capacity());
+            CHECK(candidate.slot < shared_state.metadata_capacity_value());
         }
     }
 
@@ -1347,7 +1365,7 @@ class GradusHotOccColdOccHotRuntime {
                                      const RebuildPlan& plan) const {
         for (const auto& candidate : plan.removed) {
             CHECK(candidate.owner < shared_state.hosts());
-            CHECK(candidate.slot < shared_state.capacity());
+            CHECK(candidate.slot < shared_state.metadata_capacity_value());
             if (candidate.owner == context.coordinator_id) {
                 shared_state.clear_hot_value_offset(candidate.owner, candidate.slot);
             }
@@ -1358,7 +1376,7 @@ class GradusHotOccColdOccHotRuntime {
     std::size_t count_free_slots_for_owner(const GradusHotOccColdOccHotSharedState& shared_state, std::size_t owner) const {
         CHECK(owner < shared_state.hosts());
         std::size_t free_slots = 0;
-        for (std::size_t slot = 0; slot < shared_state.capacity(); ++slot) {
+        for (std::size_t slot = 0; slot < shared_state.metadata_capacity_value(); ++slot) {
             if (shared_state.hot_value_offset(owner, slot) == 0) {
                 ++free_slots;
             }

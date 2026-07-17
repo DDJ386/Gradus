@@ -27,6 +27,7 @@ bool warmed_up = true;
 
 DECLARE_int32(host_num);
 DECLARE_uint64(gradus_hotset_heap_capacity);
+DECLARE_uint64(gradus_hotset_size);
 DECLARE_uint64(gradus_hotset_sample_ring_capacity);
 
 namespace {
@@ -246,13 +247,15 @@ void test_context_defaults_to_gradus_sample_decay() {
     CHECK(context.gradus_hotset_sample_ring_capacity == 1024);
 }
 
-void test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count() {
+void test_setup_context_configures_hotset_size_independently_from_heap_capacity() {
     const auto old_host_num = FLAGS_host_num;
     const auto old_heap_capacity = FLAGS_gradus_hotset_heap_capacity;
+    const auto old_hotset_size = FLAGS_gradus_hotset_size;
     const auto old_ring_capacity = FLAGS_gradus_hotset_sample_ring_capacity;
 
     FLAGS_host_num = 3;
     FLAGS_gradus_hotset_heap_capacity = 7;
+    FLAGS_gradus_hotset_size = 12;
     FLAGS_gradus_hotset_sample_ring_capacity = 5;
 
     star::Context context;
@@ -260,11 +263,12 @@ void test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count() {
 
     CHECK(context.coordinator_num == 3);
     CHECK(context.gradus_hotset_heap_capacity == 7);
-    CHECK(context.gradus_hotset_size == 21);
+    CHECK(context.gradus_hotset_size == 12);
     CHECK(context.gradus_hotset_sample_ring_capacity == 5);
 
     FLAGS_host_num = old_host_num;
     FLAGS_gradus_hotset_heap_capacity = old_heap_capacity;
+    FLAGS_gradus_hotset_size = old_hotset_size;
     FLAGS_gradus_hotset_sample_ring_capacity = old_ring_capacity;
 }
 
@@ -1109,6 +1113,33 @@ void test_commit_stops_on_any_existing_abort_source() {
     txn.set_abort_source(star::GradusAbortSource::READ_VALIDATION);
 
     CHECK(!protocol.commit(txn, messages));
+}
+
+void test_shared_state_separates_sample_and_metadata_capacities() {
+    ensure_cxlalloc_initialized();
+
+    star::GradusHotSharedState shared_state(2, 4, 1);
+
+    CHECK(shared_state.sample_capacity() == 4);
+    CHECK(shared_state.metadata_capacity() == 1);
+    CHECK(shared_state.metadata_slot(0, 0) != nullptr);
+    CHECK(shared_state.metadata_slot(1, 0) != nullptr);
+}
+
+void test_hot_candidates_are_truncated_at_each_primary_quota() {
+    std::vector<star::GradusHotCandidate> candidates{
+        {make_hot_key(1), 0, 30, 0, star::GradusHotCandidate::UNASSIGNED_SLOT},
+        {make_hot_key(2), 2, 20, 0, star::GradusHotCandidate::UNASSIGNED_SLOT},
+        {make_hot_key(3), 1, 10, 1, star::GradusHotCandidate::UNASSIGNED_SLOT},
+    };
+
+    star::truncate_gradus_hot_candidates_by_owner(candidates, 2, 2, 1);
+
+    CHECK(candidates.size() == 2);
+    CHECK(hot_key_value(candidates[0].key) == 1);
+    CHECK(candidates[0].owner == 0);
+    CHECK(hot_key_value(candidates[1].key) == 3);
+    CHECK(candidates[1].owner == 1);
 }
 
 void test_remote_rebuild_uses_owner_published_shared_slots() {
@@ -2615,7 +2646,7 @@ int main() {
     test_sampler_decay_scales_entries_and_sketch_counts();
     test_sampler_zero_decay_matches_clear_behavior();
     test_context_defaults_to_gradus_sample_decay();
-    test_setup_context_binds_hotset_size_to_heap_capacity_times_host_count();
+    test_setup_context_configures_hotset_size_independently_from_heap_capacity();
     test_sampler_clear_resets_sketch_counts();
     test_sampler_builds_heap_entries_in_external_sample_buffer();
     test_sample_ring_capacity_zero_is_noop();
@@ -2659,6 +2690,8 @@ int main() {
     test_hot_metadata_exposes_standard_latch_and_row_lock_interfaces();
     test_abort_source_first_wins_and_bucket_helpers();
     test_commit_stops_on_any_existing_abort_source();
+    test_shared_state_separates_sample_and_metadata_capacities();
+    test_hot_candidates_are_truncated_at_each_primary_quota();
     test_local_scan_routes_materialized_keys_through_hotset_read_path();
     test_hot_update_prelocks_on_read_and_bumps_hot_tid();
     test_hot_read_waits_for_hot_row_lock_like_local_owned_read();

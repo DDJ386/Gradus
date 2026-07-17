@@ -694,9 +694,10 @@ class Coordinator {
             return;
         }
 
+        const auto metadata_capacity = context.gradus_hotset_size / context.coordinator_num;
         if (context.coordinator_id == 0) {
             auto* state = CXLHWccAllocator<SharedState>::allocate(1).get();
-            new (state) SharedState(context.coordinator_num, context.gradus_hotset_heap_capacity);
+            new (state) SharedState(context.coordinator_num, context.gradus_hotset_heap_capacity, metadata_capacity);
             commit_shared_data_initialization(cxl_gradus_hot_state_root_index, state);
             context.gradus_hot_runtime =
                 new Runtime(context.worker_num, context.gradus_hotset_heap_capacity, context.gradus_hotset_sketch_width,

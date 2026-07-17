@@ -3,6 +3,7 @@
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <gflags/gflags.h>
+#include <glog/logging.h>
 
 // Define the flags
 DEFINE_string(servers, "127.0.0.1:10010", "semicolon-separated list of servers");
@@ -71,6 +72,7 @@ DEFINE_string(pre_migrate, "None", "what tuples to pre-migrate?");
 DEFINE_double(gradus_hotset_sample_probability, 0.0, "probability of sampling an invalidate for the Gradus hot set");
 DEFINE_uint64(gradus_hotset_window_ms, 1000, "sampling window for the Gradus hot set in milliseconds");
 DEFINE_uint64(gradus_hotset_heap_capacity, 1024, "maximum sampled hot keys per primary node");
+DEFINE_uint64(gradus_hotset_size, 1024, "maximum entries in the rebuilt global Gradus hot set");
 DEFINE_uint64(gradus_hotset_sample_ring_capacity, 1024,
               "per-worker Gradus hot-key sample ring capacity before overwriting unread samples");
 DEFINE_uint64(gradus_hotset_sketch_width, 2048, "count-min sketch width for Gradus hot-key sampling");
@@ -139,7 +141,12 @@ void setup_context(Context& context) {
     context.gradus_hotset_sample_probability = FLAGS_gradus_hotset_sample_probability;
     context.gradus_hotset_window_ms = FLAGS_gradus_hotset_window_ms;
     context.gradus_hotset_heap_capacity = FLAGS_gradus_hotset_heap_capacity;
-    context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
+    context.gradus_hotset_size = FLAGS_gradus_hotset_size;
+    if (context.gradus_hotset_sample_probability > 0 && context.gradus_hotset_heap_capacity > 0
+        && context.gradus_hotset_size > 0) {
+        CHECK_EQ(context.gradus_hotset_size % context.coordinator_num, 0)
+            << "Gradus hotset size must be divisible by host count";
+    }
     context.gradus_hotset_sample_ring_capacity = FLAGS_gradus_hotset_sample_ring_capacity;
     context.gradus_hotset_sketch_width = FLAGS_gradus_hotset_sketch_width;
     context.gradus_hotset_sketch_depth = FLAGS_gradus_hotset_sketch_depth;
