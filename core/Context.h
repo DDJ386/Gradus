@@ -67,7 +67,6 @@ class Context {
     int sender_group_nop_count = 40000;
     double straggler_zipf_factor = 0;
     std::size_t straggler_num_txn_len = 10;
-    std::size_t granules_per_partition = 128;
     bool lotus_async_repl = false;
     int lotus_checkpoint = 0;
     std::string lotus_checkpoint_location;

@@ -100,10 +100,6 @@ class SiloTransaction {
 
     virtual int32_t get_partition(int i) = 0;
 
-    virtual int32_t get_partition_granule_count(int i) = 0;
-
-    virtual int32_t get_granule(int partition_id, int j) = 0;
-
     virtual bool is_single_partition() = 0;
 
     virtual const std::string serialize(std::size_t ith_replica = 0) = 0;
@@ -140,8 +136,7 @@ class SiloTransaction {
                             std::size_t partition_id,
                             const KeyType& key,
                             ValueType& value,
-                            bool readonly,
-                            std::size_t granule_id = 0) {
+                            bool readonly) {
         SiloRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -161,8 +156,7 @@ class SiloTransaction {
                             std::size_t partition_id,
                             const KeyType& key,
                             ValueType*& value,
-                            bool readonly,
-                            std::size_t granule_id = 0) {
+                            bool readonly) {
         SiloRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -182,8 +176,7 @@ class SiloTransaction {
     void search_for_read(std::size_t table_id,
                          std::size_t partition_id,
                          const KeyType& key,
-                         ValueType& value,
-                         std::size_t granule_id = 0) {
+                         ValueType& value) {
         SiloRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -201,8 +194,7 @@ class SiloTransaction {
     void search_for_read(std::size_t table_id,
                          std::size_t partition_id,
                          const KeyType& key,
-                         ValueType*& value,
-                         std::size_t granule_id = 0) {
+                         ValueType*& value) {
         SiloRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -221,8 +213,7 @@ class SiloTransaction {
     void search_for_update(std::size_t table_id,
                            std::size_t partition_id,
                            const KeyType& key,
-                           ValueType& value,
-                           std::size_t granule_id = 0) {
+                           ValueType& value) {
         SiloRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -240,8 +231,7 @@ class SiloTransaction {
     void search_for_update(std::size_t table_id,
                            std::size_t partition_id,
                            const KeyType& key,
-                           ValueType*& value,
-                           std::size_t granule_id = 0) {
+                           ValueType*& value) {
         SiloRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -260,8 +250,7 @@ class SiloTransaction {
     void update(std::size_t table_id,
                 std::size_t partition_id,
                 const KeyType& key,
-                ValueType* value,
-                std::size_t granule_id = 0) {
+                ValueType* value) {
         SiloRWKey writeKey;
 
         writeKey.set_table_id(table_id);
@@ -277,8 +266,7 @@ class SiloTransaction {
     void update(std::size_t table_id,
                 std::size_t partition_id,
                 const KeyType& key,
-                const ValueType& value,
-                std::size_t granule_id = 0) {
+                const ValueType& value) {
         SiloRWKey writeKey;
 
         writeKey.set_table_id(table_id);
@@ -297,8 +285,7 @@ class SiloTransaction {
                        const KeyType& min_key,
                        const KeyType& max_key,
                        uint64_t limit,
-                       void* results,
-                       std::size_t granule_id = 0) {
+                       void* results) {
         CHECK(0);
     }
 
@@ -308,8 +295,7 @@ class SiloTransaction {
                          const KeyType& min_key,
                          const KeyType& max_key,
                          uint64_t limit,
-                         void* results,
-                         std::size_t granule_id = 0) {
+                         void* results) {
         CHECK(0);
     }
 
@@ -319,8 +305,7 @@ class SiloTransaction {
                          const KeyType& min_key,
                          const KeyType& max_key,
                          uint64_t limit,
-                         void* results,
-                         std::size_t granule_id = 0) {
+                         void* results) {
         CHECK(0);
     }
 
@@ -330,8 +315,7 @@ class SiloTransaction {
                          const KeyType& min_key,
                          const KeyType& max_key,
                          uint64_t limit,
-                         void* results,
-                         std::size_t granule_id = 0) {
+                         void* results) {
         CHECK(0);
     }
 
@@ -339,16 +323,14 @@ class SiloTransaction {
     void insert_row(std::size_t table_id,
                     std::size_t partition_id,
                     const KeyType& key,
-                    const ValueType& value,
-                    std::size_t granule_id = 0) {
+                    const ValueType& value, [[maybe_unused]] bool require_lock_next_key = false) {
         CHECK(0);
     }
 
     template <class KeyType>
     void delete_row(std::size_t table_id,
                     std::size_t partition_id,
-                    const KeyType& key,
-                    std::size_t granule_id = 0) {
+                    const KeyType& key) {
         CHECK(0);
     }
 

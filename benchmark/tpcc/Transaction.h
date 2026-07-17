@@ -81,15 +81,6 @@ template <class Transaction> class NewOrder : public Transaction {
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
-
-    virtual int32_t get_partition_granule_count(int i) override {
-        return query.get_part_granule_count(i);
-    }
-
-    virtual int32_t get_granule(int partition_id, int j) override {
-        return query.get_part_granule(partition_id, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
@@ -104,8 +95,6 @@ template <class Transaction> class NewOrder : public Transaction {
 
     TransactionResult execute(std::size_t worker_id) override {
         storage->cleanup();
-        std::size_t granules_per_partition = this->context.granules_per_partition;
-
         ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
         int32_t W_ID = this->partition_id + 1;
 
@@ -122,8 +111,7 @@ template <class Transaction> class NewOrder : public Transaction {
         this->search_for_read(warehouseTableID,
                               W_ID - 1,
                               storage->warehouse_key,
-                              storage->warehouse_value,
-                              context.wid_to_granule_id(W_ID));
+                              storage->warehouse_value);
 
         // The row in the DISTRICT table with matching D_W_ID and D_ ID is
         // selected, D_TAX, the district tax rate, is retrieved, and
@@ -135,8 +123,7 @@ template <class Transaction> class NewOrder : public Transaction {
         this->search_for_update(districtTableID,
                                 W_ID - 1,
                                 storage->district_key,
-                                storage->district_value,
-                                context.did_to_granule_id(D_ID));
+                                storage->district_value);
 
         // The row in the CUSTOMER table with matching C_W_ID, C_D_ID, and C_ID
         // is selected and C_DISCOUNT, the customer's discount rate, C_LAST, the
@@ -148,8 +135,7 @@ template <class Transaction> class NewOrder : public Transaction {
         this->search_for_read(customerTableID,
                               W_ID - 1,
                               storage->customer_key[0],
-                              storage->customer_value[0],
-                              context.did_to_granule_id(D_ID));
+                              storage->customer_value[0]);
 
         auto itemTableID = item::tableID;
         auto stockTableID = stock::tableID;
@@ -187,15 +173,13 @@ template <class Transaction> class NewOrder : public Transaction {
             this->search_for_update(stockTableID,
                                     OL_SUPPLY_W_ID - 1,
                                     storage->stock_keys[i],
-                                    storage->stock_values[i],
-                                    context.id_to_granule_id(OL_I_ID));
+                                    storage->stock_values[i]);
         }
 
         this->update(districtTableID,
                      W_ID - 1,
                      storage->district_key,
-                     storage->district_value,
-                     context.did_to_granule_id(D_ID));
+                     storage->district_value);
         for (int i = 0; i < query.O_OL_CNT; i++) {
             int32_t OL_I_ID = query.INFO[i].OL_I_ID;
             int8_t OL_QUANTITY = query.INFO[i].OL_QUANTITY;
@@ -204,8 +188,7 @@ template <class Transaction> class NewOrder : public Transaction {
             this->update(stockTableID,
                          OL_SUPPLY_W_ID - 1,
                          storage->stock_keys[i],
-                         storage->stock_values[i],
-                         context.id_to_granule_id(OL_I_ID));
+                         storage->stock_values[i]);
         }
 
         t_local_work.end();
@@ -237,13 +220,11 @@ template <class Transaction> class NewOrder : public Transaction {
 
         auto newOrderTableID = new_order::tableID;
         storage->new_order_key = new_order::key(W_ID, D_ID, D_NEXT_O_ID);
-        this->insert_row(
-            newOrderTableID, W_ID - 1, storage->new_order_key, storage->new_order_value, true);
+        this->insert_row(newOrderTableID, W_ID - 1, storage->new_order_key, storage->new_order_value, true);
 
         auto orderTableID = order::tableID;
         storage->order_key[0] = order::key(W_ID, D_ID, D_NEXT_O_ID);
-        this->insert_row(
-            orderTableID, W_ID - 1, storage->order_key[0], storage->order_value[0], true);
+        this->insert_row(orderTableID, W_ID - 1, storage->order_key[0], storage->order_value[0], true);
 
         float total_amount = 0;
 
@@ -306,28 +287,11 @@ template <class Transaction> class NewOrder : public Transaction {
 
                 storage->order_line_keys[0][i] = order_line::key(W_ID, D_ID, D_NEXT_O_ID, i + 1);
 
-                /*
-                 * Our current code does not correctly handle repeated access
-                 * within a single transaction - repeated read/write, overlapped
-                 * scan, and consecutive insert/delete. This is because we did
-                 * not implement the ownership of locks or placeholders so we
-                 * cannot check if a lock is already held by the same
-                 * transaction or a placeholder is created by the same
-                 * transaction. Right now, for consecutive inserts, we
-                 * explicitly specify that we only lock the last key.
-                 */
-                if (i == query.O_OL_CNT - 1)
-                    this->insert_row(orderLineTableID,
-                                     W_ID - 1,
-                                     storage->order_line_keys[0][i],
-                                     storage->order_line_values[0][i],
-                                     true);
-                else
-                    this->insert_row(orderLineTableID,
-                                     W_ID - 1,
-                                     storage->order_line_keys[0][i],
-                                     storage->order_line_values[0][i],
-                                     false);
+                this->insert_row(orderLineTableID,
+                                 W_ID - 1,
+                                 storage->order_line_keys[0][i],
+                                 storage->order_line_values[0][i],
+                                 i == query.O_OL_CNT - 1);
 
                 total_amount += OL_AMOUNT * (1 - C_DISCOUNT) * (1 + W_TAX + D_TAX);
             }
@@ -443,15 +407,6 @@ template <class Transaction> class Payment : public Transaction {
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
-
-    virtual int32_t get_partition_granule_count(int i) override {
-        return query.get_part_granule_count(i);
-    }
-
-    virtual int32_t get_granule(int partition_id, int j) override {
-        return query.get_part_granule(partition_id, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
@@ -487,8 +442,7 @@ template <class Transaction> class Payment : public Transaction {
         this->search_for_update(warehouseTableID,
                                 W_ID - 1,
                                 storage->warehouse_key,
-                                storage->warehouse_value,
-                                context.wid_to_granule_id(W_ID));
+                                storage->warehouse_value);
 
         // The row in the DISTRICT table with matching D_W_ID and D_ID is
         // selected. D_NAME, D_STREET_1, D_STREET_2, D_CITY, D_STATE, and D_ZIP
@@ -499,8 +453,7 @@ template <class Transaction> class Payment : public Transaction {
         this->search_for_update(districtTableID,
                                 W_ID - 1,
                                 storage->district_key,
-                                storage->district_value,
-                                context.did_to_granule_id(D_ID));
+                                storage->district_value);
 
         // The row in the CUSTOMER table with matching C_W_ID, C_D_ID, and C_ID
         // is selected and C_DISCOUNT, the customer's discount rate, C_LAST, the
@@ -512,13 +465,11 @@ template <class Transaction> class Payment : public Transaction {
         this->update(warehouseTableID,
                      W_ID - 1,
                      storage->warehouse_key,
-                     storage->warehouse_value,
-                     context.wid_to_granule_id(W_ID));
+                     storage->warehouse_value);
         this->update(districtTableID,
                      W_ID - 1,
                      storage->district_key,
-                     storage->district_value,
-                     context.did_to_granule_id(D_ID));
+                     storage->district_value);
         if (C_ID == 0) {
             storage->customer_name_idx_key = customer_name_idx::key(C_W_ID, C_D_ID, query.C_LAST);
             this->search_local_index(customerNameIdxTableID,
@@ -537,13 +488,11 @@ template <class Transaction> class Payment : public Transaction {
         this->search_for_update(customerTableID,
                                 C_W_ID - 1,
                                 storage->customer_key[0],
-                                storage->customer_value[0],
-                                context.did_to_granule_id(C_D_ID));
+                                storage->customer_value[0]);
         this->update(customerTableID,
                      C_W_ID - 1,
                      storage->customer_key[0],
-                     storage->customer_value[0],
-                     context.did_to_granule_id(C_D_ID));
+                     storage->customer_value[0]);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -647,8 +596,7 @@ template <class Transaction> class Payment : public Transaction {
             auto historyTableID = history::tableID;
             storage->history_key = history::key(W_ID, D_ID, C_W_ID, C_D_ID, C_ID, Time::now());
 
-            this->insert_row(
-                historyTableID, W_ID - 1, storage->history_key, storage->history_value, true);
+            this->insert_row(historyTableID, W_ID - 1, storage->history_key, storage->history_value, true);
         }
 
         t_local_work.end();
@@ -706,15 +654,6 @@ template <class Transaction> class OrderStatus : public Transaction {
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
-
-    virtual int32_t get_partition_granule_count(int i) override {
-        return query.get_part_granule_count(i);
-    }
-
-    virtual int32_t get_granule(int partition_id, int j) override {
-        return query.get_part_granule(partition_id, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
@@ -764,8 +703,7 @@ template <class Transaction> class OrderStatus : public Transaction {
         this->search_for_read(customerTableID,
                               C_W_ID - 1,
                               storage->customer_key[0],
-                              storage->customer_value[0],
-                              context.did_to_granule_id(C_D_ID));
+                              storage->customer_value[0]);
 
         // The row in the ORDER table with matching O_W_ID (equals C_W_ID),
         // O_D_ID (equals C_D_ID), O_C_ID (equals C_ID), and with the largest
@@ -784,8 +722,7 @@ template <class Transaction> class OrderStatus : public Transaction {
                             storage->min_order_customer_key,
                             storage->max_order_customer_key,
                             0,
-                            &storage->order_customer_scan_results,
-                            context.did_to_granule_id(C_D_ID));
+                            &storage->order_customer_scan_results);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -814,8 +751,7 @@ template <class Transaction> class OrderStatus : public Transaction {
                             storage->min_order_line_key[0],
                             storage->max_order_line_key[0],
                             0,
-                            &storage->order_line_scan_results[0],
-                            context.did_to_granule_id(C_D_ID));
+                            &storage->order_line_scan_results[0]);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -869,15 +805,6 @@ template <class Transaction> class Delivery : public Transaction {
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
-
-    virtual int32_t get_partition_granule_count(int i) override {
-        return query.get_part_granule_count(i);
-    }
-
-    virtual int32_t get_granule(int partition_id, int j) override {
-        return query.get_part_granule(partition_id, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
@@ -922,8 +849,7 @@ template <class Transaction> class Delivery : public Transaction {
                                   storage->min_new_order_key[D_ID - 1],
                                   storage->max_new_order_key[D_ID - 1],
                                   1,
-                                  &storage->new_order_scan_results[D_ID - 1],
-                                  context.did_to_granule_id(D_ID));
+                                  &storage->new_order_scan_results[D_ID - 1]);
 
             t_local_work.end();
             if (this->process_requests(worker_id)) {
@@ -957,13 +883,11 @@ template <class Transaction> class Delivery : public Transaction {
             this->search_for_update(orderTableID,
                                     W_ID - 1,
                                     storage->order_key[D_ID - 1],
-                                    storage->order_value[D_ID - 1],
-                                    context.did_to_granule_id(D_ID));
+                                    storage->order_value[D_ID - 1]);
             this->update(orderTableID,
                          W_ID - 1,
                          storage->order_key[D_ID - 1],
-                         storage->order_value[D_ID - 1],
-                         context.did_to_granule_id(D_ID));
+                         storage->order_value[D_ID - 1]);
 
             // All rows in the ORDER-LINE table with matching OL_W_ID (equals
             // O_W_ID), OL_D_ID (equals O_D_ID), and OL_O_ID (equals O_ID) are
@@ -985,8 +909,7 @@ template <class Transaction> class Delivery : public Transaction {
                                   storage->min_order_line_key[D_ID - 1],
                                   storage->max_order_line_key[D_ID - 1],
                                   0,
-                                  &storage->order_line_scan_results[D_ID - 1],
-                                  context.did_to_granule_id(D_ID));
+                                  &storage->order_line_scan_results[D_ID - 1]);
 
             t_local_work.end();
             if (this->process_requests(worker_id)) {
@@ -1008,13 +931,11 @@ template <class Transaction> class Delivery : public Transaction {
             this->search_for_update(customerTableID,
                                     W_ID - 1,
                                     storage->customer_key[D_ID - 1],
-                                    storage->customer_value[D_ID - 1],
-                                    context.did_to_granule_id(D_ID));
+                                    storage->customer_value[D_ID - 1]);
             this->update(customerTableID,
                          W_ID - 1,
                          storage->customer_key[D_ID - 1],
-                         storage->customer_value[D_ID - 1],
-                         context.did_to_granule_id(D_ID));
+                         storage->customer_value[D_ID - 1]);
 
             t_local_work.end();
             if (this->process_requests(worker_id)) {
@@ -1030,8 +951,7 @@ template <class Transaction> class Delivery : public Transaction {
                 this->update(orderLineTableID,
                              W_ID - 1,
                              *static_cast<order_line::key*>(order_line.key),
-                             order_line_value,
-                             context.did_to_granule_id(D_ID));
+                             order_line_value);
                 sum_ol_amount += order_line_value->OL_AMOUNT;
             }
 
@@ -1085,15 +1005,6 @@ template <class Transaction> class StockLevel : public Transaction {
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
-
-    virtual int32_t get_partition_granule_count(int i) override {
-        return query.get_part_granule_count(i);
-    }
-
-    virtual int32_t get_granule(int partition_id, int j) override {
-        return query.get_part_granule(partition_id, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
@@ -1120,8 +1031,7 @@ template <class Transaction> class StockLevel : public Transaction {
         this->search_for_read(districtTableID,
                               W_ID - 1,
                               storage->district_key,
-                              storage->district_value,
-                              context.did_to_granule_id(D_ID));
+                              storage->district_value);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -1145,8 +1055,7 @@ template <class Transaction> class StockLevel : public Transaction {
                             storage->min_order_line_key[0],
                             storage->max_order_line_key[0],
                             0,
-                            &storage->order_line_scan_results[0],
-                            context.did_to_granule_id(D_ID));
+                            &storage->order_line_scan_results[0]);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -1180,8 +1089,7 @@ template <class Transaction> class StockLevel : public Transaction {
             this->search_for_read(stockTableID,
                                   W_ID - 1,
                                   storage->stock_keys[i],
-                                  storage->stock_values[i],
-                                  context.did_to_granule_id(D_ID));
+                                  storage->stock_values[i]);
             i++;
         }
 
@@ -1235,15 +1143,6 @@ template <class Transaction> class Test : public Transaction {
     virtual int32_t get_partition_count() override { return query.number_of_parts(); }
 
     virtual int32_t get_partition(int i) override { return query.get_part(i); }
-
-    virtual int32_t get_partition_granule_count(int i) override {
-        return query.get_part_granule_count(i);
-    }
-
-    virtual int32_t get_granule(int partition_id, int j) override {
-        return query.get_part_granule(partition_id, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
@@ -1275,13 +1174,11 @@ template <class Transaction> class Test : public Transaction {
         this->search_for_update(customerTableID,
                                 W_ID - 1,
                                 storage->customer_key[0],
-                                storage->customer_value[0],
-                                context.did_to_granule_id(D_ID));
+                                storage->customer_value[0]);
         this->update(customerTableID,
                      W_ID - 1,
                      storage->customer_key[0],
-                     storage->customer_value[0],
-                     context.did_to_granule_id(D_ID));
+                     storage->customer_value[0]);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {

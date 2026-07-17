@@ -54,15 +54,14 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
 
     ReadModifyWrite(std::size_t coordinator_id,
                     std::size_t partition_id,
-                    std::size_t granule_id,
                     DatabaseType& db,
                     const ContextType& context,
                     RandomType& random,
                     Partitioner& partitioner,
                     std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
-          context(context), random(random), partition_id(partition_id), granule_id(granule_id),
-          query(makeRMWQuery<keys_num>()(context, partition_id, granule_id, random, partitioner)) {
+          context(context), random(random), partition_id(partition_id),
+          query(makeRMWQuery<keys_num>()(context, partition_id, random, partitioner)) {
         storage = get_storage();
     }
 
@@ -78,33 +77,14 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
     virtual int32_t get_partition(int ith_partition) override {
         return query.get_part(ith_partition);
     }
-
-    virtual int32_t get_partition_granule_count(int ith_partition) override {
-        return query.get_part_granule_count(ith_partition);
-    }
-
-    // A ycsb transaction accesses only one granule per partition.
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
         encoder << this->transaction_id << this->straggler_wait_time << ith_replica
-                << this->txn_random_seed_start << partition_id << granule_id;
+                << this->txn_random_seed_start << partition_id;
         encoder << get_partition_count();
-        // int granules_count = 0;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   granules_count += get_partition_granule_count(i);
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   encoder << get_partition(i);
-        // encoder << granules_count;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   for (int32_t j = 0; j < get_partition_granule_count(i); ++j)
-        //     encoder << get_granule(i, j);
         Transaction::serialize_lock_status(encoder);
         return res;
     }
@@ -123,14 +103,12 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
                 this->search_for_update(ycsbTableID,
                                         context.getPartitionID(key),
                                         storage->ycsb_keys[i],
-                                        storage->ycsb_values[i],
-                                        context.getGranule(key));
+                                        storage->ycsb_values[i]);
             } else {
                 this->search_for_read(ycsbTableID,
                                       context.getPartitionID(key),
                                       storage->ycsb_keys[i],
-                                      storage->ycsb_values[i],
-                                      context.getGranule(key));
+                                      storage->ycsb_values[i]);
             }
         }
         for (auto i = 0u; i < keys_num; i++) {
@@ -139,8 +117,7 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
                 this->update(ycsbTableID,
                              context.getPartitionID(key),
                              storage->ycsb_keys[i],
-                             storage->ycsb_values[i],
-                             context.getGranule(key));
+                             storage->ycsb_values[i]);
             }
         }
         t_local_work.end();
@@ -209,7 +186,7 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
 
     void reset_query() override {
         query =
-            makeRMWQuery<keys_num>()(context, partition_id, granule_id, random, this->partitioner);
+            makeRMWQuery<keys_num>()(context, partition_id, random, this->partitioner);
     }
 
   private:
@@ -217,7 +194,7 @@ template <class Transaction> class ReadModifyWrite : public Transaction {
     const ContextType& context;
     RandomType random;
     Storage* storage = nullptr;
-    std::size_t partition_id, granule_id;
+    std::size_t partition_id;
     RMWQuery<keys_num> query;
 };
 
@@ -232,15 +209,14 @@ template <class Transaction> class Scan : public Transaction {
 
     Scan(std::size_t coordinator_id,
          std::size_t partition_id,
-         std::size_t granule_id,
          DatabaseType& db,
          const ContextType& context,
          RandomType& random,
          Partitioner& partitioner,
          std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
-          context(context), random(random), partition_id(partition_id), granule_id(granule_id),
-          query(makeScanQuery<scan_num>()(context, partition_id, granule_id, random, partitioner)) {
+          context(context), random(random), partition_id(partition_id),
+          query(makeScanQuery<scan_num>()(context, partition_id, random, partitioner)) {
         storage = get_storage();
     }
 
@@ -256,33 +232,14 @@ template <class Transaction> class Scan : public Transaction {
     virtual int32_t get_partition(int ith_partition) override {
         return query.get_part(ith_partition);
     }
-
-    virtual int32_t get_partition_granule_count(int ith_partition) override {
-        return query.get_part_granule_count(ith_partition);
-    }
-
-    // A ycsb transaction accesses only one granule per partition.
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
         encoder << this->transaction_id << this->straggler_wait_time << ith_replica
-                << this->txn_random_seed_start << partition_id << granule_id;
+                << this->txn_random_seed_start << partition_id;
         encoder << get_partition_count();
-        // int granules_count = 0;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   granules_count += get_partition_granule_count(i);
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   encoder << get_partition(i);
-        // encoder << granules_count;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   for (int32_t j = 0; j < get_partition_granule_count(i); ++j)
-        //     encoder << get_granule(i, j);
         Transaction::serialize_lock_status(encoder);
         return res;
     }
@@ -305,8 +262,7 @@ template <class Transaction> class Scan : public Transaction {
                                 storage->ycsb_scan_min_keys[i],
                                 storage->ycsb_scan_max_keys[i],
                                 scan_len,
-                                &storage->ycsb_scan_results[i],
-                                context.getGranule(key));
+                                &storage->ycsb_scan_results[i]);
         }
 
         t_local_work.end();
@@ -320,7 +276,7 @@ template <class Transaction> class Scan : public Transaction {
 
     void reset_query() override {
         query =
-            makeScanQuery<scan_num>()(context, partition_id, granule_id, random, this->partitioner);
+            makeScanQuery<scan_num>()(context, partition_id, random, this->partitioner);
     }
 
   private:
@@ -328,7 +284,7 @@ template <class Transaction> class Scan : public Transaction {
     const ContextType& context;
     RandomType random;
     Storage* storage = nullptr;
-    std::size_t partition_id, granule_id;
+    std::size_t partition_id;
     ScanQuery<scan_num> query;
 };
 
@@ -345,16 +301,15 @@ template <class Transaction> class Insert : public Transaction {
 
     Insert(std::size_t coordinator_id,
            std::size_t partition_id,
-           std::size_t granule_id,
            DatabaseType& db,
            const ContextType& context,
            RandomType& random,
            Partitioner& partitioner,
            std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
-          context(context), random(random), partition_id(partition_id), granule_id(granule_id),
+          context(context), random(random), partition_id(partition_id),
           query(makeInsertQuery<insert_num>()(
-              context, partition_id, granule_id, random, partitioner)) {
+              context, partition_id, random, partitioner)) {
         storage = get_storage();
     }
 
@@ -370,33 +325,14 @@ template <class Transaction> class Insert : public Transaction {
     virtual int32_t get_partition(int ith_partition) override {
         return query.get_part(ith_partition);
     }
-
-    virtual int32_t get_partition_granule_count(int ith_partition) override {
-        return query.get_part_granule_count(ith_partition);
-    }
-
-    // A ycsb transaction accesses only one granule per partition.
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
         encoder << this->transaction_id << this->straggler_wait_time << ith_replica
-                << this->txn_random_seed_start << partition_id << granule_id;
+                << this->txn_random_seed_start << partition_id;
         encoder << get_partition_count();
-        // int granules_count = 0;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   granules_count += get_partition_granule_count(i);
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   encoder << get_partition(i);
-        // encoder << granules_count;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   for (int32_t j = 0; j < get_partition_granule_count(i); ++j)
-        //     encoder << get_granule(i, j);
         Transaction::serialize_lock_status(encoder);
         return res;
     }
@@ -419,8 +355,7 @@ template <class Transaction> class Insert : public Transaction {
                               storage->ycsb_scan_min_keys[0],
                               storage->ycsb_scan_max_keys[0],
                               scan_len,
-                              &storage->ycsb_scan_results[0],
-                              context.getGranule(key));
+                              &storage->ycsb_scan_results[0]);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -510,7 +445,7 @@ template <class Transaction> class Insert : public Transaction {
 
     void reset_query() override {
         query = makeInsertQuery<insert_num>()(
-            context, partition_id, granule_id, random, this->partitioner);
+            context, partition_id, random, this->partitioner);
     }
 
   private:
@@ -518,7 +453,7 @@ template <class Transaction> class Insert : public Transaction {
     const ContextType& context;
     RandomType random;
     Storage* storage = nullptr;
-    std::size_t partition_id, granule_id;
+    std::size_t partition_id;
     InsertQuery<insert_num> query;
 };
 
@@ -535,16 +470,15 @@ template <class Transaction> class Delete : public Transaction {
 
     Delete(std::size_t coordinator_id,
            std::size_t partition_id,
-           std::size_t granule_id,
            DatabaseType& db,
            const ContextType& context,
            RandomType& random,
            Partitioner& partitioner,
            std::size_t ith_replica = 0)
         : Transaction(coordinator_id, partition_id, partitioner, ith_replica), db(db),
-          context(context), random(random), partition_id(partition_id), granule_id(granule_id),
+          context(context), random(random), partition_id(partition_id),
           query(makeDeleteQuery<delete_num>()(
-              context, partition_id, granule_id, random, partitioner)) {
+              context, partition_id, random, partitioner)) {
         storage = get_storage();
     }
 
@@ -560,33 +494,14 @@ template <class Transaction> class Delete : public Transaction {
     virtual int32_t get_partition(int ith_partition) override {
         return query.get_part(ith_partition);
     }
-
-    virtual int32_t get_partition_granule_count(int ith_partition) override {
-        return query.get_part_granule_count(ith_partition);
-    }
-
-    // A ycsb transaction accesses only one granule per partition.
-    virtual int32_t get_granule(int ith_partition, int j) override {
-        return query.get_granule(ith_partition, j);
-    }
-
     virtual bool is_single_partition() override { return query.number_of_parts() == 1; }
 
     virtual const std::string serialize(std::size_t ith_replica = 0) override {
         std::string res;
         Encoder encoder(res);
         encoder << this->transaction_id << this->straggler_wait_time << ith_replica
-                << this->txn_random_seed_start << partition_id << granule_id;
+                << this->txn_random_seed_start << partition_id;
         encoder << get_partition_count();
-        // int granules_count = 0;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   granules_count += get_partition_granule_count(i);
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   encoder << get_partition(i);
-        // encoder << granules_count;
-        // for (int32_t i = 0; i < get_partition_count(); ++i)
-        //   for (int32_t j = 0; j < get_partition_granule_count(i); ++j)
-        //     encoder << get_granule(i, j);
         Transaction::serialize_lock_status(encoder);
         return res;
     }
@@ -609,8 +524,7 @@ template <class Transaction> class Delete : public Transaction {
                               storage->ycsb_scan_min_keys[0],
                               storage->ycsb_scan_max_keys[0],
                               scan_len,
-                              &storage->ycsb_scan_results[0],
-                              context.getGranule(key));
+                              &storage->ycsb_scan_results[0]);
 
         t_local_work.end();
         if (this->process_requests(worker_id)) {
@@ -644,7 +558,7 @@ template <class Transaction> class Delete : public Transaction {
 
     void reset_query() override {
         query = makeDeleteQuery<delete_num>()(
-            context, partition_id, granule_id, random, this->partitioner);
+            context, partition_id, random, this->partitioner);
     }
 
   private:
@@ -652,7 +566,7 @@ template <class Transaction> class Delete : public Transaction {
     const ContextType& context;
     RandomType random;
     Storage* storage = nullptr;
-    std::size_t partition_id, granule_id;
+    std::size_t partition_id;
     DeleteQuery<delete_num> query;
 };
 

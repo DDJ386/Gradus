@@ -23,7 +23,6 @@ void setup_context(star::tatp::Context& context) {
 
     LOG(INFO) << "crossPartitionProbability = " << context.crossPartitionProbability;
     LOG(INFO) << "numSubScriberPerPartition = " << context.numSubScriberPerPartition;
-    LOG(INFO) << "granules_per_partition = " << context.granules_per_partition;
     LOG(INFO) << "Zipf Theta = " << FLAGS_zipf;
 }
 

@@ -109,17 +109,6 @@ class TwoPLPashaRWKey {
         return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
     }
 
-    // granule
-    void set_granule_id(uint64_t granule_id) {
-        DCHECK(granule_id < (1ULL << 17));
-        clear_granule_id();
-        bitvec |= granule_id << GRANULE_ID_OFFSET;
-    }
-
-    void clear_granule_id() { bitvec &= ~(GRANULE_ID_MASK << GRANULE_ID_OFFSET); }
-
-    uint64_t get_granule_id() const { return (bitvec >> GRANULE_ID_OFFSET) & GRANULE_ID_MASK; }
-
     // tid
     uint64_t get_tid() const { return tid; }
 
@@ -276,9 +265,6 @@ class TwoPLPashaRWKey {
   public:
     static constexpr uint64_t TABLE_ID_MASK = 0x1f;
     static constexpr uint64_t TABLE_ID_OFFSET = 57;
-
-    static constexpr uint64_t GRANULE_ID_MASK = 0x3ffff;
-    static constexpr uint64_t GRANULE_ID_OFFSET = 39;
 
     static constexpr uint64_t PARTITION_ID_MASK = 0xfffff;
     static constexpr uint64_t PARTITION_ID_OFFSET = 19;

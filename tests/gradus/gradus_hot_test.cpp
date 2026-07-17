@@ -1040,10 +1040,6 @@ class GradusHotScanTestTransaction : public star::GradusTransaction {
 
     int32_t get_partition(int) override { return static_cast<int32_t>(partition_id); }
 
-    int32_t get_partition_granule_count(int) override { return 1; }
-
-    int32_t get_granule(int, int) override { return 0; }
-
     bool is_single_partition() override { return true; }
 
     const std::string serialize(std::size_t = 0) override { return {}; }
@@ -1062,10 +1058,6 @@ class TestGradusAbortTransaction : public star::GradusTransaction {
     int32_t get_partition_count() override { return 0; }
 
     int32_t get_partition(int) override { return 0; }
-
-    int32_t get_partition_granule_count(int) override { return 0; }
-
-    int32_t get_granule(int, int) override { return 0; }
 
     bool is_single_partition() override { return true; }
 
@@ -2246,7 +2238,7 @@ void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
     star::CXLHWccAllocator<std::uint64_t>::deallocate(hot_value);
 }
 
-void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
+void test_hot_update_prelocks_on_read_and_bumps_hot_tid() {
     ensure_cxlalloc_initialized();
 
     GradusHotScanTestDatabase db;
@@ -2295,12 +2287,8 @@ void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
     CHECK(read_value == GradusHotScanTestTable::kBottomValue);
     CHECK(txn.readSet.size() == 1);
     CHECK(txn.readSet[0].get_hot_entry() == hot_entry);
-    CHECK(!txn.readSet[0].get_write_lock_bit());
-    {
-        std::unique_lock latch(hot_entry->hot_metadata());
-        CHECK(hot_entry->hot_metadata().try_lock_row());
-    }
-    hot_entry->hot_metadata().unlock_row();
+    CHECK(txn.readSet[0].get_write_lock_bit());
+    CHECK(hot_entry->hot_metadata().is_row_locked());
 
     const auto initial_hot_tid = hot_entry->hot_metadata().load_tid();
     read_value = 333;
@@ -2308,6 +2296,7 @@ void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
 
     CHECK(executor.protocol.commit(txn, executor.messages));
     CHECK(hot_entry->hot_metadata().load_tid() == initial_hot_tid + 1);
+    CHECK(!hot_entry->hot_metadata().is_row_locked());
 
     auto* hot_value = static_cast<std::uint64_t*>(hot_entry->value);
     CHECK(hot_value != nullptr);
@@ -2671,7 +2660,7 @@ int main() {
     test_abort_source_first_wins_and_bucket_helpers();
     test_commit_stops_on_any_existing_abort_source();
     test_local_scan_routes_materialized_keys_through_hotset_read_path();
-    test_hot_update_locks_at_commit_and_bumps_hot_tid();
+    test_hot_update_prelocks_on_read_and_bumps_hot_tid();
     test_hot_read_waits_for_hot_row_lock_like_local_owned_read();
     test_hot_read_validation_requires_hot_ownership();
     test_local_index_read_skips_hot_validation();

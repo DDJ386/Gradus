@@ -41,17 +41,6 @@ struct NewOrderQuery {
         CHECK(0) << "Not supported";
         return 0;
     }
-
-    int32_t get_part_granule_count(int i) {
-        CHECK(0) << "Not supported";
-        return 0;
-    }
-
-    int32_t get_part_granule(int i, int j) {
-        CHECK(0) << "Not supported";
-        return 0;
-    }
-
     int number_of_parts() {
         CHECK(0) << "Not supported";
         return 0;
@@ -135,17 +124,6 @@ struct PaymentQuery {
         CHECK(0) << "Not supported";
         return 0;
     }
-
-    int32_t get_part_granule_count(int i) {
-        CHECK(0) << "Not supported";
-        return 0;
-    }
-
-    int32_t get_part_granule(int i, int j) {
-        CHECK(0) << "Not supported";
-        return 0;
-    }
-
     int number_of_parts() {
         CHECK(0) << "Not supported";
         return 0;
@@ -228,19 +206,6 @@ struct OrderStatusQuery {
         CHECK(0);
         return -1;
     }
-
-    int32_t get_part_granule_count(int i) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
-    int32_t get_part_granule(int i, int j) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
     int number_of_parts() {
         CHECK(0);
         return -1;
@@ -296,19 +261,6 @@ struct DeliveryQuery {
         CHECK(0);
         return -1;
     }
-
-    int32_t get_part_granule_count(int i) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
-    int32_t get_part_granule(int i, int j) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
     int number_of_parts() {
         CHECK(0);
         return -1;
@@ -345,19 +297,6 @@ struct StockLevelQuery {
         CHECK(0);
         return -1;
     }
-
-    int32_t get_part_granule_count(int i) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
-    int32_t get_part_granule(int i, int j) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
     int number_of_parts() {
         CHECK(0);
         return -1;
@@ -391,19 +330,6 @@ struct TestQuery {
         CHECK(0);
         return -1;
     }
-
-    int32_t get_part_granule_count(int i) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
-    int32_t get_part_granule(int i, int j) {
-        // Unsupported for this query.
-        CHECK(0);
-        return -1;
-    }
-
     int number_of_parts() {
         CHECK(0);
         return -1;

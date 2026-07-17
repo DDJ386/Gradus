@@ -39,8 +39,7 @@ template <class Transaction> class Workload {
 
     std::unique_ptr<TransactionType> next_transaction(ContextType& context,
                                                       std::size_t partition_id,
-                                                      std::size_t worker_id,
-                                                      std::size_t granule_id = 0) {
+                                                      std::size_t worker_id) {
         int x = random.uniform_dist(1, 100);
         std::unique_ptr<TransactionType> p;
 
@@ -53,22 +52,22 @@ template <class Transaction> class Workload {
         if (context.workloadType == SmallBankWorkloadType::MIXED) {
             if (x <= 15) {
                 p = std::make_unique<Balance<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             } else if (x <= 30) {
                 p = std::make_unique<DepositChecking<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             } else if (x <= 45) {
                 p = std::make_unique<TransactSaving<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             } else if (x <= 60) {
                 p = std::make_unique<Amalgamate<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             } else if (x <= 75) {
                 p = std::make_unique<WriteCheck<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             } else {
                 p = std::make_unique<SendPayment<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             }
         } else {
             CHECK(0);

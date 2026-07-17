@@ -311,6 +311,7 @@ template <class Workload> class GradusExecutor : public Worker {
 
         auto& read_key = txn.readSet[key_offset];
         auto& hot_meta = hot_entry->hot_metadata();
+        const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
 
         std::unique_lock hot_latch(hot_meta);
         while (hot_meta.is_row_locked()) {
@@ -333,6 +334,13 @@ template <class Workload> class GradusExecutor : public Worker {
         if (!hot_meta.has_ownership(this->coordinator_id)) {
             GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
+        }
+        if (lock_for_write) {
+            if (!hot_meta.try_lock_row()) {
+                txn.set_abort_source(GradusAbortSource::LOCK_HOTSET_WRITE);
+                return false;
+            }
+            read_key.set_write_lock_bit();
         }
         const auto tid = GradusHelper::read(hot_meta, value, data, value_size);
 

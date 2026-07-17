@@ -100,10 +100,6 @@ class SundialTransaction {
 
     virtual int32_t get_partition(int i) = 0;
 
-    virtual int32_t get_partition_granule_count(int i) = 0;
-
-    virtual int32_t get_granule(int partition_id, int j) = 0;
-
     virtual bool is_single_partition() = 0;
 
     virtual const std::string serialize(std::size_t ith_replica = 0) = 0;
@@ -145,8 +141,7 @@ class SundialTransaction {
                             std::size_t partition_id,
                             const KeyType& key,
                             ValueType& value,
-                            bool readonly,
-                            std::size_t granule_id = 0) {
+                            bool readonly) {
         SundialRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -166,8 +161,7 @@ class SundialTransaction {
                             std::size_t partition_id,
                             const KeyType& key,
                             ValueType*& value,
-                            bool readonly,
-                            std::size_t granule_id = 0) {
+                            bool readonly) {
         SundialRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -187,8 +181,7 @@ class SundialTransaction {
     void search_for_read(std::size_t table_id,
                          std::size_t partition_id,
                          const KeyType& key,
-                         ValueType& value,
-                         std::size_t granule_id = 0) {
+                         ValueType& value) {
         SundialRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -206,8 +199,7 @@ class SundialTransaction {
     void search_for_read(std::size_t table_id,
                          std::size_t partition_id,
                          const KeyType& key,
-                         ValueType*& value,
-                         std::size_t granule_id = 0) {
+                         ValueType*& value) {
         SundialRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -226,8 +218,7 @@ class SundialTransaction {
     void search_for_update(std::size_t table_id,
                            std::size_t partition_id,
                            const KeyType& key,
-                           ValueType& value,
-                           std::size_t granule_id = 0) {
+                           ValueType& value) {
         SundialRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -246,8 +237,7 @@ class SundialTransaction {
     void search_for_update(std::size_t table_id,
                            std::size_t partition_id,
                            const KeyType& key,
-                           ValueType*& value,
-                           std::size_t granule_id = 0) {
+                           ValueType*& value) {
         SundialRWKey readKey;
 
         readKey.set_table_id(table_id);
@@ -267,8 +257,7 @@ class SundialTransaction {
     void update(std::size_t table_id,
                 std::size_t partition_id,
                 const KeyType& key,
-                const ValueType& value,
-                std::size_t granule_id = 0) {
+                const ValueType& value) {
         SundialRWKey writeKey;
 
         writeKey.set_table_id(table_id);
@@ -290,8 +279,7 @@ class SundialTransaction {
     void update(std::size_t table_id,
                 std::size_t partition_id,
                 const KeyType& key,
-                ValueType* value,
-                std::size_t granule_id = 0) {
+                ValueType* value) {
         SundialRWKey writeKey;
 
         writeKey.set_table_id(table_id);
@@ -313,8 +301,7 @@ class SundialTransaction {
                        const KeyType& min_key,
                        const KeyType& max_key,
                        uint64_t limit,
-                       void* results,
-                       std::size_t granule_id = 0) {
+                       void* results) {
         SundialRWKey scanKey;
 
         scanKey.set_table_id(table_id);
@@ -331,8 +318,7 @@ class SundialTransaction {
                          const KeyType& min_key,
                          const KeyType& max_key,
                          uint64_t limit,
-                         void* results,
-                         std::size_t granule_id = 0) {
+                         void* results) {
         SundialRWKey scanKey;
 
         scanKey.set_table_id(table_id);
@@ -349,8 +335,7 @@ class SundialTransaction {
                          const KeyType& min_key,
                          const KeyType& max_key,
                          uint64_t limit,
-                         void* results,
-                         std::size_t granule_id = 0) {
+                         void* results) {
         SundialRWKey scanKey;
 
         scanKey.set_table_id(table_id);
@@ -367,8 +352,7 @@ class SundialTransaction {
                          const KeyType& min_key,
                          const KeyType& max_key,
                          uint64_t limit,
-                         void* results,
-                         std::size_t granule_id = 0) {
+                         void* results) {
         SundialRWKey scanKey;
 
         scanKey.set_table_id(table_id);
@@ -383,8 +367,7 @@ class SundialTransaction {
     void insert_row(std::size_t table_id,
                     std::size_t partition_id,
                     const KeyType& key,
-                    ValueType& value,
-                    std::size_t granule_id = 0) {
+                    ValueType& value, [[maybe_unused]] bool require_lock_next_key = false) {
         SundialRWKey insertKey;
 
         insertKey.set_table_id(table_id);
@@ -400,8 +383,7 @@ class SundialTransaction {
     void insert_row(std::size_t table_id,
                     std::size_t partition_id,
                     const KeyType& key,
-                    ValueType*& value,
-                    std::size_t granule_id = 0) {
+                    ValueType*& value, [[maybe_unused]] bool require_lock_next_key = false) {
         SundialRWKey insertKey;
 
         insertKey.set_table_id(table_id);
@@ -417,8 +399,7 @@ class SundialTransaction {
     template <class KeyType>
     void delete_row(std::size_t table_id,
                     std::size_t partition_id,
-                    const KeyType& key,
-                    std::size_t granule_id = 0) {
+                    const KeyType& key) {
         SundialRWKey deleteKey;
 
         deleteKey.set_table_id(table_id);

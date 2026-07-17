@@ -64,6 +64,10 @@ add_executable(value_buffer_pool_test value_buffer_pool_test.cpp)
 target_link_libraries(value_buffer_pool_test PRIVATE tigon_build_options)
 add_test(NAME value_buffer_pool_test COMMAND value_buffer_pool_test)
 
+add_executable(ycsb_partition_key_test ycsb_partition_key_test.cpp)
+target_link_libraries(ycsb_partition_key_test PRIVATE tigon_build_options)
+add_test(NAME ycsb_partition_key_test COMMAND ycsb_partition_key_test)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cxl_memory_usage_test.cpp")
     add_executable(cxl_memory_usage_test cxl_memory_usage_test.cpp)
     target_link_libraries(cxl_memory_usage_test PRIVATE tigon_build_options)

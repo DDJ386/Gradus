@@ -46,8 +46,6 @@ class TestTransaction : public star::GradusHotOccCold2PLTransaction {
     size_t get_txn_type() override { return 0; }
     int32_t get_partition_count() override { return 1; }
     int32_t get_partition(int) override { return 0; }
-    int32_t get_partition_granule_count(int) override { return 1; }
-    int32_t get_granule(int, int) override { return 0; }
     bool is_single_partition() override { return true; }
     const std::string serialize(std::size_t = 0) override { return {}; }
     void reset_query() override {}

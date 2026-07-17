@@ -45,8 +45,6 @@ DEFINE_int32(lotus_checkpoint, 0, "Lotus COW checkpoint scheme");
 DEFINE_string(lotus_checkpoint_location, "", "Path to store checkpoint files");
 DEFINE_double(stragglers_zipf_factor, 0, "straggler zipfian factor");
 DEFINE_int32(sender_group_nop_count, 40000, "# nop insts to executes during TCP sender message grouping");
-DEFINE_int32(granule_count, 1, "# granules in a partition");
-
 DEFINE_bool(use_cxl_transport, false, "use CXL transport instead of network transport");
 DEFINE_bool(use_output_thread, false, "do you want an output thread?");
 DEFINE_uint64(cxl_trans_entry_struct_size, 2048, "size of enrty in a MPSC ringbuffer");
@@ -119,7 +117,6 @@ void setup_context(Context& context) {
     context.sender_group_nop_count = FLAGS_sender_group_nop_count;
     context.straggler_zipf_factor = FLAGS_stragglers_zipf_factor;
     context.straggler_num_txn_len = FLAGS_stragglers_num_txn_len;
-    context.granules_per_partition = FLAGS_granule_count;
     context.lotus_async_repl = FLAGS_lotus_async_repl;
     context.lotus_checkpoint = FLAGS_lotus_checkpoint;
     context.lotus_checkpoint_location = FLAGS_lotus_checkpoint_location;

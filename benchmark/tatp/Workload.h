@@ -39,8 +39,7 @@ template <class Transaction> class Workload {
 
     std::unique_ptr<TransactionType> next_transaction(ContextType& context,
                                                       std::size_t partition_id,
-                                                      std::size_t worker_id,
-                                                      std::size_t granule_id = 0) {
+                                                      std::size_t worker_id) {
         int x = random.uniform_dist(1, 100);
         std::unique_ptr<TransactionType> p;
 
@@ -53,13 +52,13 @@ template <class Transaction> class Workload {
         if (context.workloadType == TATPWorkloadType::MIXED) {
             if (x <= 35) {
                 p = std::make_unique<GetSubsciberData<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             } else if (x <= 80) {
                 p = std::make_unique<GetAccessData<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             } else {
                 p = std::make_unique<GetAccessData<Transaction>>(
-                    coordinator_id, partition_id, granule_id, db, context, random, partitioner);
+                    coordinator_id, partition_id, db, context, random, partitioner);
             }
         } else {
             CHECK(0);
