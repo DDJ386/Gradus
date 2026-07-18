@@ -68,6 +68,10 @@ add_executable(ycsb_partition_key_test ycsb_partition_key_test.cpp)
 target_link_libraries(ycsb_partition_key_test PRIVATE tigon_build_options)
 add_test(NAME ycsb_partition_key_test COMMAND ycsb_partition_key_test)
 
+add_executable(pasha_move_out_budget_test pasha_move_out_budget_test.cpp)
+target_link_libraries(pasha_move_out_budget_test PRIVATE tigon_build_options)
+add_test(NAME pasha_move_out_budget_test COMMAND pasha_move_out_budget_test)
+
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cxl_memory_usage_test.cpp")
     add_executable(cxl_memory_usage_test cxl_memory_usage_test.cpp)
     target_link_libraries(cxl_memory_usage_test PRIVATE tigon_build_options)

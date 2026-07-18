@@ -24,7 +24,9 @@ class MigrationManagerFactory {
                                                       uint64_t coordinator_id,
                                                       uint64_t partition_num,
                                                       const std::string& when_to_move_out,
-                                                      uint64_t hw_cc_budget) {
+                                                      const std::string& move_out_budget_mode,
+                                                      uint64_t hw_cc_budget,
+                                                      uint64_t per_host_record_budget) {
         MigrationManager* migration_manager = nullptr;
 
         if (protocol == "TwoPLPasha") {
@@ -50,7 +52,9 @@ class MigrationManagerFactory {
                               std::placeholders::_4,
                               std::placeholders::_5),
                     when_to_move_out,
-                    hw_cc_budget);
+                    move_out_budget_mode,
+                    hw_cc_budget,
+                    per_host_record_budget);
             } else if (migration_policy == "Eagerly") {
                 migration_manager = new PolicyEagerly(
                     std::bind(&TwoPLPashaHelper::move_from_partition_to_shared_region,
@@ -119,7 +123,9 @@ class MigrationManagerFactory {
                                   coordinator_id,
                                   partition_num,
                                   when_to_move_out,
-                                  hw_cc_budget);
+                                  move_out_budget_mode,
+                                  hw_cc_budget,
+                                  per_host_record_budget);
             } else if (migration_policy == "Clock") {
                 migration_manager = new PolicyClock(
                     std::bind(&TwoPLPashaHelper::move_from_partition_to_shared_region,
@@ -144,7 +150,9 @@ class MigrationManagerFactory {
                     coordinator_id,
                     partition_num,
                     when_to_move_out,
-                    hw_cc_budget);
+                    move_out_budget_mode,
+                    hw_cc_budget,
+                    per_host_record_budget);
             } else {
                 CHECK(0);
             }

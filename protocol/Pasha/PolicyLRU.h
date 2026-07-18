@@ -147,12 +147,16 @@ class PolicyLRU : public MigrationManager {
         uint64_t coordinator_id,
         uint64_t partition_num,
         const std::string when_to_move_out_str,
-        uint64_t hw_cc_budget)
+        const std::string move_out_budget_mode,
+        uint64_t hw_cc_budget,
+        uint64_t per_host_record_budget)
         : MigrationManager(move_from_partition_to_shared_region,
                            move_from_shared_region_to_partition,
                            delete_and_update_next_key_info,
-                           when_to_move_out_str),
-          hw_cc_budget(hw_cc_budget) {
+                           when_to_move_out_str,
+                           move_out_budget_mode,
+                           hw_cc_budget,
+                           per_host_record_budget) {
         CHECK(MigrationManager::migration_policy_meta_size >= sizeof(LRUMeta));
 
         if (coordinator_id == 0) {
@@ -200,8 +204,7 @@ class PolicyLRU : public MigrationManager {
 
         lru_tracker.lock();
 
-        ret = move_from_partition_to_shared_region(
-            table, key, row, inc_ref_cnt, migration_policy_meta);
+        ret = migrate_row_in(table, key, row, inc_ref_cnt, migration_policy_meta);
         if (ret == migration_result::SUCCESS) {
             CHECK(migration_policy_meta != nullptr);
             lru_meta = reinterpret_cast<LRUMeta*>(migration_policy_meta);
@@ -222,7 +225,7 @@ class PolicyLRU : public MigrationManager {
         bool ret = false;
 
         lru_tracker.lock();
-        if (HWcc->effective_usage() < hw_cc_budget) {
+        if (is_move_out_budget_satisfied()) {
             lru_tracker.unlock();
             return ret;
         }
@@ -234,13 +237,13 @@ class PolicyLRU : public MigrationManager {
             } else {
                 MigrationManager::migrated_row_entity victim_row_entity = *victim->row_entity_ptr;
                 bool move_out_success = false;
-                move_out_success = move_from_shared_region_to_partition(
+                move_out_success = migrate_row_out(
                     victim_row_entity.table, victim_row_entity.key, victim_row_entity.local_row);
                 if (move_out_success == true) {
                     lru_tracker.untrack(victim);
                     lru_tracker.reset_cur_victim();
                     delete victim->row_entity_ptr;
-                    if (HWcc->effective_usage() < hw_cc_budget) {
+                    if (is_move_out_budget_satisfied()) {
                         ret = true;
                         break;
                     }
@@ -265,8 +268,7 @@ class PolicyLRU : public MigrationManager {
         lru_tracker.lock();
 
         // delete and update next key information
-        ret = delete_and_update_next_key_info(
-            table, key, is_delete_local, need_move_out, migration_policy_meta);
+        ret = delete_migrated_row(table, key, is_delete_local, need_move_out, migration_policy_meta);
         CHECK(ret == true);
 
         if (need_move_out == true) {
@@ -284,8 +286,6 @@ class PolicyLRU : public MigrationManager {
     }
 
   private:
-    uint64_t hw_cc_budget{0};
-
     LRUTracker* lru_trackers{nullptr};
 };
 

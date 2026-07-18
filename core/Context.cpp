@@ -55,6 +55,8 @@ DEFINE_bool(enable_migration_optimization, true, "enable data migration optimiza
 DEFINE_string(migration_policy, "Clock", "Pasha data migration policy");
 DEFINE_string(when_to_move_out, "OnDemand", "When to move data out");
 DEFINE_uint64(hw_cc_budget, 1024 * 1024 * 400, "budget for the hardware cache-coherent region");
+DEFINE_string(pasha_move_out_budget_mode, "bytes", "Pasha move-out budget mode (bytes or records)");
+DEFINE_uint64(pasha_record_budget, 1024, "global Pasha resident-record budget across all hosts");
 
 DEFINE_bool(enable_phantom_detection, true, "TwoPLPasha enables phantom detection (next-key locking)");
 DEFINE_bool(model_cxl_search_overhead, false,
@@ -130,6 +132,18 @@ void setup_context(Context& context) {
     context.migration_policy = FLAGS_migration_policy;
     context.when_to_move_out = FLAGS_when_to_move_out;
     context.hw_cc_budget = FLAGS_hw_cc_budget;
+    context.pasha_move_out_budget_mode = FLAGS_pasha_move_out_budget_mode;
+    context.pasha_record_budget = FLAGS_pasha_record_budget;
+    context.pasha_per_host_record_budget = 0;
+    CHECK(context.pasha_move_out_budget_mode == "bytes" || context.pasha_move_out_budget_mode == "records")
+        << "Pasha move-out budget mode must be bytes or records";
+    if (context.protocol == "TwoPLPasha" && context.pasha_move_out_budget_mode == "records") {
+        CHECK_GT(context.coordinator_num, 0) << "Pasha record mode requires at least one host";
+        CHECK_GT(context.pasha_record_budget, 0) << "Pasha record budget must be positive";
+        CHECK_EQ(context.pasha_record_budget % context.coordinator_num, 0)
+            << "Pasha record budget must be divisible by host count";
+        context.pasha_per_host_record_budget = context.pasha_record_budget / context.coordinator_num;
+    }
     context.model_cxl_search_overhead = FLAGS_model_cxl_search_overhead;
     context.enable_phantom_detection = FLAGS_enable_phantom_detection;
     context.enable_scc = FLAGS_enable_scc;

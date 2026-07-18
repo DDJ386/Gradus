@@ -53,14 +53,23 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
             DCHECK(twopl_pasha_global_helper != nullptr);
 
             // init migration manager
-            LOG(INFO) << "total hardware budget = " << context.hw_cc_budget;
+            if (context.pasha_move_out_budget_mode == "bytes") {
+                LOG(INFO) << "Pasha move-out budget mode = bytes, total hardware budget = "
+                          << context.hw_cc_budget;
+            } else {
+                LOG(INFO) << "Pasha move-out budget mode = records, global record budget = "
+                          << context.pasha_record_budget
+                          << ", per-host record budget = " << context.pasha_per_host_record_budget;
+            }
             migration_manager =
                 MigrationManagerFactory::create_migration_manager(context.protocol,
                                                                   context.migration_policy,
                                                                   context.coordinator_id,
                                                                   context.partition_num,
                                                                   context.when_to_move_out,
-                                                                  context.hw_cc_budget);
+                                                                  context.pasha_move_out_budget_mode,
+                                                                  context.hw_cc_budget,
+                                                                  context.pasha_per_host_record_budget);
 
             // init software cache-coherence manager
             scc_manager =

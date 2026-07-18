@@ -31,12 +31,16 @@ class PolicyFIFO : public MigrationManager {
         std::function<bool(ITable*, const void*, bool, bool&, void*&)>
             delete_and_update_next_key_info,
         const std::string when_to_move_out_str,
-        uint64_t hw_cc_budget)
+        const std::string move_out_budget_mode,
+        uint64_t hw_cc_budget,
+        uint64_t per_host_record_budget)
         : MigrationManager(move_from_partition_to_shared_region,
                            move_from_shared_region_to_partition,
                            delete_and_update_next_key_info,
-                           when_to_move_out_str),
-          hw_cc_budget(hw_cc_budget) {}
+                           when_to_move_out_str,
+                           move_out_budget_mode,
+                           hw_cc_budget,
+                           per_host_record_budget) {}
 
     void init_migration_policy_metadata(void* migration_policy_meta,
                                         ITable* table,
@@ -59,8 +63,7 @@ class PolicyFIFO : public MigrationManager {
         migration_result ret = migration_result::FAIL_OOM;
 
         queue_mutex.lock();
-        ret = move_from_partition_to_shared_region(
-            table, key, row, inc_ref_cnt, migration_policy_meta);
+        ret = migrate_row_in(table, key, row, inc_ref_cnt, migration_policy_meta);
         if (ret == migration_result::SUCCESS) {
             CHECK(migration_policy_meta != nullptr);
             auto fifo_meta = reinterpret_cast<FIFOMeta*>(migration_policy_meta);
@@ -77,16 +80,16 @@ class PolicyFIFO : public MigrationManager {
 
         // move out one tuple each time
         queue_mutex.lock();
-        if (HWcc->effective_usage() < hw_cc_budget) {
+        if (is_move_out_budget_satisfied()) {
             queue_mutex.unlock();
             return ret;
         }
         it = fifo_queue.begin();
         while (it != fifo_queue.end()) {
-            ret = move_from_shared_region_to_partition(it->table, it->key, it->local_row);
+            ret = migrate_row_out(it->table, it->key, it->local_row);
             if (ret == true) {
                 it = fifo_queue.erase(it);
-                if (HWcc->effective_usage() < hw_cc_budget) {
+                if (is_move_out_budget_satisfied()) {
                     break;
                 }
             } else {
@@ -108,8 +111,7 @@ class PolicyFIFO : public MigrationManager {
         queue_mutex.lock();
 
         // delete and update next key information
-        ret = delete_and_update_next_key_info(
-            table, key, is_delete_local, need_move_out, migration_policy_meta);
+        ret = delete_migrated_row(table, key, is_delete_local, need_move_out, migration_policy_meta);
         CHECK(ret == true);
 
         // remove it from the tracking list
@@ -135,8 +137,6 @@ class PolicyFIFO : public MigrationManager {
     }
 
   private:
-    uint64_t hw_cc_budget{0};
-
     std::list<migrated_row_entity> fifo_queue;
     std::mutex queue_mutex;
 };

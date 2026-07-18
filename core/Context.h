@@ -87,6 +87,9 @@ class Context {
     std::string migration_policy;
     std::string when_to_move_out;
     uint64_t hw_cc_budget = 1024 * 1024 * 200; // 200 MB
+    std::string pasha_move_out_budget_mode = "bytes";
+    uint64_t pasha_record_budget = 1024;
+    uint64_t pasha_per_host_record_budget = 0;
 
     // Pasha software cache-coherence
     bool enable_scc = true;
