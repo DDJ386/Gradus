@@ -1,7 +1,7 @@
 #!/bin/bash
 ACTION=$1
 BENCH=TPCC
-PROTOCOL=Gradus
+PROTOCOL=hot_occ-cold_occ
 # PROTOCOL=TwoPLPasha
 HOST_NUM=3
 HOST_CPUS=5

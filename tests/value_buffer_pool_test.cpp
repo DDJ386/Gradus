@@ -1,7 +1,7 @@
 #include "common/ValueBufferPool.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/Gradus/GradusTransaction.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
 
 #include <algorithm>
 #include <array>
@@ -17,9 +17,9 @@ using namespace star;
 
 namespace {
 
-class TestTransaction : public GradusTransaction {
+class TestTransaction : public GradusHotOccColdOccTransaction {
   public:
-    TestTransaction(Partitioner& partitioner) : GradusTransaction(0, 0, partitioner, 0) {}
+    TestTransaction(Partitioner& partitioner) : GradusHotOccColdOccTransaction(0, 0, partitioner, 0) {}
 
     size_t get_txn_type() override { return 0; }
     int32_t get_partition_count() override { return 1; }

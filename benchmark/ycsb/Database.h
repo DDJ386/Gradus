@@ -15,10 +15,8 @@
 #include "core/Checkpoint.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
-#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccMetadata.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMetadata.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
@@ -136,8 +134,6 @@ class Database {
                                                    ycsb::ValueComparator,
                                                    std::atomic<uint64_t>,
                                                    MetaInitFuncSundial>>(ycsbTableID, partitionID));
-            } else if (context.protocol == "Gradus") {
-                create_gradus_table.template operator()<GradusMetadataLocal, GradusMetadataRemote>();
             } else if (context.protocol == "hot_occ-cold_occ") {
                 create_gradus_table.template operator()<GradusHotOccColdOccMetadataLocal,
                                                         GradusHotOccColdOccMetadataRemote>();
@@ -150,9 +146,6 @@ class Database {
             } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
                 create_gradus_table.template operator()<GradusHotWaitDie2PLCold2PLMetadataLocal,
                                                         GradusHotWaitDie2PLCold2PLMetadataRemote>();
-            } else if (context.protocol == "hot_2pl-cold_occ") {
-                create_gradus_table.template operator()<GradusHot2PLColdOccMetadataLocal,
-                                                        GradusHot2PLColdOccMetadataRemote>();
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_ycsb_vec.push_back(std::make_unique<TableBTreeOLC<ycsb::key,
                                                                       ycsb::value,

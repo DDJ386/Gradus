@@ -142,7 +142,7 @@ if __name__ == "__main__":
         hw_cc_budget=1024 * 1024 * 400,
         pasha_move_out_budget_mode="bytes",
         pasha_record_budget=3072,
-        protocol="Gradus",
+        protocol="hot_occ-cold_occ",
         query_type="mixed",
         read_only_ratio=10,
         read_write_ratio=80,

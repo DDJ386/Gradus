@@ -1578,11 +1578,10 @@ class GradusHotOccColdOccHotRebuildThread {
                 runtime->shutdown_rebuild_thread(coordinator_id);
             }
 
-            LOG(INFO)
-                << "GradusHotOccColdOcc hotset rebuild thread exits. final hotset size: "
-                << (static_cast<GradusHotOccColdOccHotRuntime*>(context.gradus_hot_runtime)->hotset() != nullptr
-                        ? static_cast<GradusHotOccColdOccHotRuntime*>(context.gradus_hot_runtime)->hotset()->size()
-                        : 0) << ", capacity: " << context.gradus_hotset_size;
+            auto* runtime = static_cast<GradusHotOccColdOccHotRuntime*>(context.gradus_hot_runtime);
+            LOG(INFO) << "GradusHotOccColdOcc hotset rebuild thread exits. final hotset size: "
+                      << (runtime != nullptr && runtime->hotset() != nullptr ? runtime->hotset()->size() : 0)
+                      << ", capacity: " << context.gradus_hotset_size;
         };
     }
 

@@ -57,7 +57,7 @@ python3 -m scripts.run
 
 ```bash
 python3 -m scripts.plot.plot --log-dir results/logs/tpcc --output-dir results/figures/tpcc
-python3 -m scripts.plot.plot_trace tpcc 8 2 16 mixed Gradus --new-order-ratio 10 --payment-ratio 30
+python3 -m scripts.plot.plot_trace tpcc 8 2 16 mixed hot_occ-cold_occ --new-order-ratio 10 --payment-ratio 30
 ```
 
 ## host_setup/

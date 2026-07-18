@@ -189,7 +189,7 @@ YCSB Specific Arguments:
 * ``CROSS_RATIO``: Percentage of remote operations within a transaction (0-100)
 
 Common Arguments:
-* ``SYSTEM``: System to run. ``Silo``, ``Sundial``, ``TwoPLPasha`` (Tigon), or ``Gradus``.
+* ``SYSTEM``: System to run. ``Silo``, ``Sundial``, ``TwoPLPasha`` (Tigon), or ``hot_occ-cold_occ`` (Gradus).
 * ``HOST_NUM``: Number of hosts
 * ``WORKER_NUM``: Number of transaction workers per host
 * ``USE_CXL_TRANS``: Enable/Disable CXL transport

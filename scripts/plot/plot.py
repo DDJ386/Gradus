@@ -32,7 +32,7 @@ DEFAULT_PLOT = {
 
 PROTOCOL_STYLE = {
     "TwoPLPasha": {"color": "#000000", "marker": "s", "label": "TwoPLPasha"},
-    "Gradus": {"color": "#4372c4", "marker": "^", "label": "Gradus"},
+    "hot_occ-cold_occ": {"color": "#4372c4", "marker": "^", "label": "Gradus"},
 }
 
 LOG_FILE_RE = re.compile(

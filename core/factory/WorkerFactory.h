@@ -22,14 +22,10 @@
 #include "protocol/TwoPLPasha/TwoPLPasha.h"
 #include "protocol/TwoPLPasha/TwoPLPashaExecutor.h"
 
-#include "protocol/Gradus/GradusExecutor.h"
-#include "protocol/Gradus/GradusTransaction.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLExecutor.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLTransaction.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLExecutor.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLTransaction.h"
-#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccExecutor.h"
-#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccTransaction.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLExecutor.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLTransaction.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccExecutor.h"
@@ -69,12 +65,10 @@ class WorkerFactory {
             "Silo",
             "Sundial",
             "TwoPLPasha",
-            "Gradus",
             "hot_occ-cold_occ",
             "hot_occ-cold_2pl",
             "hot_2pl-cold_2pl",
             "hot_wait_die_2pl-cold_2pl",
-            "hot_2pl-cold_occ",
         };
         return protocols.count(protocol) == 1;
     }
@@ -146,26 +140,6 @@ class WorkerFactory {
                                                                        manager->worker_status,
                                                                        manager->n_completed_workers,
                                                                        manager->n_started_workers));
-            }
-
-            workers.push_back(manager);
-        } else if (context.protocol == "Gradus") {
-            using TransactionType = star::GradusTransaction;
-            using WorkloadType =
-                typename InferType<Context>::template WorkloadType<TransactionType>;
-
-            auto manager =
-                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
-
-            for (auto i = 0u; i < context.worker_num; i++) {
-                workers.push_back(
-                    std::make_shared<GradusExecutor<WorkloadType>>(coordinator_id,
-                                                                   i,
-                                                                   db,
-                                                                   context,
-                                                                   manager->worker_status,
-                                                                   manager->n_completed_workers,
-                                                                   manager->n_started_workers));
             }
 
             workers.push_back(manager);
@@ -246,26 +220,6 @@ class WorkerFactory {
                                                                                        manager->worker_status,
                                                                                        manager->n_completed_workers,
                                                                                        manager->n_started_workers));
-            }
-
-            workers.push_back(manager);
-        } else if (context.protocol == "hot_2pl-cold_occ") {
-            using TransactionType = star::GradusHot2PLColdOccTransaction;
-            using WorkloadType =
-                typename InferType<Context>::template WorkloadType<TransactionType>;
-
-            auto manager =
-                std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
-
-            for (auto i = 0u; i < context.worker_num; i++) {
-                workers.push_back(
-                    std::make_shared<GradusHot2PLColdOccExecutor<WorkloadType>>(coordinator_id,
-                                                                                i,
-                                                                                db,
-                                                                                context,
-                                                                                manager->worker_status,
-                                                                                manager->n_completed_workers,
-                                                                                manager->n_started_workers));
             }
 
             workers.push_back(manager);

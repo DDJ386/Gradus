@@ -15,10 +15,8 @@
 #include "core/CXLTable.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
-#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccMetadata.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMetadata.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
@@ -47,9 +45,6 @@ class Database {
     explicit Database() noexcept = default;
 
     static bool is_gradus_style_row_valid(const std::string& protocol, void* meta_ptr) {
-        if (protocol == "Gradus") {
-            return static_cast<GradusMetadataLocal*>(meta_ptr)->is_valid();
-        }
         if (protocol == "hot_occ-cold_occ") {
             return static_cast<GradusHotOccColdOccMetadataLocal*>(meta_ptr)->is_valid();
         }
@@ -61,9 +56,6 @@ class Database {
         }
         if (protocol == "hot_wait_die_2pl-cold_2pl") {
             return static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta_ptr)->is_valid();
-        }
-        if (protocol == "hot_2pl-cold_occ") {
-            return static_cast<GradusHot2PLColdOccMetadataLocal*>(meta_ptr)->is_valid();
         }
         return true;
     }
@@ -121,9 +113,7 @@ class Database {
             }
         };
 
-        if (context.protocol == "Gradus") {
-            create_gradus_tables.template operator()<GradusMetadataLocal, GradusMetadataRemote>("Gradus");
-        } else if (context.protocol == "hot_occ-cold_occ") {
+        if (context.protocol == "hot_occ-cold_occ") {
             create_gradus_tables.template operator()<GradusHotOccColdOccMetadataLocal,
                                                      GradusHotOccColdOccMetadataRemote>("hot_occ-cold_occ");
         } else if (context.protocol == "hot_occ-cold_2pl") {
@@ -135,9 +125,6 @@ class Database {
         } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
             create_gradus_tables.template operator()<GradusHotWaitDie2PLCold2PLMetadataLocal,
                                                      GradusHotWaitDie2PLCold2PLMetadataRemote>("hot_wait_die_2pl-cold_2pl");
-        } else if (context.protocol == "hot_2pl-cold_occ") {
-            create_gradus_tables.template operator()<GradusHot2PLColdOccMetadataLocal,
-                                                     GradusHot2PLColdOccMetadataRemote>("hot_2pl-cold_occ");
         } else if (context.protocol == "TwoPLPasha") {
             for (auto partitionID = 0u; partitionID < partition_num; partitionID++) {
                 auto warehouseTableID = warehouse::tableID;

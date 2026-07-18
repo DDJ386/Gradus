@@ -17,10 +17,8 @@
 #include "core/Executor.h"
 #include "core/Worker.h"
 #include "core/factory/WorkerFactory.h"
-#include "protocol/Gradus/GradusHot.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLHot.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHot.h"
-#include "protocol/GradusHot2PLColdOcc/GradusHot2PLColdOccHot.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLHot.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 
@@ -715,9 +713,7 @@ class Coordinator {
     }
 
     template <class Context> void initHotsetRuntime(Context& context) {
-        if (context.protocol == "Gradus") {
-            initHotsetRuntimeFor<GradusHotSharedState, GradusHotRuntime>(context);
-        } else if (context.protocol == "hot_occ-cold_occ") {
+        if (context.protocol == "hot_occ-cold_occ") {
             initHotsetRuntimeFor<GradusHotOccColdOccHotSharedState, GradusHotOccColdOccHotRuntime>(context);
         } else if (context.protocol == "hot_occ-cold_2pl") {
             initHotsetRuntimeFor<GradusHotOccCold2PLHotSharedState, GradusHotOccCold2PLHotRuntime>(context);
@@ -725,8 +721,6 @@ class Coordinator {
             initHotsetRuntimeFor<GradusHot2PLCold2PLHotSharedState, GradusHot2PLCold2PLHotRuntime>(context);
         } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
             initHotsetRuntimeFor<GradusHotWaitDie2PLCold2PLHotSharedState, GradusHotWaitDie2PLCold2PLHotRuntime>(context);
-        } else if (context.protocol == "hot_2pl-cold_occ") {
-            initHotsetRuntimeFor<GradusHot2PLColdOccHotSharedState, GradusHot2PLColdOccHotRuntime>(context);
         }
     }
 
@@ -734,10 +728,7 @@ class Coordinator {
         if (context.gradus_hot_runtime == nullptr) {
             return;
         }
-        if (context.protocol == "Gradus") {
-            gradus_hot_rebuild_thread =
-                std::make_unique<GradusHotRebuildThreadAdapter<GradusHotRebuildThread>>(id, db, context);
-        } else if (context.protocol == "hot_occ-cold_occ") {
+        if (context.protocol == "hot_occ-cold_occ") {
             gradus_hot_rebuild_thread =
                 std::make_unique<GradusHotRebuildThreadAdapter<GradusHotOccColdOccHotRebuildThread>>(id, db, context);
         } else if (context.protocol == "hot_occ-cold_2pl") {
@@ -749,9 +740,6 @@ class Coordinator {
         } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
             gradus_hot_rebuild_thread =
                 std::make_unique<GradusHotRebuildThreadAdapter<GradusHotWaitDie2PLCold2PLHotRebuildThread>>(id, db, context);
-        } else if (context.protocol == "hot_2pl-cold_occ") {
-            gradus_hot_rebuild_thread =
-                std::make_unique<GradusHotRebuildThreadAdapter<GradusHot2PLColdOccHotRebuildThread>>(id, db, context);
         }
     }
 

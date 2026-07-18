@@ -16,7 +16,7 @@ def plot_fix_host_num(
     gradus_fixed_hosts = [
         record
         for record in records
-        if record.protocol == "Gradus"
+        if record.protocol == "hot_occ-cold_occ"
         and record.host_num == host_num
         and record.neworder_ratio == neworder_ratio
         and record.payment_ratio == payment_ratio
@@ -97,7 +97,7 @@ def plot_fix_local_conflict(
     gradus_fixed_local_conflict = [
         record
         for record in records
-        if record.protocol == "Gradus"
+        if record.protocol == "hot_occ-cold_occ"
         and record.worker_num / (record.partition_num / record.host_num) == confilct
         and record.neworder_ratio == neworder_ratio
         and record.payment_ratio == payment_ratio
@@ -181,7 +181,7 @@ def plot_fix_total_worker_num(
     gradus_fixed_total_worker_num = [
         record
         for record in records
-        if record.protocol == "Gradus"
+        if record.protocol == "hot_occ-cold_occ"
         and record.worker_num * record.host_num == total_worker_num
         and record.neworder_ratio == neworder_ratio
         and record.payment_ratio == payment_ratio
@@ -263,7 +263,7 @@ def plot_fix_host_num_and_worker_num(
     gradus_fixed_host_num_and_worker_num = [
         record
         for record in records
-        if record.protocol == "Gradus"
+        if record.protocol == "hot_occ-cold_occ"
         and record.host_num == host_num
         and record.worker_num == worker_num
     ]
@@ -373,7 +373,7 @@ def plot_remote_ratio_hotset_throughput(
     fixed_records = [
         record
         for record in records
-        if record.protocol == "Gradus" and record.host_num == host_num and record.worker_num == worker_num
+        if record.protocol == "hot_occ-cold_occ" and record.host_num == host_num and record.worker_num == worker_num
         if matches_hotset_config(record)
     ]
     hotset_probabilities = sorted(
@@ -443,7 +443,7 @@ def plot_remote_ratio_hotset_size_throughput(
     hotset_heap_capacity_set = set(hotset_heap_capacities) if hotset_heap_capacities is not None else None
 
     def matches_fixed_config(record: TPCCRecord) -> bool:
-        if record.protocol != "Gradus":
+        if record.protocol != "hot_occ-cold_occ":
             return False
         if record.host_num != host_num or record.worker_num != worker_num or record.partition_num != partition_num:
             return False

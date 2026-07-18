@@ -1,8 +1,8 @@
 #include "core/Context.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/Gradus/GradusMetadata.h"
-#include "protocol/Gradus/GradusTransaction.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
 
 #include <sstream>
 
@@ -11,7 +11,7 @@
 #pragma clang diagnostic ignored "-Wkeyword-macro"
 #endif
 #define private public
-#include "protocol/Gradus/Gradus.h"
+#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOcc.h"
 #undef private
 #if defined(__clang__)
 #pragma clang diagnostic pop
@@ -49,10 +49,10 @@ struct TestValueComparator {
     int operator()(const int& a, const int& b) const { return a == b ? 0 : 1; }
 };
 
-class TestTransaction : public star::GradusTransaction {
+class TestTransaction : public star::GradusHotOccColdOccTransaction {
   public:
     TestTransaction(star::Partitioner& partitioner)
-        : star::GradusTransaction(0, 0, partitioner, 0) {}
+        : star::GradusHotOccColdOccTransaction(0, 0, partitioner, 0) {}
 
     size_t get_txn_type() override { return 0; }
     int32_t get_partition_count() override { return 1; }
@@ -97,7 +97,7 @@ class TestTable : public star::ITable {
     int tableType() const override { return HASHMAP; }
 
     TestKey seed_key{7};
-    star::GradusMetadataLocal metadata{true};
+    star::GradusHotOccColdOccMetadataLocal metadata{true};
     int value{42};
 };
 
@@ -122,7 +122,7 @@ void test_preprocess_binds_write_value_from_matching_read() {
 
     star::HashPartitioner partitioner(0, 1);
     TestDatabase db;
-    star::Gradus<TestDatabase> protocol(db, context, partitioner);
+    star::GradusHotOccColdOcc<TestDatabase> protocol(db, context, partitioner);
     TestTransaction txn(partitioner);
     txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
         return db.find_table(table_id, partition_id);
@@ -154,7 +154,7 @@ void test_preprocess_binds_hot_write_value_from_matching_read() {
 
     star::HashPartitioner partitioner(0, 1);
     TestDatabase db;
-    star::Gradus<TestDatabase> protocol(db, context, partitioner);
+    star::GradusHotOccColdOcc<TestDatabase> protocol(db, context, partitioner);
     TestTransaction txn(partitioner);
     txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
         return db.find_table(table_id, partition_id);
@@ -171,8 +171,8 @@ void test_preprocess_binds_hot_write_value_from_matching_read() {
     txn.readSet[0].set_meta(meta);
     txn.readSet[0].bind_value(data);
 
-    star::GradusHotMetadata hot_metadata;
-    star::GradusHotEntry hot_entry(&hot_metadata, data);
+    star::GradusHotOccColdOccHotMetadata hot_metadata;
+    star::GradusHotOccColdOccHotEntry hot_entry(&hot_metadata, data);
     txn.readSet[0].set_hot_entry(&hot_entry);
     txn.readSet[0].set_tid(11);
 
@@ -194,7 +194,7 @@ void test_preprocess_preserves_explicit_hot_write_value() {
 
     star::HashPartitioner partitioner(0, 1);
     TestDatabase db;
-    star::Gradus<TestDatabase> protocol(db, context, partitioner);
+    star::GradusHotOccColdOcc<TestDatabase> protocol(db, context, partitioner);
     TestTransaction txn(partitioner);
     txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
         return db.find_table(table_id, partition_id);
@@ -210,8 +210,8 @@ void test_preprocess_preserves_explicit_hot_write_value() {
     txn.readSet[0].set_meta(meta);
     txn.readSet[0].bind_value(data);
 
-    star::GradusHotMetadata hot_metadata;
-    star::GradusHotEntry hot_entry(&hot_metadata, data);
+    star::GradusHotOccColdOccHotMetadata hot_metadata;
+    star::GradusHotOccColdOccHotEntry hot_entry(&hot_metadata, data);
     txn.readSet[0].set_hot_entry(&hot_entry);
 
     auto* write_value = static_cast<int*>(data);
@@ -232,7 +232,7 @@ void test_preprocess_does_not_mark_read_key_write_locked() {
 
     star::HashPartitioner partitioner(0, 1);
     TestDatabase db;
-    star::Gradus<TestDatabase> protocol(db, context, partitioner);
+    star::GradusHotOccColdOcc<TestDatabase> protocol(db, context, partitioner);
     TestTransaction txn(partitioner);
     txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
         return db.find_table(table_id, partition_id);
@@ -262,7 +262,7 @@ void test_lock_set_marks_matching_read_key_write_locked() {
 
     star::HashPartitioner partitioner(0, 1);
     TestDatabase db;
-    star::Gradus<TestDatabase> protocol(db, context, partitioner);
+    star::GradusHotOccColdOcc<TestDatabase> protocol(db, context, partitioner);
     TestTransaction txn(partitioner);
     txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
         return db.find_table(table_id, partition_id);
@@ -277,6 +277,11 @@ void test_lock_set_marks_matching_read_key_write_locked() {
     auto [meta, data] = db.find_table(0, 0)->search(&key);
     txn.readSet[0].set_meta(meta);
     txn.readSet[0].bind_value(data);
+    {
+        std::unique_lock latch(db.table.metadata);
+        db.table.metadata.set_ownership(0);
+        db.table.metadata.set_exclusive();
+    }
     auto* write_value = static_cast<int*>(data);
     txn.update(0, 0, key, *write_value);
 
@@ -288,7 +293,7 @@ void test_lock_set_marks_matching_read_key_write_locked() {
     std::vector<std::unique_ptr<star::Message>> messages;
     messages.emplace_back(std::make_unique<star::Message>());
 
-    CHECK(!protocol.lock_set(txn, txn.writeSet, messages));
+    CHECK(!protocol.acquire_write_locks(txn, messages));
     CHECK(txn.readSet[0].get_write_lock_bit());
     CHECK(txn.writeSet[0].get_write_lock_bit());
 

@@ -15,7 +15,6 @@
 #include "core/Checkpoint.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/Gradus/GradusMetadata.h"
 #include "protocol/Sundial/SundialMetadata.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
 
@@ -117,16 +116,6 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(subscriberTableID,
                                                                         partitionID));
-            } else if (context.protocol == "Gradus") {
-                // tbl_subscriber_vec.push_back(
-                //     std::make_unique<TableHashMap<997,
-                //                                   tatp::subscriber::key,
-                //                                   tatp::subscriber::value,
-                //                                   tatp::subscriber::KeyComparator,
-                //                                   tatp::subscriber::ValueComparator,
-                //                                   std::atomic<uint64_t>,
-                //                                   MetaInitFuncGradusLocal>>(subscriberTableID,
-                //                                                        partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_subscriber_vec.push_back(
                     std::make_unique<TableHashMap<997,
@@ -153,16 +142,6 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(sec_subscriberTableID,
                                                                         partitionID));
-            } else if (context.protocol == "Gradus") {
-                // tbl_sec_subscriber_vec.push_back(
-                //     std::make_unique<TableHashMap<997,
-                //                                   tatp::sec_subscriber::key,
-                //                                   tatp::sec_subscriber::value,
-                //                                   tatp::sec_subscriber::KeyComparator,
-                //                                   tatp::sec_subscriber::ValueComparator,
-                //                                   std::atomic<uint64_t>,
-                //                                   MetaInitFuncGradusLocal>>(sec_subscriberTableID,
-                //                                                        partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_sec_subscriber_vec.push_back(
                     std::make_unique<TableHashMap<997,
@@ -189,16 +168,6 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(accessInfoTableID,
                                                                         partitionID));
-            } else if (context.protocol == "Gradus") {
-                // tbl_access_info_vec.push_back(
-                //     std::make_unique<TableHashMap<997,
-                //                                   tatp::access_info::key,
-                //                                   tatp::access_info::value,
-                //                                   tatp::access_info::KeyComparator,
-                //                                   tatp::access_info::ValueComparator,
-                //                                   std::atomic<uint64_t>,
-                //                                   MetaInitFuncGradusLocal>>(accessInfoTableID,
-                //                                                        partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_access_info_vec.push_back(
                     std::make_unique<TableHashMap<997,
