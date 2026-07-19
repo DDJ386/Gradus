@@ -46,10 +46,9 @@ DEFINE_int32(lotus_checkpoint, 0, "Lotus COW checkpoint scheme");
 DEFINE_string(lotus_checkpoint_location, "", "Path to store checkpoint files");
 DEFINE_double(stragglers_zipf_factor, 0, "straggler zipfian factor");
 DEFINE_int32(sender_group_nop_count, 40000, "# nop insts to executes during TCP sender message grouping");
-DEFINE_bool(use_cxl_transport, false, "use CXL transport instead of network transport");
-DEFINE_bool(use_output_thread, false, "do you want an output thread?");
-DEFINE_uint64(cxl_trans_entry_struct_size, 2048, "size of enrty in a MPSC ringbuffer");
-DEFINE_uint64(cxl_trans_entry_num, 8192, "number of entries per MPSC ringbuffer");
+DEFINE_uint64(cxl_worker_group_size, 1, "number of transaction workers in one CXL message group");
+DEFINE_uint64(cxl_trans_entry_size, 2048, "physical size of one CXL message buffer slot");
+DEFINE_uint64(cxl_trans_entry_num, 8192, "number of slots in each CXL message buffer");
 
 DEFINE_bool(enable_migration_optimization, true, "enable data migration optimization");
 DEFINE_string(migration_policy, "Clock", "Pasha data migration policy");
@@ -124,9 +123,8 @@ void setup_context(Context& context) {
     context.lotus_async_repl = FLAGS_lotus_async_repl;
     context.lotus_checkpoint = FLAGS_lotus_checkpoint;
     context.lotus_checkpoint_location = FLAGS_lotus_checkpoint_location;
-    context.use_cxl_transport = FLAGS_use_cxl_transport;
-    context.use_output_thread = FLAGS_use_output_thread;
-    context.cxl_trans_entry_struct_size = FLAGS_cxl_trans_entry_struct_size;
+    context.cxl_worker_group_size = FLAGS_cxl_worker_group_size;
+    context.cxl_trans_entry_size = FLAGS_cxl_trans_entry_size;
     context.cxl_trans_entry_num = FLAGS_cxl_trans_entry_num;
     context.enable_migration_optimization = FLAGS_enable_migration_optimization;
     context.migration_policy = FLAGS_migration_policy;

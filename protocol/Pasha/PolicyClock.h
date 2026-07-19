@@ -168,7 +168,6 @@ class PolicyClock : public MigrationManager {
             clock_tracker_node->row_entity.migration_manager_meta = migration_policy_meta;
             clock_tracker.track(clock_tracker_node);
             CHECK(migration_policy_meta != nullptr);
-            CHECK(reinterpret_cast<ClockMeta*>(migration_policy_meta)->second_chance == 0);
         }
         clock_tracker.unlock();
 

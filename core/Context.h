@@ -12,7 +12,7 @@
 
 namespace star {
 class WALLogger;
-class CXLTransport;
+class MessageBuffers;
 class CXL_EBR;
 class Context {
   public:
@@ -73,11 +73,10 @@ class Context {
     bool lotus_sp_parallel_exec_commit = false;
 
     // CXL transport
-    bool use_cxl_transport = false;
-    bool use_output_thread = false;
-    uint64_t cxl_trans_entry_struct_size = 8192;
+    uint64_t cxl_worker_group_size = 1;
+    uint64_t cxl_trans_entry_size = 8192;
     uint64_t cxl_trans_entry_num = 4096;
-    CXLTransport* cxl_transport;
+    MessageBuffers* message_buffers = nullptr;
 
     // CXL EBR
     CXL_EBR* global_ebr_meta;

@@ -5,6 +5,7 @@
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLRWKey.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLTransaction.h"
+#include "tests/MessageBuffersFixture.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -186,7 +187,6 @@ void check_lock_set_skips_prelocked_hot_write_key() {
     TestDatabase db;
     star::GradusHot2PLCold2PL<TestDatabase> protocol(db, context, partitioner);
     TestTransaction txn(partitioner);
-    txn.message_flusher = []() {};
     txn.remote_request_handler = [](std::size_t) { return std::size_t{0}; };
 
     std::uint64_t key = 7;
@@ -206,10 +206,9 @@ void check_lock_set_skips_prelocked_hot_write_key() {
     write_key.set_write_lock_bit();
     txn.writeSet.push_back(write_key);
 
-    std::vector<std::unique_ptr<star::Message>> messages;
-    messages.emplace_back(std::make_unique<star::Message>());
-
-    CHECK(!protocol.lock_set(txn, txn.writeSet, messages));
+    star::test::MessageBuffersTopology topology(1);
+    auto buffers = topology.make_endpoint(0);
+    CHECK(!protocol.lock_set(txn, txn.writeSet, *buffers));
     CHECK(txn.writeSet[0].get_write_lock_bit());
     CHECK(hot_metadata.is_row_write_locked());
     hot_metadata.unlock_row();

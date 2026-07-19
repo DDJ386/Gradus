@@ -45,7 +45,7 @@ template <class Database> class GradusHot2PLCold2PL {
     GradusHot2PLCold2PL(DatabaseType& db, const ContextType& context, const Partitioner& partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    void abort(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    void abort(TransactionType& txn, MessageBuffers& buffers) {
 
         sync_messages(txn);
 
@@ -103,10 +103,10 @@ template <class Database> class GradusHot2PLCold2PL {
                 context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHot2PLCold2PLMetadataRemote), CXLCCType::SWcc);
 
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
-                Message& removeMessage = *messages[primary_node_id];
                 txn.pendingResponses++;
                 txn.distributed_transaction = true;
-                txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
+                txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(
+                    buffers, primary_node_id, buffers.worker_id(), *table, key);
             }
         }
 
@@ -222,24 +222,24 @@ template <class Database> class GradusHot2PLCold2PL {
         sync_messages(txn);
     }
 
-    bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool commit(TransactionType& txn, MessageBuffers& buffers) {
         ScopedTimer commit_prepare_timer([&](uint64_t us) { txn.record_commit_prepare_time(us); });
 
         preprocess(txn);
 
         DLOG(INFO) << "Trying to commit transaction " << txn.transaction_id;
 
-        if (acquire_write_locks(txn, messages)) {
+        if (acquire_write_locks(txn, buffers)) {
             commit_prepare_timer.end();
-            abort(txn, messages);
+            abort(txn, buffers);
             return false;
         }
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired all locks.";
 
-        if (validate_read_set(txn, messages)) {
+        if (validate_read_set(txn, buffers)) {
             commit_prepare_timer.end();
-            abort(txn, messages);
+            abort(txn, buffers);
             return false;
         }
 
@@ -248,7 +248,7 @@ template <class Database> class GradusHot2PLCold2PL {
         commit_prepare_timer.end();
 
         ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
-        commit_and_release_lock(txn, messages);
+        commit_and_release_lock(txn, buffers);
         commit_work_timer.end();
 
         DLOG(INFO) << "Transaction " << txn.transaction_id << " committed successfully.";
@@ -373,7 +373,7 @@ template <class Database> class GradusHot2PLCold2PL {
     }
 
     // if any lock fails, return true, indicating abort
-    bool acquire_write_locks(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool acquire_write_locks(TransactionType& txn, MessageBuffers& buffers) {
         ScopedTimer acquire_lock_timer([&](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
 
         // if (check_prelocked_set(txn, txn.writeSet) || check_prelocked_set(txn, txn.deleteSet)) {
@@ -431,7 +431,7 @@ template <class Database> class GradusHot2PLCold2PL {
         return false;
     }
 
-    bool validate_read_set(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool validate_read_set(TransactionType& txn, MessageBuffers& buffers) {
         auto& insertSet = txn.insertSet;
 
         ScopedTimer insert_prepare_timer([&](uint64_t us) { txn.record_insert_prepare_time(us); });
@@ -462,10 +462,10 @@ template <class Database> class GradusHot2PLCold2PL {
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 txn.pendingResponses++;
                 txn.distributed_transaction = true;
-                Message& requestMessage = *messages[primary_node_id];
                 insertKey.set_hotset_sample_bit();
                 txn.network_size +=
-                    GradusHot2PLCold2PLMessageFactory::new_insert_request_message(requestMessage, *table, insertKey.get_key(), i);
+                    GradusHot2PLCold2PLMessageFactory::new_insert_request_message(
+                        buffers, primary_node_id, buffers.worker_id(), *table, insertKey.get_key(), i);
                 continue;
             }
             sync_messages(txn);
@@ -498,7 +498,7 @@ template <class Database> class GradusHot2PLCold2PL {
     }
 
     bool lock_set(TransactionType& txn, std::vector<GradusHot2PLCold2PLRWKey>& set,
-                  std::vector<std::unique_ptr<Message>>& messages) {
+                  MessageBuffers& buffers) {
         if (txn.has_abort_source()) {
             return true;
         }
@@ -553,16 +553,17 @@ template <class Database> class GradusHot2PLCold2PL {
                     DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                                << ", pendingResponses: " << txn.pendingResponses;
                     std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
-                    Message& requestMessage = *messages[primary_node_id];
                     rw_key.set_hotset_sample_bit();
                     CHECK(!(rw_key.get_write_request_bit() && rw_key.get_delete_request_bit()));
                     CHECK(rw_key.get_write_request_bit() || rw_key.get_delete_request_bit());
                     if (rw_key.get_delete_request_bit()) {
                         txn.network_size +=
-                            GradusHot2PLCold2PLMessageFactory::new_delete_request_message(requestMessage, *table, key, i);
+                            GradusHot2PLCold2PLMessageFactory::new_delete_request_message(
+                                buffers, primary_node_id, buffers.worker_id(), *table, key, i);
                     } else if (rw_key.get_write_request_bit()) {
                         txn.network_size +=
-                            GradusHot2PLCold2PLMessageFactory::new_write_request_message(requestMessage, *table, key, i);
+                            GradusHot2PLCold2PLMessageFactory::new_write_request_message(
+                                buffers, primary_node_id, buffers.worker_id(), *table, key, i);
                     } else {
                         CHECK(false);
                     }
@@ -586,7 +587,7 @@ template <class Database> class GradusHot2PLCold2PL {
                     }
                     if (lmeta.has_ownership(coordinator_id) && lmeta.ownership_count() == 1) {
                         // if there is no other sharer, we can directly upgrade to exclusive ownership without sending
-                        // invalidation messages
+                        // invalidation buffers
                         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
                             return false;
                         }
@@ -595,7 +596,7 @@ template <class Database> class GradusHot2PLCold2PL {
                     }
                     if (lmeta.ownership_count() == 0) {
                         // if there is no current owner, we can directly acquire the ownership without sending
-                        // invalidation messages
+                        // invalidation buffers
                         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
                             return false;
                         }
@@ -630,12 +631,12 @@ template <class Database> class GradusHot2PLCold2PL {
                                    << ", key_offset: " << i;
 
                         lmeta.inc_pending();
-                        Message& responseMessage = *(messages[owner]);
                         GradusHot2PLCold2PLRequestType req_type =
                             rw_key.get_delete_request_bit() ? GradusHot2PLCold2PLRequestType::DELETE : GradusHot2PLCold2PLRequestType::WRITE;
                         rw_key.set_hotset_sample_bit();
                         txn.network_size += GradusHot2PLCold2PLMessageFactory::new_invalidate_request_message(
-                            responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, i);
+                            buffers, owner, buffers.worker_id(), *table, key, req_type, &lmeta,
+                            buffers.host_id(), buffers.worker_id(), i);
                         continue;
                     }
                     if (!lmeta.has_ownership(this->context.coordinator_id) || lmeta.ownership_count() > 1) {
@@ -649,12 +650,12 @@ template <class Database> class GradusHot2PLCold2PL {
                             if (node_id == context.coordinator_id || !lmeta.has_ownership(node_id))
                                 continue;
                             pending += 1;
-                            Message& responseMessage = *(messages[node_id]);
                             GradusHot2PLCold2PLRequestType req_type =
                                 rw_key.get_delete_request_bit() ? GradusHot2PLCold2PLRequestType::DELETE : GradusHot2PLCold2PLRequestType::WRITE;
                             rw_key.set_hotset_sample_bit();
                             txn.network_size += GradusHot2PLCold2PLMessageFactory::new_invalidate_request_message(
-                                responseMessage, *table, key, req_type, &lmeta, context.coordinator_id, i);
+                                buffers, node_id, buffers.worker_id(), *table, key, req_type, &lmeta,
+                                buffers.host_id(), buffers.worker_id(), i);
                         }
                         CHECK(pending > 0);
                         lmeta.set_pending(pending);
@@ -735,7 +736,7 @@ template <class Database> class GradusHot2PLCold2PL {
         return next_tid;
     }
 
-    void commit_and_release_lock(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    void commit_and_release_lock(TransactionType& txn, MessageBuffers& buffers) {
         txn.commit_tid = generate_tid(txn);
 
         auto& readSet = txn.readSet;
@@ -756,7 +757,7 @@ template <class Database> class GradusHot2PLCold2PL {
                     if (readKey.get_write_request_bit()) {
                         commit_hot_write(txn, readKey, table);
                     } else if (readKey.get_delete_request_bit()) {
-                        commit_hot_delete(txn, readKey, table, messages);
+                        commit_hot_delete(txn, readKey, table, buffers);
                     } else {
                         CHECK(false);
                     }
@@ -790,7 +791,7 @@ template <class Database> class GradusHot2PLCold2PL {
                                << ", partition_id: " << readKey.get_partition_id()
                                << " for transaction " << txn.transaction_id
                                << ", key: " << table->get_plain_key(readKey.get_key());
-                    commit_cold_delete(txn, readKey, table, messages);
+                    commit_cold_delete(txn, readKey, table, buffers);
                 } else {
                     CHECK(false);
                 }
@@ -848,14 +849,14 @@ template <class Database> class GradusHot2PLCold2PL {
             CHECK(deleteKey.get_write_lock_bit());
 
             if (deleteKey.get_hot_entry() != nullptr) {
-                commit_hot_delete(txn, deleteKey, table, messages);
+                commit_hot_delete(txn, deleteKey, table, buffers);
                 continue;
             }
 
             DLOG(INFO) << "Committing delete for table_id: " << tableId << ", partition_id: " << partitionId
                        << " for transaction " << txn.transaction_id
                        << ", key: " << table->get_plain_key(deleteKey.get_key());
-            commit_cold_delete(txn, deleteKey, table, messages);
+            commit_cold_delete(txn, deleteKey, table, buffers);
         }
 
         auto& insertSet = txn.insertSet;
@@ -960,7 +961,7 @@ template <class Database> class GradusHot2PLCold2PL {
     }
 
     void commit_hot_delete(TransactionType& txn, GradusHot2PLCold2PLRWKey& deleteKey, ITable* table,
-                           std::vector<std::unique_ptr<Message>>& messages) {
+                           MessageBuffers& buffers) {
         auto* hot_entry = deleteKey.get_hot_entry();
         CHECK(hot_entry != nullptr);
         CHECK(deleteKey.get_write_lock_bit());
@@ -986,11 +987,11 @@ template <class Database> class GradusHot2PLCold2PL {
                     table->remove(key);
                     context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHot2PLCold2PLMetadataRemote), CXLCCType::SWcc);
                     std::size_t primary_node_id = partitioner.master_coordinator(table->partitionID());
-                    Message& removeMessage = *messages[primary_node_id];
                     txn.pendingResponses++;
                     txn.distributed_transaction = true;
                     deleteKey.set_hotset_sample_bit();
-                    txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
+                    txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(
+                        buffers, primary_node_id, buffers.worker_id(), *table, key);
                 }
             }
         }
@@ -1002,7 +1003,7 @@ template <class Database> class GradusHot2PLCold2PL {
     }
 
     void commit_cold_delete(TransactionType& txn, GradusHot2PLCold2PLRWKey& deleteKey, ITable* table,
-                            std::vector<std::unique_ptr<Message>>& messages) {
+                            MessageBuffers& buffers) {
         auto partitionId = deleteKey.get_partition_id();
         if (partitioner.has_master_partition(partitionId)) {
             auto key = deleteKey.get_key();
@@ -1036,11 +1037,11 @@ template <class Database> class GradusHot2PLCold2PL {
             table->remove(key);
             context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHot2PLCold2PLMetadataRemote), CXLCCType::SWcc);
             std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
-            Message& removeMessage = *messages[primary_node_id];
             txn.pendingResponses++;
             txn.distributed_transaction = true;
             deleteKey.set_hotset_sample_bit();
-            txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(removeMessage, *table, key);
+            txn.network_size += GradusHot2PLCold2PLMessageFactory::new_remove_request_message(
+                buffers, primary_node_id, buffers.worker_id(), *table, key);
             write_back_timer.end();
         }
     }
@@ -1061,8 +1062,8 @@ template <class Database> class GradusHot2PLCold2PL {
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {
-        DLOG(INFO) << "Flushing messages for transaction " << txn.transaction_id;
-        txn.message_flusher();
+        DLOG(INFO) << "Flushing buffers for transaction " << txn.transaction_id;
+
         if (wait_response && txn.pendingResponses > 0) {
             DLOG(INFO) << "Transaction " << txn.transaction_id
                        << " start waiting for responses. Pending responses: " << txn.pendingResponses;

@@ -14,7 +14,7 @@ BASE_ARGS = {
     "time_to_run": 60,
     "time_to_warmup": 50,
     "time_to_cooldown": 0,
-    "use_cxl_transport": True,
+    "cxl_worker_group_size": 1,
     "cxl_trans_entry_size": 512,
     "cxl_trans_entry_num": 1024,
     "hw_cc_budget": 1024 * 1024 * 40,

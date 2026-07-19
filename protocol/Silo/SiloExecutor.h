@@ -64,7 +64,12 @@ class SiloExecutor : public Executor<Workload, Silo<typename Workload::DatabaseT
                 ITable* table = this->db.find_table(table_id, partition_id);
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                 txn.network_size += MessageFactoryType::new_search_message(
-                    *(this->messages[coordinatorID]), *table, key, key_offset);
+                    this->message_buffers,
+                    coordinatorID,
+                    this->message_buffers.worker_id(),
+                    *table,
+                    key,
+                    key_offset);
                 txn.pendingResponses++;
                 txn.distributed_transaction = true;
                 return 0;
@@ -72,7 +77,6 @@ class SiloExecutor : public Executor<Workload, Silo<typename Workload::DatabaseT
         };
 
         txn.remote_request_handler = [this](std::size_t) { return this->process_request(); };
-        txn.message_flusher = [this]() { this->flush_messages(); };
         txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
             return this->db.find_table(tableId, partitionId);
         };

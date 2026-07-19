@@ -2,8 +2,7 @@
 
 #include "common/CXLMemory.h"
 #include "common/Encoder.h"
-#include "common/Message.h"
-#include "common/MessagePiece.h"
+#include "common/MessageBuffers.h"
 #include "core/ControlMessage.h"
 #include "core/Table.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHelper.h"
@@ -16,18 +15,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <locale>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
+#include <string>
 #include <tuple>
 #include <utility>
 #include <vector>
 
 namespace star {
 
-enum class GradusHotOccColdOccMessage {
-    READ_REQUEST = static_cast<int>(ControlMessage::NFIELDS),
+enum class GradusHotOccColdOccMessage : std::uint8_t {
+    READ_REQUEST = static_cast<std::uint8_t>(ControlMessage::NFIELDS),
     READ_RESPONSE,
     WRITE_REQUEST,
     WRITE_RESPONSE,
@@ -54,107 +55,44 @@ enum class GradusHotOccColdOccRequestType : uint8_t {
 
 class GradusHotOccColdOccMessageFactory {
   public:
-    [[nodiscard]] static std::size_t new_read_request_message(Message& message, ITable& table, const void* key,
+    [[nodiscard]] static std::size_t new_read_request_message(MessageBuffers& buffers, HostId destination_host,
+                                                              WorkerId destination_worker, ITable& table, const void* key,
                                                               uint32_t key_offset, bool write_lock = false) {
-        /*
-         * The structure of a read request: (primary key, key_offset, write_lock)
-         */
-        DLOG(INFO) << "Creating read request message for table_id: " << table.tableID()
-                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
-                   << ", to: " << message.get_dest_node_id() << ", write_lock: " << write_lock;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset) + sizeof(write_lock);
-
-        Encoder encoder(message.data);
-
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::READ_REQUEST),
-                                                                message_size, table_id, partition_id);
-
-        encoder.write_n_bytes(key, key_size);
-        encoder << key_offset << write_lock;
-
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::READ_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << key_offset << write_lock;
+                    });
     }
 
-    [[nodiscard]] static std::size_t new_read_response_message(Message& message, ITable& table, bool success,
+    [[nodiscard]] static std::size_t new_read_response_message(MessageBuffers& buffers, HostId destination_host,
+                                                               WorkerId destination_worker, ITable& table, bool success,
                                                                uint64_t tid, uint64_t cxl_value_offset,
                                                                uint32_t key_offset) {
-        /*
-         * The structure of a read response: (success, tid, value pointer, key_offset)
-         */
-        DLOG(INFO) << "Creating read response message for table_id: " << table.tableID()
-                   << ", partition_id: " << table.partitionID() << ", success: " << success;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto value_size = table.value_size();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
-                            + sizeof(key_offset);
-
-        Encoder encoder(message.data);
-
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::READ_RESPONSE),
-                                                                message_size, table_id, partition_id);
-
-        encoder << success << tid << cxl_value_offset << key_offset;
-
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::READ_RESPONSE, table,
+                    [&](Encoder& encoder) { encoder << success << tid << cxl_value_offset << key_offset; });
     }
 
-    [[nodiscard]] static std::size_t new_write_request_message(Message& message, ITable& table, const void* key,
+    [[nodiscard]] static std::size_t new_write_request_message(MessageBuffers& buffers, HostId destination_host,
+                                                               WorkerId destination_worker, ITable& table, const void* key,
                                                                uint32_t key_offset) {
-        /*
-         * The structure of a write request: (primary key, key_offset)
-         */
-        DLOG(INFO) << "Creating write request message for table_id: " << table.tableID()
-                   << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
-                   << ", to: " << message.get_dest_node_id() << ", key ptr: " << key;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
-
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::WRITE_REQUEST),
-                                                                message_size, table_id, partition_id);
-        encoder.write_n_bytes(key, key_size);
-        encoder << key_offset;
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::WRITE_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << key_offset;
+                    });
     }
 
-    [[nodiscard]] static std::size_t new_write_response_message(Message& message, ITable& table, bool success,
+    [[nodiscard]] static std::size_t new_write_response_message(MessageBuffers& buffers, HostId destination_host,
+                                                                WorkerId destination_worker, ITable& table, bool success,
                                                                 uint64_t tid, uint64_t cxl_value_offset,
                                                                 uint32_t key_offset) {
-        /*
-         * The structure of a write response: (success, tid, value pointer, key_offset)
-         */
-        DLOG(INFO) << "Creating write response message for table_id: " << table.tableID()
-                   << ", partition_id: " << table.partitionID() << ", success: " << success;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
-                            + sizeof(key_offset);
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::WRITE_RESPONSE),
-                                                                message_size, table_id, partition_id);
-        encoder << success << tid << cxl_value_offset << key_offset;
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::WRITE_RESPONSE, table,
+                    [&](Encoder& encoder) { encoder << success << tid << cxl_value_offset << key_offset; });
     }
 
-    [[nodiscard]] static std::size_t new_scan_request_message(Message& message, ITable& table, const void* min_key,
+    [[nodiscard]] static std::size_t new_scan_request_message(MessageBuffers& buffers, HostId destination_host,
+                                                              WorkerId destination_worker, ITable& table, const void* min_key,
                                                               const void* max_key, uint64_t limit,
                                                               uint32_t key_offset) {
         /*
@@ -162,25 +100,17 @@ class GradusHotOccColdOccMessageFactory {
          */
         DLOG(INFO) << "Creating scan request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", min_key: " << table.get_plain_key(min_key)
-                   << ", max_key: " << table.get_plain_key(max_key) << ", to: " << message.get_dest_node_id();
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + 2 * key_size + sizeof(limit) + sizeof(key_offset);
-
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::SCAN_REQUEST),
-                                                                message_size, table_id, partition_id);
-        encoder.write_n_bytes(min_key, key_size);
-        encoder.write_n_bytes(max_key, key_size);
-        encoder << limit << key_offset;
-        message.flush();
-
-        return message_size;
+                   << ", max_key: " << table.get_plain_key(max_key) << ", to: " << static_cast<int>(destination_host);
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::SCAN_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(min_key, table.key_size());
+                        encoder.write_n_bytes(max_key, table.key_size());
+                        encoder << limit << key_offset;
+                    });
     }
 
-    [[nodiscard]] static std::size_t new_scan_response_message(Message& message, ITable& table, bool success,
+    [[nodiscard]] static std::size_t new_scan_response_message(MessageBuffers& buffers, HostId destination_host,
+                                                               WorkerId destination_worker, ITable& table, bool success,
                                                                std::vector<const void*>& key_list,
                                                                uint32_t key_offset) {
         /*
@@ -189,201 +119,128 @@ class GradusHotOccColdOccMessageFactory {
         DLOG(INFO) << "Creating scan response message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", success: " << success
                    << ", key_offset: " << key_offset;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
         uint32_t number = key_list.size();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(number) + number * (key_size)
-                            + sizeof(key_offset);
-
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::SCAN_RESPONSE),
-                                                                message_size, table_id, partition_id);
-        encoder << success << number;
-        for (const auto& key : key_list) {
-            encoder.write_n_bytes(key, key_size);
-        }
-        encoder << key_offset;
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::SCAN_RESPONSE, table,
+                    [&](Encoder& encoder) {
+                        encoder << success << number;
+                        for (const auto& key : key_list) encoder.write_n_bytes(key, table.key_size());
+                        encoder << key_offset;
+                    });
     }
 
-    [[nodiscard]] static std::size_t new_delete_request_message(Message& message, ITable& table, const void* key,
+    [[nodiscard]] static std::size_t new_delete_request_message(MessageBuffers& buffers, HostId destination_host,
+                                                                WorkerId destination_worker, ITable& table, const void* key,
                                                                 uint32_t key_offset) {
         DLOG(INFO) << "Creating delete request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
-                   << ", to: " << message.get_dest_node_id();
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
-
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::DELETE_REQUEST),
-                                                                message_size, table_id, partition_id);
-        encoder.write_n_bytes(key, key_size);
-        encoder << key_offset;
-        message.flush();
-
-        return message_size;
+                   << ", to: " << static_cast<int>(destination_host);
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::DELETE_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << key_offset;
+                    });
     }
 
-    [[nodiscard]] static std::size_t new_insert_request_message(Message& message, ITable& table, const void* key,
+    [[nodiscard]] static std::size_t new_insert_request_message(MessageBuffers& buffers, HostId destination_host,
+                                                                WorkerId destination_worker, ITable& table, const void* key,
                                                                 uint32_t key_offset) {
         DLOG(INFO) << "Creating insert request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
-                   << ", to: " << message.get_dest_node_id();
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
-
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::INSERT_REQUEST),
-                                                                message_size, table_id, partition_id);
-        encoder.write_n_bytes(key, key_size);
-        encoder << key_offset;
-        message.flush();
-
-        return message_size;
+                   << ", to: " << static_cast<int>(destination_host);
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::INSERT_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << key_offset;
+                    });
     }
 
-    [[nodiscard]] static std::size_t new_insert_response_message(Message& message, ITable& table, bool success,
+    [[nodiscard]] static std::size_t new_insert_response_message(MessageBuffers& buffers, HostId destination_host,
+                                                                 WorkerId destination_worker, ITable& table, bool success,
                                                                  uint64_t tid, uint64_t cxl_value_offset,
                                                                  uint32_t key_offset) {
         DLOG(INFO) << "Creating insert response message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", success: " << success;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
-                            + sizeof(key_offset);
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::INSERT_RESPONSE),
-                                                                message_size, table_id, partition_id);
-        encoder << success << tid << cxl_value_offset << key_offset;
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::INSERT_RESPONSE, table,
+                    [&](Encoder& encoder) { encoder << success << tid << cxl_value_offset << key_offset; });
     }
 
-    [[nodiscard]] static std::size_t new_delete_response_message(Message& message, ITable& table, bool success,
+    [[nodiscard]] static std::size_t new_delete_response_message(MessageBuffers& buffers, HostId destination_host,
+                                                                 WorkerId destination_worker, ITable& table, bool success,
                                                                  uint64_t tid, uint64_t cxl_value_offset,
                                                                  uint32_t key_offset) {
         DLOG(INFO) << "Creating delete response message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", success: " << success;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
-                            + sizeof(key_offset);
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::DELETE_RESPONSE),
-                                                                message_size, table_id, partition_id);
-        encoder << success << tid << cxl_value_offset << key_offset;
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::DELETE_RESPONSE, table,
+                    [&](Encoder& encoder) { encoder << success << tid << cxl_value_offset << key_offset; });
     }
 
-    [[nodiscard]] static std::size_t new_remove_request_message(Message& message, ITable& table, const void* key) {
+    [[nodiscard]] static std::size_t new_remove_request_message(MessageBuffers& buffers, HostId destination_host,
+                                                                WorkerId destination_worker, ITable& table, const void* key) {
         DLOG(INFO) << "Creating remove request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
-                   << ", to: " << message.get_dest_node_id();
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size;
-
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::REMOVE_REQUEST),
-                                                                message_size, table_id, partition_id);
-        encoder.write_n_bytes(key, key_size);
-        message.flush();
-
-        return message_size;
+                   << ", to: " << static_cast<int>(destination_host);
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::REMOVE_REQUEST, table,
+                    [&](Encoder& encoder) { encoder.write_n_bytes(key, table.key_size()); });
     }
 
-    [[nodiscard]] static std::size_t new_remove_response_message(Message& message, ITable& table, bool success) {
+    [[nodiscard]] static std::size_t new_remove_response_message(MessageBuffers& buffers, HostId destination_host,
+                                                                 WorkerId destination_worker, ITable& table, bool success) {
         DLOG(INFO) << "Creating remove response message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", success: " << success
-                   << ", to: " << message.get_dest_node_id();
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(success);
-
-        Encoder encoder(message.data);
-        encoder << MessagePiece::construct_message_piece_header(static_cast<uint32_t>(GradusHotOccColdOccMessage::REMOVE_RESPONSE),
-                                                                message_size, table_id, partition_id);
-        encoder << success;
-        message.flush();
-
-        return message_size;
+                   << ", to: " << static_cast<int>(destination_host);
+        return send(buffers, destination_host, destination_worker, GradusHotOccColdOccMessage::REMOVE_RESPONSE, table,
+                    [&](Encoder& encoder) { encoder << success; });
     }
 
-    [[nodiscard]] static std::size_t new_invalidate_request_message(Message& message, ITable& table, const void* key,
-                                                                    GradusHotOccColdOccRequestType req_type, GradusHotOccColdOccMetadataLocal* meta_ptr,
-                                                                    uint32_t origin_node_id, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_invalidate_request_message(
+        MessageBuffers& buffers, HostId destination_host, WorkerId destination_worker, ITable& table, const void* key,
+        GradusHotOccColdOccRequestType req_type, GradusHotOccColdOccMetadataLocal* meta_ptr,
+        HostId origin_host_id, WorkerId origin_worker_id, uint32_t key_offset) {
         DLOG(INFO) << "Creating invalidate request message for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", key: " << table.get_plain_key(key)
-                   << ", to: " << message.get_dest_node_id() << ", req_type: " << static_cast<int>(req_type)
+                   << ", to: " << static_cast<int>(destination_host) << ", req_type: " << static_cast<int>(req_type)
                    << ", key_offset: " << key_offset;
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(req_type)
-                            + sizeof(meta_ptr) // NOLINT:bugprone-sizeof-expression
-                            + sizeof(origin_node_id) + sizeof(key_offset);
-        Encoder encoder(message.data);
-
-        encoder << MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(GradusHotOccColdOccMessage::INVALIDATE_REQUEST), message_size, table_id, partition_id);
-
-        encoder.write_n_bytes(key, key_size);
-        encoder << req_type << meta_ptr << origin_node_id << key_offset;
-
-        message.flush();
-
-        return message_size;
+        return send(buffers, destination_host, destination_worker,
+                    GradusHotOccColdOccMessage::INVALIDATE_REQUEST, table, [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << req_type << meta_ptr << origin_host_id << origin_worker_id << key_offset;
+                    });
     }
 
-    [[nodiscard]] static std::size_t new_invalidate_response_message(Message& message, ITable& table, bool success,
-                                                                     uint64_t tid, uint64_t value_offset,
-                                                                     GradusHotOccColdOccRequestType req_type,
-                                                                     GradusHotOccColdOccMetadataLocal* meta_ptr,
-                                                                     uint32_t origin_node_id, uint32_t key_offset) {
+    [[nodiscard]] static std::size_t new_invalidate_response_message(
+        MessageBuffers& buffers, HostId destination_host, WorkerId destination_worker, ITable& table, bool success,
+        uint64_t tid, uint64_t value_offset, GradusHotOccColdOccRequestType req_type,
+        GradusHotOccColdOccMetadataLocal* meta_ptr, HostId origin_host_id, WorkerId origin_worker_id,
+        uint32_t key_offset) {
         DLOG(INFO) << "Creating invalidate response message for table_id: " << table.tableID()
-                   << ", partition_id: " << table.partitionID() << ", to: " << message.get_dest_node_id()
+                   << ", partition_id: " << table.partitionID() << ", to: " << static_cast<int>(destination_host)
                    << ", success: " << success << ", req_type: " << static_cast<int>(req_type);
-        auto table_id = table.tableID();
-        auto partition_id = table.partitionID();
+        return send(buffers, destination_host, destination_worker,
+                    GradusHotOccColdOccMessage::INVALIDATE_RESPONSE, table, [&](Encoder& encoder) {
+                        encoder << success << tid << value_offset << req_type << meta_ptr << origin_host_id
+                                << origin_worker_id << key_offset;
+                    });
+    }
 
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(value_offset)
-                            + sizeof(req_type) + sizeof(meta_ptr) // NOLINT:bugprone-sizeof-expression
-                            + sizeof(origin_node_id) + sizeof(key_offset);
-
-        Encoder encoder(message.data);
-
-        encoder << MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(GradusHotOccColdOccMessage::INVALIDATE_RESPONSE), message_size, table_id, partition_id);
-
-        encoder << success << tid << value_offset << req_type << meta_ptr << origin_node_id << key_offset;
-
-        message.flush();
-
-        return message_size;
+  private:
+    template <class Encode>
+    static std::size_t send(MessageBuffers& buffers, HostId destination_host, WorkerId destination_worker,
+                            GradusHotOccColdOccMessage type, ITable& table, Encode&& encode) {
+        auto message = buffers.make_direct_message(destination_host, destination_worker, static_cast<std::uint8_t>(type),
+                                                   table.tableID(), table.partitionID());
+        std::string payload;
+        Encoder encoder(payload);
+        encode(encoder);
+        message.append_bytes(payload.data(), payload.size());
+        const auto size = message.size();
+        buffers.send_message(message);
+        return size;
     }
 };
 
 class GradusHotOccColdOccMessageHandler {
     using Transaction = GradusHotOccColdOccTransaction;
+    using Handler = std::function<void(const Message&, MessageBuffers&, ITable&, Transaction*)>;
 
     static void mark_matching_read_key_write_locked(Transaction* txn, GradusHotOccColdOccRWKey& rw_key) {
         auto read_set_pos = rw_key.get_read_set_pos();
@@ -394,24 +251,25 @@ class GradusHotOccColdOccMessageHandler {
         txn->readSet[read_set_pos].set_write_lock_bit();
     }
 
-    static void read_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                     std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::READ_REQUEST));
+    static void read_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::READ_REQUEST));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         uint32_t key_offset;
         bool write_lock;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(key_offset) + sizeof(write_lock));
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + key_size + sizeof(key_offset) + sizeof(write_lock));
 
         Decoder dec(stringPiece);
         const void* key = dec.get_raw_ptr();
@@ -428,9 +286,10 @@ class GradusHotOccColdOccMessageHandler {
         void* ldata = static_cast<void*>(data_ptr);
 
         if (meta_ptr == nullptr || data_ptr == nullptr) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size +=
-                GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
+                GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
             DLOG(ERROR) << "Failed to find the key for read request for table_id: " << table.tableID()
                         << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
@@ -438,9 +297,10 @@ class GradusHotOccColdOccMessageHandler {
 
         std::unique_lock lg(lmeta);
         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size +=
-                GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, false, 0, 0, key_offset);
+                GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
             DLOG(INFO) << "Failed to acquire lock for read request for table_id: " << table.tableID()
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
@@ -459,10 +319,11 @@ class GradusHotOccColdOccMessageHandler {
                         continue;
                     }
                     if (ownership & (1 << i)) {
-                        Message& responseMessage = *(messages[i]);
+                        const auto destination_host = static_cast<HostId>(i);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                         pending += 1;
                         txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                            responseMessage, table, key, GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, source_node_id, key_offset);
+                            buffers, destination_host, destination_worker, table, key, GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, source_node_id, source_worker_id, key_offset);
                     }
                 }
                 lmeta.set_pending(pending);
@@ -471,12 +332,13 @@ class GradusHotOccColdOccMessageHandler {
                     GradusHotOccColdOccHelper::clflush(ldata, value_size);
                 }
                 if (pending == 0) {
-                    Message& responseMessage = *(messages[source_node_id]);
+                    const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                     lmeta.set_ownership(source_node_id);
                     lmeta.set_exclusive();
                     CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
                     txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(
-                        responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                        buffers, destination_host, destination_worker, table, true, tid, cxl_value_offset, key_offset);
                 }
                 return;
             }
@@ -484,8 +346,9 @@ class GradusHotOccColdOccMessageHandler {
             std::size_t owner = lmeta.get_owner();
             if (owner == source_node_id) {
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
-                Message& responseMessage = *(messages[source_node_id]);
-                txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+                const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+                txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                      cxl_value_offset, key_offset);
                 return;
             }
@@ -494,28 +357,31 @@ class GradusHotOccColdOccMessageHandler {
             if (owner != self) {
                 lmeta.set_pending(1);
                 CHECK(lmeta.has_ownership(owner));
-                Message& responseMessage = *(messages[owner]);
+                const auto destination_host = static_cast<HostId>(owner);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                 txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                    responseMessage, table, key, GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, source_node_id, key_offset);
+                    buffers, destination_host, destination_worker, table, key, GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, source_node_id, source_worker_id, key_offset);
                 return;
             }
 
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             lmeta.reset_ownership(self);
             lmeta.set_ownership(source_node_id);
             lmeta.set_exclusive();
             CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
             GradusHotOccColdOccHelper::clflush(ldata, value_size);
-            txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+            txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                  cxl_value_offset, key_offset);
             return;
         }
 
         if (lmeta.is_shared()) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             lmeta.set_ownership(source_node_id);
             CHECK(lmeta.has_ownership(source_node_id));
-            txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+            txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                  cxl_value_offset, key_offset);
             return;
         }
@@ -524,8 +390,9 @@ class GradusHotOccColdOccMessageHandler {
         if (owner == source_node_id) {
             // If the requester is the owner, we can directly respond without sending an invalidate request to itself
             CHECK(lmeta.has_ownership(source_node_id));
-            Message& responseMessage = *(messages[source_node_id]);
-            txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+            txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                  cxl_value_offset, key_offset);
             return;
         }
@@ -534,15 +401,17 @@ class GradusHotOccColdOccMessageHandler {
             // If the owner is not ourself, then we need to send an invalidate request to the owner node
             lmeta.inc_pending();
             CHECK(lmeta.has_ownership(owner));
-            Message& responseMessage = *(messages[owner]);
+            const auto destination_host = static_cast<HostId>(owner);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                responseMessage, table, key, GradusHotOccColdOccRequestType::READ, &lmeta, source_node_id, key_offset);
+                buffers, destination_host, destination_worker, table, key, GradusHotOccColdOccRequestType::READ, &lmeta, source_node_id, source_worker_id, key_offset);
             return;
         }
 
         // If the owner is ourself, we can handle this request without invalidate
         CHECK(lmeta.has_ownership(owner));
-        Message& responseMessage = *(messages[source_node_id]);
+        const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
 
         // If we have the ownership and the row is not locked, we transfer the ownership to the requester and respond
         // with the value
@@ -550,30 +419,31 @@ class GradusHotOccColdOccMessageHandler {
         lmeta.set_ownership(source_node_id);
         CHECK(lmeta.has_ownership(source_node_id));
         GradusHotOccColdOccHelper::clflush(ldata, value_size);
-        txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, true, tid,
+        txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                              cxl_value_offset, key_offset);
     }
 
-    static void read_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::READ_RESPONSE));
+    static void read_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::READ_RESPONSE));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         bool success;
         uint64_t tid;
         uint64_t value_offset;
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(value_offset)
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + sizeof(success) + sizeof(tid) + sizeof(value_offset)
                       + sizeof(key_offset));
 
         Decoder dec(stringPiece);
@@ -629,22 +499,23 @@ class GradusHotOccColdOccMessageHandler {
         rw_key.set_tid(read_tid);
     }
 
-    static void write_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::WRITE_REQUEST));
+    static void write_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::WRITE_REQUEST));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size() == Message::kHeaderSize + key_size + sizeof(key_offset));
 
         Decoder dec(stringPiece);
         const void* key = dec.get_raw_ptr();
@@ -670,9 +541,10 @@ class GradusHotOccColdOccMessageHandler {
 
         std::unique_lock lg(lmeta);
         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size +=
-                GradusHotOccColdOccMessageFactory::new_write_response_message(responseMessage, table, false, 0, 0, key_offset);
+                GradusHotOccColdOccMessageFactory::new_write_response_message(buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
             DLOG(INFO) << "Failed to acquire lock for write request for table_id: " << table.tableID()
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
@@ -684,12 +556,13 @@ class GradusHotOccColdOccMessageHandler {
                 if (i == source_node_id || i == self)
                     continue;
                 if (ownership & (1 << i)) {
-                    Message& responseMessage = *(messages[i]);
+                    const auto destination_host = static_cast<HostId>(i);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                     DLOG(INFO) << "Executor sending invalidate request to replica " << i << " for write request from "
                                << source_node_id;
                     pending += 1;
                     txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                        responseMessage, table, key, GradusHotOccColdOccRequestType::WRITE, &lmeta, source_node_id, key_offset);
+                        buffers, destination_host, destination_worker, table, key, GradusHotOccColdOccRequestType::WRITE, &lmeta, source_node_id, source_worker_id, key_offset);
                 }
             }
             lmeta.set_pending(pending);
@@ -698,19 +571,21 @@ class GradusHotOccColdOccMessageHandler {
                 GradusHotOccColdOccHelper::clflush(ldata, value_size);
             }
             if (pending == 0) {
-                Message& responseMessage = *(messages[source_node_id]);
+                const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                 lmeta.set_ownership(source_node_id);
                 lmeta.set_exclusive();
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
-                txn->network_size += GradusHotOccColdOccMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                txn->network_size += GradusHotOccColdOccMessageFactory::new_write_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                       cxl_value_offset, key_offset);
             }
         } else {
             std::size_t owner = lmeta.get_owner();
             if (owner == source_node_id) {
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
-                Message& responseMessage = *(messages[source_node_id]);
-                txn->network_size += GradusHotOccColdOccMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+                const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+                txn->network_size += GradusHotOccColdOccMessageFactory::new_write_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                       cxl_value_offset, key_offset);
                 return;
             }
@@ -721,44 +596,47 @@ class GradusHotOccColdOccMessageHandler {
 
                 lmeta.set_pending(1);
                 CHECK(lmeta.has_ownership(owner));
-                Message& responseMessage = *(messages[owner]);
+                const auto destination_host = static_cast<HostId>(owner);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                 txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                    responseMessage, table, key, GradusHotOccColdOccRequestType::WRITE, &lmeta, source_node_id, key_offset);
+                    buffers, destination_host, destination_worker, table, key, GradusHotOccColdOccRequestType::WRITE, &lmeta, source_node_id, source_worker_id, key_offset);
                 return;
             }
 
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
 
             lmeta.reset_ownership(self);
             lmeta.set_ownership(source_node_id);
             lmeta.set_exclusive();
             CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
             GradusHotOccColdOccHelper::clflush(ldata, value_size);
-            txn->network_size += GradusHotOccColdOccMessageFactory::new_write_response_message(responseMessage, table, true, tid,
+            txn->network_size += GradusHotOccColdOccMessageFactory::new_write_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                   cxl_value_offset, key_offset);
         }
     }
 
-    static void write_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::WRITE_RESPONSE));
+    static void write_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::WRITE_RESPONSE));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         bool success;
         uint64_t tid;
         uint64_t cxl_value_offset;
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
                       + sizeof(key_offset));
 
         Decoder dec(stringPiece);
@@ -810,16 +688,17 @@ class GradusHotOccColdOccMessageHandler {
         rw_key.set_tid(tid);
     }
 
-    static void scan_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                     std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::SCAN_REQUEST));
+    static void scan_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::SCAN_REQUEST));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         Decoder dec(stringPiece);
         const void* min_key = dec.get_raw_ptr();
@@ -830,10 +709,10 @@ class GradusHotOccColdOccMessageHandler {
         uint32_t key_offset;
         dec >> limit >> key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + 2 * key_size + sizeof(limit) + sizeof(key_offset));
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + 2 * key_size + sizeof(limit) + sizeof(key_offset));
 
         DLOG(INFO) << "Handling scan request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
@@ -873,32 +752,34 @@ class GradusHotOccColdOccMessageHandler {
         };
 
         table.scan(min_key, scan_processor);
-        Message& responseMessage = *(messages[source_node_id]);
+        const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
         txn->network_size +=
-            GradusHotOccColdOccMessageFactory::new_scan_response_message(responseMessage, table, true, key_list, key_offset);
+            GradusHotOccColdOccMessageFactory::new_scan_response_message(buffers, destination_host, destination_worker, table, true, key_list, key_offset);
     }
 
-    static void scan_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                      std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::SCAN_RESPONSE));
+    static void scan_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::SCAN_RESPONSE));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
 
         Decoder dec(stringPiece);
         bool success;
         uint32_t number;
         uint32_t key_offset;
         dec >> success >> number;
-        CHECK(inputPiece.get_message_length()
-              == MessagePiece::get_header_size() + sizeof(success) + sizeof(number) + number * key_size
+        CHECK(input.size()
+              == Message::kHeaderSize + sizeof(success) + sizeof(number) + number * key_size
                      + sizeof(key_offset));
 
         DLOG(INFO) << "Handling scan response for table_id: " << table.tableID()
@@ -922,6 +803,7 @@ class GradusHotOccColdOccMessageHandler {
         DLOG(INFO) << "Start to process read for scan, partition_id: " << partition_id << ", table: " << table.tableID()
                    << ", transaction_id: " << txn->transaction_id
                    << ", number of keys in scan result: " << key_list.size();
+
         for (const auto& key : key_list) {
             void* value = txn->allocate_value_buffer(table_id, partition_id);
             scan_results.emplace_back(key, key_size, value);
@@ -958,22 +840,23 @@ class GradusHotOccColdOccMessageHandler {
                    << ", pendingResponses: " << txn->pendingResponses;
     }
 
-    static void insert_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INSERT_REQUEST));
+    static void insert_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INSERT_REQUEST));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size() == Message::kHeaderSize + key_size + sizeof(key_offset));
 
         Decoder dec(stringPiece);
         const void* key = dec.get_raw_ptr();
@@ -986,18 +869,20 @@ class GradusHotOccColdOccMessageHandler {
 
         auto [meta_ptr, data_ptr] = table.search(key);
         if (meta_ptr != nullptr || data_ptr != nullptr) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size +=
-                GradusHotOccColdOccMessageFactory::new_insert_response_message(responseMessage, table, false, 0, 0, key_offset);
+                GradusHotOccColdOccMessageFactory::new_insert_response_message(buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
             return;
         }
 
         std::vector<char> zero_value(value_size, 0);
         bool success = table.insert(key, zero_value.data(), true);
         if (!success) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size +=
-                GradusHotOccColdOccMessageFactory::new_insert_response_message(responseMessage, table, false, 0, 0, key_offset);
+                GradusHotOccColdOccMessageFactory::new_insert_response_message(buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
             return;
         }
 
@@ -1015,29 +900,31 @@ class GradusHotOccColdOccMessageHandler {
         uint64_t tid = lmeta.load_tid();
         uint64_t cxl_value_offset = cxl_pointer_to_offset(data_ptr);
         GradusHotOccColdOccHelper::clflush(data_ptr, value_size);
-        Message& responseMessage = *(messages[source_node_id]);
-        txn->network_size += GradusHotOccColdOccMessageFactory::new_insert_response_message(responseMessage, table, true, tid,
+        const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+        txn->network_size += GradusHotOccColdOccMessageFactory::new_insert_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                cxl_value_offset, key_offset);
     }
 
-    static void insert_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INSERT_RESPONSE));
+    static void insert_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INSERT_RESPONSE));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         bool success;
         uint64_t tid;
         uint64_t cxl_value_offset;
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
                       + sizeof(key_offset));
 
         Decoder dec(stringPiece);
@@ -1079,22 +966,23 @@ class GradusHotOccColdOccMessageHandler {
         rmeta.store_tid(tid);
     }
 
-    static void delete_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::DELETE_REQUEST));
+    static void delete_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::DELETE_REQUEST));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size() == Message::kHeaderSize + key_size + sizeof(key_offset));
 
         Decoder dec(stringPiece);
         const void* key = dec.get_raw_ptr();
@@ -1116,9 +1004,10 @@ class GradusHotOccColdOccMessageHandler {
 
         std::unique_lock lg(lmeta);
         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size +=
-                GradusHotOccColdOccMessageFactory::new_delete_response_message(responseMessage, table, false, 0, 0, key_offset);
+                GradusHotOccColdOccMessageFactory::new_delete_response_message(buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
             DLOG(INFO) << "Conflicting delete request for table_id: " << table.tableID()
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
@@ -1132,11 +1021,12 @@ class GradusHotOccColdOccMessageHandler {
                     continue;
                 if (ownership & (1 << i)) {
                     pending += 1;
-                    Message& responseMessage = *(messages[i]);
+                    const auto destination_host = static_cast<HostId>(i);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                     DLOG(INFO) << "Executor sending invalidate request to replica " << i << " for delete request from "
                                << source_node_id;
                     txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                        responseMessage, table, key, GradusHotOccColdOccRequestType::DELETE, &lmeta, source_node_id, key_offset);
+                        buffers, destination_host, destination_worker, table, key, GradusHotOccColdOccRequestType::DELETE, &lmeta, source_node_id, source_worker_id, key_offset);
                 }
             }
             lmeta.set_pending(pending);
@@ -1148,17 +1038,19 @@ class GradusHotOccColdOccMessageHandler {
                 lmeta.set_ownership(source_node_id);
                 lmeta.set_exclusive();
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
-                Message& responseMessage = *(messages[source_node_id]);
+                const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                 txn->network_size += GradusHotOccColdOccMessageFactory::new_delete_response_message(
-                    responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                    buffers, destination_host, destination_worker, table, true, tid, cxl_value_offset, key_offset);
             }
         } else {
             std::size_t owner = lmeta.get_owner();
             if (owner == source_node_id) {
                 CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
-                Message& responseMessage = *(messages[source_node_id]);
+                const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                 txn->network_size += GradusHotOccColdOccMessageFactory::new_delete_response_message(
-                    responseMessage, table, true, tid, cxl_value_offset, key_offset);
+                    buffers, destination_host, destination_worker, table, true, tid, cxl_value_offset, key_offset);
                 return;
             }
             CHECK(lmeta.ownership_count() == 1);
@@ -1168,19 +1060,21 @@ class GradusHotOccColdOccMessageHandler {
 
                 lmeta.set_pending(1);
                 CHECK(lmeta.has_ownership(owner));
-                Message& responseMessage = *(messages[owner]);
+                const auto destination_host = static_cast<HostId>(owner);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
                 txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                    responseMessage, table, key, GradusHotOccColdOccRequestType::DELETE, &lmeta, source_node_id, key_offset);
+                    buffers, destination_host, destination_worker, table, key, GradusHotOccColdOccRequestType::DELETE, &lmeta, source_node_id, source_worker_id, key_offset);
                 return;
             }
 
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             lmeta.reset_ownership(self);
             lmeta.set_ownership(source_node_id);
             lmeta.set_exclusive();
             CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(source_node_id));
             GradusHotOccColdOccHelper::clflush(ldata, value_size);
-            txn->network_size += GradusHotOccColdOccMessageFactory::new_delete_response_message(responseMessage, table, true, tid,
+            txn->network_size += GradusHotOccColdOccMessageFactory::new_delete_response_message(buffers, destination_host, destination_worker, table, true, tid,
                                                                                    cxl_value_offset, key_offset);
         }
         DLOG(INFO) << "Finished handling delete request for table_id: " << table.tableID()
@@ -1188,26 +1082,27 @@ class GradusHotOccColdOccMessageHandler {
                    << ", from node: " << source_node_id;
     }
 
-    static void delete_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::DELETE_RESPONSE));
+    static void delete_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::DELETE_RESPONSE));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         bool success;
         uint64_t tid;
         uint64_t cxl_value_offset;
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + sizeof(success) + sizeof(tid) + sizeof(cxl_value_offset)
                       + sizeof(key_offset));
 
         Decoder dec(stringPiece);
@@ -1258,19 +1153,20 @@ class GradusHotOccColdOccMessageHandler {
         rw_key.set_tid(tid);
     }
 
-    static void remove_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                       std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::REMOVE_REQUEST));
+    static void remove_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::REMOVE_REQUEST));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size);
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size() == Message::kHeaderSize + key_size);
 
         Decoder dec(stringPiece);
         const void* key = dec.get_raw_ptr();
@@ -1282,8 +1178,9 @@ class GradusHotOccColdOccMessageHandler {
         auto [meta_ptr, data_ptr] = table.search(key);
         bool success = false;
         if (meta_ptr == nullptr || data_ptr == nullptr) {
-            Message& responseMessage = *(messages[source_node_id]);
-            txn->network_size += GradusHotOccColdOccMessageFactory::new_remove_response_message(responseMessage, table, success);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+            txn->network_size += GradusHotOccColdOccMessageFactory::new_remove_response_message(buffers, destination_host, destination_worker, table, success);
             return;
         }
 
@@ -1299,24 +1196,26 @@ class GradusHotOccColdOccMessageHandler {
             txn->retire_object(data_ptr, table.value_size(), CXLCCType::SWcc);
         }
 
-        Message& responseMessage = *(messages[source_node_id]);
-        txn->network_size += GradusHotOccColdOccMessageFactory::new_remove_response_message(responseMessage, table, success);
+        const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+        txn->network_size += GradusHotOccColdOccMessageFactory::new_remove_response_message(buffers, destination_host, destination_worker, table, success);
     }
 
-    static void remove_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                        std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::REMOVE_RESPONSE));
+    static void remove_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::REMOVE_RESPONSE));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         bool success;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + sizeof(success));
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size() == Message::kHeaderSize + sizeof(success));
 
         Decoder dec(stringPiece);
         dec >> success;
@@ -1333,33 +1232,35 @@ class GradusHotOccColdOccMessageHandler {
                    << ", pendingResponses: " << txn->pendingResponses;
     }
 
-    static void invalidate_request_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                           std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INVALIDATE_REQUEST));
+    static void invalidate_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INVALIDATE_REQUEST));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         GradusHotOccColdOccRequestType req_type;
         GradusHotOccColdOccMetadataLocal* lmeta_ptr;
-        uint32_t origin_node_id;
+        HostId origin_host_id;
+        WorkerId origin_worker_id;
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(req_type)
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + key_size + sizeof(req_type)
                       + sizeof(lmeta_ptr) // NOLINT::bugprone-sizeof-expression
-                      + sizeof(origin_node_id) + sizeof(key_offset));
+                      + sizeof(origin_host_id) + sizeof(origin_worker_id) + sizeof(key_offset));
 
         Decoder dec(stringPiece);
         const void* key = dec.get_raw_ptr();
         dec.remove_prefix(key_size);
-        dec >> req_type >> lmeta_ptr >> origin_node_id >> key_offset;
+        dec >> req_type >> lmeta_ptr >> origin_host_id >> origin_worker_id >> key_offset;
 
         DLOG(INFO) << "Handling invalidate request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
@@ -1383,9 +1284,11 @@ class GradusHotOccColdOccMessageHandler {
 
         if (meta_ptr == nullptr || data_ptr == nullptr) {
             DLOG(ERROR) << "Failed to find key for invalidate request after retry, key: " << table.get_plain_key(key);
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_response_message(
-                responseMessage, table, false, 0, 0, req_type, lmeta_ptr, origin_node_id, key_offset);
+                buffers, destination_host, destination_worker, table, false, 0, 0, req_type, lmeta_ptr,
+                origin_host_id, origin_worker_id, key_offset);
             return;
         }
 
@@ -1397,9 +1300,11 @@ class GradusHotOccColdOccMessageHandler {
         bool shared = (req_type == GradusHotOccColdOccRequestType::READ || req_type == GradusHotOccColdOccRequestType::SCAN);
         std::unique_lock lg(rmeta);
         if (!rmeta.is_valid() || rmeta.is_row_locked()) {
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_response_message(
-                responseMessage, table, false, 0, 0, req_type, lmeta_ptr, origin_node_id, key_offset);
+                buffers, destination_host, destination_worker, table, false, 0, 0, req_type, lmeta_ptr,
+                origin_host_id, origin_worker_id, key_offset);
             return;
         }
         if (rmeta.get_ownership() >= GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
@@ -1410,9 +1315,11 @@ class GradusHotOccColdOccMessageHandler {
                 GradusHotOccColdOccHelper::clflush(rdata, value_size);
             }
             auto tid = rmeta.load_tid();
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_response_message(
-                responseMessage, table, true, tid, value_offset, req_type, lmeta_ptr, origin_node_id, key_offset);
+                buffers, destination_host, destination_worker, table, true, tid, value_offset, req_type, lmeta_ptr,
+                origin_host_id, origin_worker_id, key_offset);
         } else { // the ownership is SHARED or NONE
             if (shared) {
                 rmeta.set_ownership(GradusHotOccColdOccMetadataRemote::Ownership::SHARED);
@@ -1421,43 +1328,48 @@ class GradusHotOccColdOccMessageHandler {
                 GradusHotOccColdOccHelper::clflush(rdata, value_size);
             }
             auto tid = rmeta.load_tid();
-            Message& responseMessage = *(messages[source_node_id]);
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size += GradusHotOccColdOccMessageFactory::new_invalidate_response_message(
-                responseMessage, table, true, tid, value_offset, req_type, lmeta_ptr, origin_node_id, key_offset);
+                buffers, destination_host, destination_worker, table, true, tid, value_offset, req_type, lmeta_ptr,
+                origin_host_id, origin_worker_id, key_offset);
         }
         DLOG(INFO) << "Finished handling invalidate request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", key: " << table.get_plain_key(key);
     }
 
-    static void invalidate_response_handler(MessagePiece inputPiece, std::vector<std::unique_ptr<Message>>& messages,
-                                            std::size_t source_node_id, ITable& table, Transaction* txn) {
-        DCHECK(inputPiece.get_message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INVALIDATE_RESPONSE));
+    static void invalidate_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        const auto source_worker_id = input.source_worker_id();
+        DCHECK(input.message_type() == static_cast<uint32_t>(GradusHotOccColdOccMessage::INVALIDATE_RESPONSE));
         DCHECK(txn != nullptr);
 
         auto table_id = table.tableID();
         auto partition_id = table.partitionID();
         auto key_size = table.key_size();
         auto value_size = table.value_size();
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
 
         bool success;
         uint64_t tid;
         uint64_t value_offset;
         GradusHotOccColdOccRequestType req_type;
         GradusHotOccColdOccMetadataLocal* lmeta_ptr;
-        uint32_t origin_node_id;
+        HostId origin_host_id;
+        WorkerId origin_worker_id;
         uint32_t key_offset;
 
-        DCHECK(table_id == inputPiece.get_table_id());
-        DCHECK(partition_id == inputPiece.get_partition_id());
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(tid) + sizeof(value_offset)
+        DCHECK(table_id == input.table_id());
+        DCHECK(partition_id == input.partition_id());
+        DCHECK(input.size()
+               == Message::kHeaderSize + sizeof(success) + sizeof(tid) + sizeof(value_offset)
                       + sizeof(req_type) + sizeof(lmeta_ptr) // NOLINT:bugprone-sizeof-expression
-                      + sizeof(origin_node_id) + sizeof(key_offset));
+                      + sizeof(origin_host_id) + sizeof(origin_worker_id) + sizeof(key_offset));
 
         Decoder dec(stringPiece);
-        dec >> success >> tid >> value_offset >> req_type >> lmeta_ptr >> origin_node_id >> key_offset;
+        dec >> success >> tid >> value_offset >> req_type >> lmeta_ptr >> origin_host_id >> origin_worker_id
+            >> key_offset;
         auto& lmeta = *lmeta_ptr;
 
         bool shared = (req_type == GradusHotOccColdOccRequestType::READ || req_type == GradusHotOccColdOccRequestType::SCAN);
@@ -1479,18 +1391,19 @@ class GradusHotOccColdOccMessageHandler {
 
             if (success) {
                 lmeta.set_shared();
-                lmeta.set_ownership(origin_node_id);
+                lmeta.set_ownership(origin_host_id);
                 lmeta.store_tid(tid);
             }
 
-            if (origin_node_id != txn->coordinator_id) {
+            if (origin_host_id != buffers.host_id() || origin_worker_id != buffers.worker_id()) {
                 if (!success) {
                     DLOG(INFO) << "Failed to set shared ownership for invalidate response handler for table_id: "
                                << table.tableID() << ", partition_id: " << table.partitionID()
                                << ", txn_id: " << txn->transaction_id;
                 }
-                Message& responseMessage = *(messages[origin_node_id]);
-                txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(responseMessage, table, success,
+                const auto destination_host = static_cast<HostId>(origin_host_id);
+                const auto destination_worker = origin_worker_id;
+                txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, success,
                                                                                      tid, value_offset, key_offset);
                 return;
             }
@@ -1507,7 +1420,7 @@ class GradusHotOccColdOccMessageHandler {
 
             void* value_ptr = cxl_offset_to_pointer(value_offset);
             GradusHotOccColdOccRWKey& readKey = txn->readSet[key_offset];
-            CHECK(lmeta.has_ownership(origin_node_id));
+            CHECK(lmeta.has_ownership(origin_host_id));
             std::memcpy(readKey.get_value(), value_ptr, value_size);
             readKey.set_meta(&lmeta);
             readKey.set_tid(tid);
@@ -1522,29 +1435,30 @@ class GradusHotOccColdOccMessageHandler {
             }
 
             if (lmeta.get_ownership() == 0) {
-                lmeta.set_ownership(origin_node_id);
+                lmeta.set_ownership(origin_host_id);
                 lmeta.set_exclusive();
                 lmeta.store_tid(tid);
             } else {
                 success = false;
             }
 
-            if (origin_node_id != txn->coordinator_id) {
+            if (origin_host_id != buffers.host_id() || origin_worker_id != buffers.worker_id()) {
                 if (!success) {
                     DLOG(INFO) << "Failed to set exclusive ownership for invalidate response handler for table_id: "
                                << table.tableID() << ", partition_id: " << table.partitionID()
                                << ", txn_id: " << txn->transaction_id;
                 }
-                Message& responseMessage = *(messages[origin_node_id]);
+                const auto destination_host = static_cast<HostId>(origin_host_id);
+                const auto destination_worker = origin_worker_id;
                 if (read_write) {
                     txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(
-                        responseMessage, table, success, tid, value_offset, key_offset);
+                        buffers, destination_host, destination_worker, table, success, tid, value_offset, key_offset);
                 } else if (req_type == GradusHotOccColdOccRequestType::DELETE) {
                     txn->network_size += GradusHotOccColdOccMessageFactory::new_delete_response_message(
-                        responseMessage, table, success, tid, value_offset, key_offset);
+                        buffers, destination_host, destination_worker, table, success, tid, value_offset, key_offset);
                 } else if (req_type == GradusHotOccColdOccRequestType::WRITE) {
                     txn->network_size += GradusHotOccColdOccMessageFactory::new_write_response_message(
-                        responseMessage, table, success, tid, value_offset, key_offset);
+                        buffers, destination_host, destination_worker, table, success, tid, value_offset, key_offset);
                 } else {
                     CHECK(false) << "Invalid request type in invalidate response handler: "
                                  << static_cast<int>(req_type);
@@ -1577,12 +1491,8 @@ class GradusHotOccColdOccMessageHandler {
     }
 
   public:
-    static std::vector<
-        std::function<void(MessagePiece, std::vector<std::unique_ptr<Message>>&, std::size_t, ITable&, Transaction*)>>
-    get_message_handlers() {
-        std::vector<std::function<void(MessagePiece, std::vector<std::unique_ptr<Message>>&, std::size_t, ITable&,
-                                       Transaction*)>>
-            v;
+    static std::vector<Handler> get_message_handlers() {
+        std::vector<Handler> v;
         // v.resize(static_cast<int>(ControlMessage::NFIELDS));
         v.resize(static_cast<int>(GradusHotOccColdOccMessage::MESSAGE_NUMBER));
         v[static_cast<int>(GradusHotOccColdOccMessage::READ_REQUEST)] = read_request_handler;

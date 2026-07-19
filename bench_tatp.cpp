@@ -26,12 +26,6 @@ void setup_context(star::tatp::Context& context) {
     LOG(INFO) << "Zipf Theta = " << FLAGS_zipf;
 }
 
-void check_context(star::tatp::Context& context) {
-    // CXL transport supports single consumer only
-    if (context.use_cxl_transport == true)
-        DCHECK(context.io_thread_num == 1);
-}
-
 int main(int argc, char* argv[]) {
     google::InitGoogleLogging(argv[0]);
     google::InstallFailureSignalHandler();
@@ -39,7 +33,10 @@ int main(int argc, char* argv[]) {
 
     star::tatp::Context context;
     setup_context(context);
-    check_context(context);
+
+    star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2,
+                                         context.worker_num + context.io_thread_num, context.coordinator_num,
+                                         context.coordinator_id);
 
     star::tatp::Database db;
     db.initialize(context);

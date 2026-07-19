@@ -5,8 +5,8 @@
 #pragma once
 
 #include "common/BufferedFileWriter.h"
-#include "common/CXLTransport.h"
 #include "common/CXL_EBR.h"
+#include "common/MessageBuffers.h"
 #include "common/Percentile.h"
 #include "common/WALLogger.h"
 #include "core/Checkpoint.h"
@@ -52,13 +52,9 @@ template <class Workload, class Protocol> class Executor : public Worker {
               context.partitioner, coordinator_id, context.coordinator_num)),
           random(reinterpret_cast<uint64_t>(this)), protocol(db, context, *partitioner),
           workload(coordinator_id, db, random, *partitioner),
+          message_buffers(endpoint(context, id)),
           delay(std::make_unique<SameDelay>(
               coordinator_id, context.coordinator_num, context.delay_time)) {
-        for (auto i = 0u; i < context.coordinator_num; i++) {
-            messages.emplace_back(std::make_unique<Message>());
-            init_message(messages[i].get(), i);
-        }
-
         messageHandlers = MessageHandlerType::get_message_handlers();
         message_stats.resize(messageHandlers.size(), 0);
         message_sizes.resize(messageHandlers.size(), 0);
@@ -146,7 +142,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                                 this->transaction->set_stall_time(ltc);
                             }
                         });
-                        commit = protocol.commit(*transaction, messages);
+                        commit = protocol.commit(*transaction, message_buffers);
                     }
                     auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
                                    std::chrono::steady_clock::now() - transaction->startTime)
@@ -199,12 +195,12 @@ template <class Workload, class Protocol> class Executor : public Worker {
                         retry_transaction = true;
                     }
                 } else if (result == TransactionResult::ABORT_NORETRY) {
-                    protocol.abort(*transaction, messages);
+                    protocol.abort(*transaction, message_buffers);
                     n_abort_no_retry.fetch_add(1);
                     retry_transaction = false;
                 } else {
                     CHECK(result == TransactionResult::ABORT);
-                    protocol.abort(*transaction, messages);
+                    protocol.abort(*transaction, message_buffers);
                     if (transaction->abort_lock) {
                         n_abort_lock.fetch_add(1);
                     } else if (transaction->abort_insert) {
@@ -317,93 +313,24 @@ template <class Workload, class Protocol> class Executor : public Worker {
         return partition_id;
     }
 
-    void push_message(Message* message) override { in_queue.push(message); }
-
-    void push_replica_message(Message* message) override { CHECK(false); }
-
-    Message* pop_message() override {
-        if (out_queue.empty())
-            return nullptr;
-
-        Message* message = out_queue.front();
-
-        // if (delay->delay_enabled()) {
-        //   auto now = std::chrono::steady_clock::now();
-        //   if (std::chrono::duration_cast<std::chrono::microseconds>(now -
-        //                                                             message->time)
-        //           .count() < delay->message_delay()) {
-        //     return nullptr;
-        //   }
-        // }
-
-        bool ok = out_queue.pop();
-        CHECK(ok);
-
-        return message;
-    }
-
     std::size_t process_request() {
         std::size_t size = 0;
+        message_buffers.drain_public_buffer(16);
+        Message message;
+        while (message_buffers.try_receive(message)) {
+            const auto type = message.message_type();
+            DCHECK(type < messageHandlers.size());
+            ITable* table = db.find_table(message.table_id(), message.partition_id());
+            messageHandlers[type](message, message_buffers, *table, transaction.get());
 
-        while (!in_queue.empty()) {
-            // size++;
-            std::unique_ptr<Message> message(in_queue.front());
-            bool ok = in_queue.pop();
-            CHECK(ok);
-
-            for (auto it = message->begin(); it != message->end(); it++) {
-                MessagePiece messagePiece = *it;
-                auto type = messagePiece.get_message_type();
-                DCHECK(type < messageHandlers.size());
-                ITable* table =
-                    db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
-
-                messageHandlers[type](messagePiece,
-                                      *messages[message->get_source_node_id()],
-                                      *table,
-                                      transaction.get());
-
-                message_stats[type]++;
-                message_sizes[type] += messagePiece.get_message_length();
-            }
-
-            size += message->get_message_count();
-            flush_messages();
+            ++message_stats[type];
+            message_sizes[type] += message.size();
+            ++size;
         }
         return size;
     }
 
     virtual void setupHandlers(TransactionType& txn) = 0;
-
-    virtual void flush_messages() {
-        for (auto i = 0u; i < messages.size(); i++) {
-            if (i == coordinator_id) {
-                continue;
-            }
-
-            if (messages[i]->get_message_count() == 0) {
-                continue;
-            }
-
-            if (context.use_output_thread == true) {
-                out_queue.push(messages[i].release());
-                // message is reclaimed by the output thread
-            } else {
-                context.cxl_transport->send(messages[i].get());
-                // must reclaim the message here - otherwise memory leakage
-                // would occur we do it by not releasing it
-            }
-
-            messages[i] = std::make_unique<Message>();
-            init_message(messages[i].get(), i);
-        }
-    }
-
-    void init_message(Message* message, std::size_t dest_node_id) {
-        message->set_source_node_id(coordinator_id);
-        message->set_dest_node_id(dest_node_id);
-        message->set_worker_id(id);
-    }
 
   public:
     DatabaseType& db;
@@ -414,6 +341,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
     RandomType random;
     ProtocolType protocol;
     WorkloadType workload;
+    MessageBuffers& message_buffers;
     std::unique_ptr<Delay> delay;
     Percentile<int64_t> percentile, dist_latency, local_latency, commit_latency;
     Percentile<uint64_t> local_txn_stall_time_pct, local_txn_commit_work_time_pct,
@@ -427,16 +355,18 @@ template <class Workload, class Protocol> class Executor : public Worker {
         dist_txn_local_work_time_pct, dist_txn_commit_replication_time_pct,
         dist_txn_remote_work_time_pct;
     std::unique_ptr<TransactionType> transaction;
-    std::vector<std::unique_ptr<Message>> messages;
-
-    std::vector<std::function<void(MessagePiece, Message&, ITable&, TransactionType*)>>
-        messageHandlers;
+    decltype(MessageHandlerType::get_message_handlers()) messageHandlers;
     std::vector<std::size_t> message_stats, message_sizes;
-    LockfreeQueue<Message*> in_queue;
-    char pad[64];
-    LockfreeQueue<Message*> out_queue;
 
     WALLogger* logger = nullptr;
+
+  private:
+    static MessageBuffers& endpoint(const ContextType& context, std::size_t worker_id) {
+        CHECK(context.message_buffers != nullptr);
+        return context.message_buffers[worker_id];
+    }
+
+  public:
     void record_txn_breakdown_stats(TransactionType& txn) {
         if (!txn.distributed_transaction) {
             local_txn_stall_time_pct.add(txn.get_stall_time());

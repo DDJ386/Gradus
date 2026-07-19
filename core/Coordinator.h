@@ -5,15 +5,11 @@
 #pragma once
 
 #include "common/CXLMemory.h"
-#include "common/CXLTransport.h"
 #include "common/CXL_EBR.h"
-#include "common/LockfreeQueue.h"
-#include "common/MPSCRingBuffer.h"
 #include "common/Message.h"
-#include "common/Socket.h"
+#include "common/MessageBuffers.h"
 #include "core/Checkpoint.h"
 #include "core/ControlMessage.h"
-#include "core/Dispatcher.h"
 #include "core/Executor.h"
 #include "core/Worker.h"
 #include "core/factory/WorkerFactory.h"
@@ -23,8 +19,6 @@
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 
 #include <atomic>
-#include <boost/algorithm/string/classification.hpp>
-#include <boost/algorithm/string/split.hpp>
 #include <cstdint>
 #include <glog/logging.h>
 
@@ -63,14 +57,14 @@ class Coordinator {
   public:
     template <class Database, class Context>
     Coordinator(std::size_t id, Database& db, Context& context)
-        : id(id), coordinator_num(context.coordinator_num), peers(context.peers), context(context) {
+        : id(id), context(context) {
         // init flags
         // stop flag reused: start-phase is signaled when workerStopFlag becomes false
         workerStopFlag.store(true);
         ioStopFlag.store(false);
 
-        // init CXL transport
-        initCXLTransport(context);
+        // init CXL message buffers
+        initMessageBuffers(context);
 
         // init CXL EBR
         initCXLEBR(context);
@@ -85,98 +79,15 @@ class Coordinator {
         // init workers
         initWorkers(db, context);
 
-        // init sockets vector
-        initSockets(context);
-
-        // init dispatchers
-        initDispatchers(context);
     }
 
-    ~Coordinator() = default;
-
-    void sendMessage(Message* message, Socket& dest_socket) {
-        auto dest_node_id = message->get_dest_node_id();
-        DCHECK(message->get_message_length() == message->data.length());
-
-        dest_socket.write_n_bytes(message->get_raw_ptr(), message->get_message_length());
-    }
-
-    void measure_round_trip() {
-        auto init_message = [](Message* message, std::size_t coordinator_id, std::size_t dest_node_id) {
-            message->set_source_node_id(coordinator_id);
-            message->set_dest_node_id(dest_node_id);
-            message->set_worker_id(0);
-        };
-        Percentile<uint64_t> round_trip_latency;
-        if (id == 0) {
-            int i = 0;
-            BufferedReader reader(inSockets[0][1]);
-            while (i < 1000) {
-                ++i;
-                auto r_start = std::chrono::steady_clock::now();
-                // LOG(INFO) << "Message " << i << " to";
-                auto message = std::make_unique<Message>();
-                init_message(message.get(), 0, 1);
-                ControlMessageFactory::new_statistics_message(*message, id, 0, 0, 0, 0, 0, 0, 0);
-                sendMessage(message.get(), outSockets[0][1]);
-                while (true) {
-                    auto message = reader.next_message();
-                    if (message == nullptr) {
-                        std::this_thread::yield();
-                        continue;
-                    }
-                    break;
-                }
-                auto ltc =
-                    std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - r_start)
-                        .count();
-                round_trip_latency.add(ltc);
-                // LOG(INFO) << "Message " << i << " back";
-            }
-            LOG(INFO) << "round_trip_latency " << round_trip_latency.nth(50) << " (50th) " << round_trip_latency.nth(75)
-                      << " (75th) " << round_trip_latency.nth(95) << " (95th) " << round_trip_latency.nth(95)
-                      << " (99th) ";
-        } else if (id == 1) {
-            BufferedReader reader(inSockets[0][0]);
-            int i = 0;
-            while (i < 1000) {
-                while (true) {
-                    auto message = reader.next_message();
-                    if (message == nullptr) {
-                        std::this_thread::yield();
-                        continue;
-                    }
-                    break;
-                }
-                auto message = std::make_unique<Message>();
-                init_message(message.get(), 1, 0);
-                ControlMessageFactory::new_statistics_message(*message, id, 0, 0, 0, 0, 0, 0, 0);
-                sendMessage(message.get(), outSockets[0][0]);
-                ++i;
-            }
+    ~Coordinator() {
+        if (private_message_storage != nullptr) {
+            ::operator delete(private_message_storage, std::align_val_t{alignof(MessageBufferControl)});
         }
     }
 
     void start() {
-
-        // start dispatcher threads
-        std::vector<std::thread> iDispatcherThreads, oDispatcherThreads;
-
-        for (auto i = 0u; i < context.io_thread_num; i++) {
-
-            // the input thread is always needed
-            iDispatcherThreads.emplace_back(&IncomingDispatcher::start, iDispatchers[i].get());
-            pin_thread_to_core(iDispatcherThreads[i]);
-
-            // but the output thread is optional
-            if (context.use_output_thread == true) {
-                oDispatcherThreads.emplace_back(&OutgoingDispatcher::start, oDispatchers[i].get());
-                pin_thread_to_core(oDispatcherThreads[i]);
-            } else {
-                CHECK(context.use_cxl_transport == true);
-            }
-        }
-
         std::vector<std::thread> logger_threads;
         if (context.log_path != "" && context.wal_group_commit_time != 0
             && context.lotus_checkpoint != static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
@@ -620,15 +531,6 @@ class Coordinator {
 
         ioStopFlag.store(true);
 
-        for (auto i = 0u; i < context.io_thread_num; i++) {
-            iDispatcherThreads[i].join();
-            if (context.use_output_thread == true) {
-                oDispatcherThreads[i].join();
-            } else {
-                CHECK(context.use_cxl_transport == true);
-            }
-        }
-
         if (context.log_path != "" && context.wal_group_commit_time != 0
             && context.lotus_checkpoint != static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
             logger_threads[0].join();
@@ -638,37 +540,74 @@ class Coordinator {
             context.master_logger->print_sync_stats();
         }
 
-        // measure_round_trip();
-        close_sockets();
-
         LOG(INFO) << "Coordinator exits.";
     }
 
-    template <class Context> void initCXLTransport(Context& context) {
+    template <class Context> void initMessageBuffers(Context& context) {
+        CHECK_GT(context.cxl_worker_group_size, 0);
+        const auto transaction_group_count =
+            (context.worker_num + context.cxl_worker_group_size - 1) / context.cxl_worker_group_size;
+        const auto group_num_per_coordinator = transaction_group_count + 1;
+        const auto public_buffer_count = context.coordinator_num * group_num_per_coordinator;
+        const auto buffer_stride =
+            message_buffer_storage_size(context.cxl_trans_entry_size, context.cxl_trans_entry_num);
+        const auto public_storage_size = public_buffer_count * buffer_stride;
+
         if (id == 0) {
-            cxl_ringbuffers = CXLHWccAllocator<MPSCRingBuffer>::allocate(coordinator_num).get();
-
-            auto entry_struct_size = context.cxl_trans_entry_struct_size;
-            auto entry_num = context.cxl_trans_entry_num;
-            for (auto i = 0u; i < coordinator_num; ++i) {
-                new (&cxl_ringbuffers[i]) MPSCRingBuffer(entry_struct_size, entry_num);
+            public_message_storage = CXLHWccAllocator<std::byte>::allocate(public_storage_size).get();
+            public_message_buffers.resize(context.coordinator_num);
+            for (std::size_t coordinator = 0; coordinator < context.coordinator_num; ++coordinator) {
+                auto& coordinator_buffers = public_message_buffers[coordinator];
+                coordinator_buffers.reserve(group_num_per_coordinator);
+                for (std::size_t group = 0; group < group_num_per_coordinator; ++group) {
+                    const auto buffer_index = coordinator * group_num_per_coordinator + group;
+                    auto* buffer_storage =
+                        static_cast<std::byte*>(public_message_storage) + buffer_index * buffer_stride;
+                    coordinator_buffers.push_back(
+                        construct_message_buffer(buffer_storage, message_buffer_slots(buffer_storage),
+                                                 context.cxl_trans_entry_size, context.cxl_trans_entry_num));
+                }
             }
-
-            context.cxl_transport = new CXLTransport(cxl_ringbuffers);
-            commit_shared_data_initialization(cxl_transport_root_index, cxl_ringbuffers);
-
-            LOG(INFO) << "Coordinator " << id << " initializes CXL transport metadata (" << coordinator_num
-                      << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
-                      << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
+            commit_shared_data_initialization(cxl_message_buffers_root_index, public_message_storage);
         } else {
-            cxl_ringbuffers =
-                reinterpret_cast<MPSCRingBuffer*>(wait_and_retrieve_cxl_shared_data(cxl_transport_root_index));
-            context.cxl_transport = new CXLTransport(cxl_ringbuffers);
-
-            LOG(INFO) << "Coordinator " << id << " retrieves CXL transport metadata (" << coordinator_num
-                      << " ringbuffers each with " << cxl_ringbuffers[0].get_entry_num() << " entries (each "
-                      << cxl_ringbuffers[0].get_entry_size() << " Bytes)";
+            public_message_storage = wait_and_retrieve_cxl_shared_data(cxl_message_buffers_root_index);
+            public_message_buffers.resize(context.coordinator_num);
+            for (std::size_t coordinator = 0; coordinator < context.coordinator_num; ++coordinator) {
+                auto& coordinator_buffers = public_message_buffers[coordinator];
+                coordinator_buffers.reserve(group_num_per_coordinator);
+                for (std::size_t group = 0; group < group_num_per_coordinator; ++group) {
+                    const auto buffer_index = coordinator * group_num_per_coordinator + group;
+                    auto* buffer_storage =
+                        static_cast<std::byte*>(public_message_storage) + buffer_index * buffer_stride;
+                    coordinator_buffers.push_back(
+                        attach_message_buffer(buffer_storage, message_buffer_slots(buffer_storage),
+                                              context.cxl_trans_entry_size, context.cxl_trans_entry_num));
+                }
+            }
         }
+
+        const auto private_buffer_count = context.worker_num + 1;
+        private_message_storage =
+            ::operator new (private_buffer_count* buffer_stride, std::align_val_t{alignof(MessageBufferControl)});
+        private_message_buffers.reserve(context.worker_num + 1);
+        for (std::size_t worker = 0; worker < private_buffer_count; ++worker) {
+            auto* buffer_storage = static_cast<std::byte*>(private_message_storage) + worker * buffer_stride;
+            private_message_buffers.push_back(
+                construct_message_buffer(buffer_storage, message_buffer_slots(buffer_storage),
+                                         context.cxl_trans_entry_size, context.cxl_trans_entry_num));
+        }
+
+        message_endpoints.reserve(context.worker_num + 1);
+        for (std::size_t worker = 0; worker <= context.worker_num; ++worker) {
+            message_endpoints.emplace_back(static_cast<HostId>(context.coordinator_id), static_cast<WorkerId>(worker),
+                                           context.worker_num, context.cxl_worker_group_size, public_message_buffers,
+                                           private_message_buffers);
+        }
+        context.message_buffers = message_endpoints.data();
+
+        LOG(INFO) << "Coordinator " << id << (id == 0 ? " constructs " : " attaches ") << public_buffer_count
+                  << " public CXL message buffers and constructs " << private_message_buffers.size()
+                  << " private message buffers";
     }
 
     template <class Context> void initCXLEBR(Context& context) {
@@ -800,220 +739,7 @@ class Coordinator {
         workers = WorkerFactory::create_workers(context.coordinator_id, db, context, workerStopFlag);
     }
 
-    template <class Context> void initSockets(Context& context) {
-        inSockets.resize(context.io_thread_num);
-        outSockets.resize(context.io_thread_num);
-
-        for (auto i = 0u; i < context.io_thread_num; i++) {
-            inSockets[i].resize(peers.size());
-            outSockets[i].resize(peers.size());
-        }
-    }
-
-    template <class Context> void initDispatchers(Context& context) {
-        connectToPeers();
-        // init dispatcher vector
-        iDispatchers.resize(context.io_thread_num);
-        oDispatchers.resize(context.io_thread_num);
-
-        for (auto i = 0u; i < context.io_thread_num; i++) {
-            iDispatchers[i] =
-                std::make_unique<IncomingDispatcher>(id, i, context.io_thread_num, inSockets[i], cxl_ringbuffers,
-                                                     workers, in_queue, out_to_in_queue, ioStopFlag, context);
-            oDispatchers[i] = std::make_unique<OutgoingDispatcher>(id, i, context.io_thread_num, outSockets[i], workers,
-                                                                   out_queue, out_to_in_queue, ioStopFlag, context);
-        }
-    }
-
-    void connectToPeers() {
-        // single node test mode
-        if (peers.size() == 1) {
-            return;
-        }
-
-        auto getAddressPort = [](const std::string& addressPort) {
-            std::vector<std::string> result;
-            boost::algorithm::split(result, addressPort, boost::is_any_of(":"));
-            return result;
-        };
-
-        // start some listener threads
-
-        std::vector<std::thread> listenerThreads;
-
-        for (auto i = 0u; i < context.io_thread_num; i++) {
-            listenerThreads.emplace_back(
-                [id = this->id, peers = this->peers, &inSockets = this->inSockets[i], &getAddressPort,
-                 tcp_quick_ack = context.tcp_quick_ack, tcp_no_delay = context.tcp_no_delay](std::size_t listener_id) {
-                    std::vector<std::string> addressPort = getAddressPort(peers[id]);
-
-                    Listener l(addressPort[0].c_str(), atoi(addressPort[1].c_str()) + listener_id, 100);
-                    LOG(INFO) << "Listener " << listener_id << " on coordinator " << id << " listening on " << peers[id]
-                              << " tcp_no_delay " << tcp_no_delay << " tcp_quick_ack " << tcp_quick_ack;
-
-                    auto n = peers.size();
-
-                    for (std::size_t i = 0; i < n - 1; i++) {
-                        Socket socket = l.accept();
-                        std::size_t c_id;
-                        socket.read_number(c_id);
-                        // set quick ack flag
-                        if (tcp_no_delay) {
-                            socket.disable_nagle_algorithm();
-                        }
-                        socket.set_quick_ack_flag(tcp_quick_ack);
-                        inSockets[c_id] = std::move(socket);
-                        LOG(INFO) << "Listener accepted connection from coordinator " << c_id;
-                    }
-
-                    LOG(INFO) << "Listener " << listener_id << " on coordinator " << id << " exits.";
-                },
-                i);
-        }
-
-        // connect to peers
-        auto n = peers.size();
-        constexpr std::size_t retryLimit = 50;
-
-        // connect to multiple remote coordinators
-        for (auto i = 0u; i < n; i++) {
-            if (i == id)
-                continue;
-            std::vector<std::string> addressPort = getAddressPort(peers[i]);
-            // connnect to multiple remote listeners
-            for (auto listener_id = 0u; listener_id < context.io_thread_num; listener_id++) {
-                for (auto k = 0u; k < retryLimit; k++) {
-                    Socket socket;
-
-                    int ret = socket.connect(addressPort[0].c_str(), atoi(addressPort[1].c_str()) + listener_id);
-                    if (ret == -1) {
-                        socket.close();
-                        if (k == retryLimit - 1) {
-                            LOG(FATAL) << "failed to connect to peers, exiting ...";
-                            exit(1);
-                        }
-
-                        // listener on the other side has not been set up.
-                        LOG(INFO) << "Coordinator " << id << " failed to connect " << i << "(" << peers[i]
-                                  << ")'s listener " << listener_id << ", retry in 5 seconds.";
-                        std::this_thread::sleep_for(std::chrono::seconds(5));
-                        continue;
-                    }
-                    if (context.tcp_no_delay) {
-                        socket.disable_nagle_algorithm();
-                    }
-
-                    LOG(INFO) << "Coordinator " << id << " connected to " << i;
-                    socket.write_number(id);
-                    outSockets[listener_id][i] = std::move(socket);
-                    break;
-                }
-            }
-        }
-
-        for (auto i = 0u; i < listenerThreads.size(); i++) {
-            listenerThreads[i].join();
-        }
-
-        LOG(INFO) << "Coordinator " << id << " connected to all peers.";
-    }
-
-    void gather_and_print(double commit, uint64_t size_index_usage, uint64_t size_metadata_usage,
-                          uint64_t size_data_usage, uint64_t size_transport_usage, uint64_t size_misc_usage,
-                          uint64_t size_hwcc_usage) {
-        auto init_message = [](Message* message, std::size_t coordinator_id, std::size_t dest_node_id) {
-            message->set_source_node_id(coordinator_id);
-            message->set_dest_node_id(dest_node_id);
-            message->set_worker_id(0);
-        };
-
-        double replica_sum = 0;
-
-        if (id == 0) {
-            auto partitioner = PartitionerFactory::create_partitioner(context.partitioner, id, context.coordinator_num);
-            for (std::size_t i = 0; i < coordinator_num - 1; i++) {
-                in_queue.wait_till_non_empty();
-                std::unique_ptr<Message> message(in_queue.front());
-                bool ok = in_queue.pop();
-                CHECK(ok);
-                CHECK(message->get_message_count() == 1);
-
-                MessagePiece messagePiece = *(message->begin());
-
-                CHECK(messagePiece.get_message_type() == static_cast<uint32_t>(ControlMessage::STATISTICS));
-                CHECK(messagePiece.get_message_length()
-                      == MessagePiece::get_header_size() + sizeof(int) + sizeof(double) + 6 * sizeof(uint64_t));
-                Decoder dec(messagePiece.toStringPiece());
-                int coordinator_id;
-                double r_commit;
-                uint64_t r_size_index_usage, r_size_metadata_usage, r_size_data_usage, r_size_transport_usage,
-                    r_size_misc_usage, r_size_hwcc_usage;
-                dec >> coordinator_id >> r_commit >> r_size_index_usage >> r_size_metadata_usage >> r_size_data_usage
-                    >> r_size_transport_usage >> r_size_misc_usage >> r_size_hwcc_usage;
-                if (context.partitioner == "hpb") {
-                    if (coordinator_id < (int)partitioner->num_coordinator_for_one_replica()) {
-                        commit += r_commit;
-                    } else {
-                        replica_sum += r_commit;
-                    }
-                } else {
-                    commit += r_commit;
-                }
-                size_index_usage += r_size_index_usage;
-                size_metadata_usage += r_size_metadata_usage;
-                size_data_usage += r_size_data_usage;
-                size_transport_usage += r_size_transport_usage;
-                size_misc_usage += r_size_misc_usage;
-                size_hwcc_usage += r_size_hwcc_usage;
-            }
-
-        } else {
-            auto message = std::make_unique<Message>();
-            init_message(message.get(), id, 0);
-            ControlMessageFactory::new_statistics_message(*message, id, commit, size_index_usage, size_metadata_usage,
-                                                          size_data_usage, size_transport_usage, size_misc_usage,
-                                                          size_hwcc_usage);
-            if (context.use_output_thread == true) {
-                out_queue.push(message.release());
-                // message is reclaimed by the output thread
-            } else {
-                context.cxl_transport->send(message.get());
-                // must reclaim the message here - otherwise memory leakage
-                // would occur we do it by not releasing it
-            }
-        }
-        if (context.partitioner == "hpb") {
-            LOG(INFO) << "replica total commit " << replica_sum;
-        }
-
-        // print stats
-        if (id == 0) {
-            LOG(INFO) << "Global Stats:"
-                      << " total_commit: " << commit << " total_size_index_usage: " << size_index_usage
-                      << " total_size_metadata_usage: " << size_metadata_usage
-                      << " total_size_data_usage: " << size_data_usage
-                      << " total_size_transport_usage: " << size_transport_usage
-                      << " total_size_misc_usage: " << size_misc_usage << " total_hw_cc_usage: " << size_hwcc_usage
-                      << " total_usage: "
-                      << size_index_usage + size_metadata_usage + size_data_usage + size_transport_usage
-                             + size_misc_usage;
-        }
-    }
-
   private:
-    void close_sockets() {
-        for (auto i = 0u; i < inSockets.size(); i++) {
-            for (auto j = 0u; j < inSockets[i].size(); j++) {
-                inSockets[i][j].close();
-            }
-        }
-        for (auto i = 0u; i < outSockets.size(); i++) {
-            for (auto j = 0u; j < outSockets[i].size(); j++) {
-                outSockets[i][j].close();
-            }
-        }
-    }
-
     void pin_thread_to_core(std::thread& t) {
         static std::atomic<uint64_t> core_id{0 + context.coordinator_id * (context.worker_num + context.io_thread_num + 1)};
         LOG(INFO) << "pinned thread to core " << core_id;
@@ -1025,26 +751,15 @@ class Coordinator {
     }
 
   private:
-    /*
-     * A coordinator may have multilpe inSockets and outSockets, connected to
-     * one remote coordinator to fully utilize the network
-     *
-     * inSockets[0][i] receives w_id % io_threads from coordinator i
-     */
-
-    std::size_t id, coordinator_num;
-    const std::vector<std::string>& peers;
+    std::size_t id;
     Context& context;
-    std::vector<std::vector<Socket>> inSockets, outSockets;
     std::atomic<bool> workerStopFlag, ioStopFlag;
     std::vector<std::shared_ptr<Worker>> workers;
     std::unique_ptr<GradusHotRebuildThreadHandle> gradus_hot_rebuild_thread;
-    std::vector<std::unique_ptr<IncomingDispatcher>> iDispatchers;
-    std::vector<std::unique_ptr<OutgoingDispatcher>> oDispatchers;
-    LockfreeQueue<Message*> in_queue, out_queue;
-    // Side channel that connects oDispatcher to iDispatcher for local messages.
-    LockfreeQueue<Message*> out_to_in_queue;
-
-    MPSCRingBuffer* cxl_ringbuffers;
+    void* public_message_storage = nullptr;
+    void* private_message_storage = nullptr;
+    std::vector<std::vector<MessageBuffer>> public_message_buffers;
+    std::vector<MessageBuffer> private_message_buffers;
+    std::vector<MessageBuffers> message_endpoints;
 };
 } // namespace star

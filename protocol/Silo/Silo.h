@@ -38,7 +38,7 @@ template <class Database> class Silo {
         return SiloHelper::read(row, value, value_bytes);
     }
 
-    void abort(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    void abort(TransactionType& txn, MessageBuffers& buffers) {
         auto& writeSet = txn.writeSet;
 
         // unlock locked records
@@ -57,34 +57,33 @@ template <class Database> class Silo {
                 SiloHelper::unlock(tid);
             } else {
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size +=
-                    MessageFactoryType::new_abort_message(*messages[coordinatorID], *table, writeKey.get_key());
+                txn.network_size += MessageFactoryType::new_abort_message(
+                    buffers, coordinatorID, buffers.worker_id(), *table, writeKey.get_key());
             }
         }
 
         sync_messages(txn, false);
     }
 
-    bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool commit(TransactionType& txn, MessageBuffers& buffers) {
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_prepare_time(us); });
             // lock write set
-            if (lock_write_set(txn, messages)) {
-                abort(txn, messages);
+            if (lock_write_set(txn, buffers)) {
+                abort(txn, buffers);
                 return false;
             }
 
             if (txn.get_logger()) {
                 // commit phase 2, read validation and redo
-                if (!validate_read_set_and_redo(txn, messages)) {
-                    abort(txn, messages);
+                if (!validate_read_set_and_redo(txn, buffers)) {
+                    abort(txn, buffers);
                     return false;
                 }
             } else {
                 // commit phase 2, read validation
-                if (!validate_read_set(txn, messages)) {
-                    abort(txn, messages);
+                if (!validate_read_set(txn, buffers)) {
+                    abort(txn, buffers);
                     return false;
                 }
             }
@@ -111,20 +110,20 @@ template <class Database> class Silo {
         // write and replicate
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_write_back_time(us); });
-            write_and_replicate(txn, commit_tid, messages);
+            write_and_replicate(txn, commit_tid, buffers);
         }
 
         // release locks
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_unlock_time(us); });
-            release_lock(txn, commit_tid, messages);
+            release_lock(txn, commit_tid, buffers);
         }
 
         return true;
     }
 
   private:
-    bool lock_write_set(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool lock_write_set(TransactionType& txn, MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
 
@@ -161,9 +160,8 @@ template <class Database> class Silo {
             } else {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size +=
-                    MessageFactoryType::new_lock_message(*messages[coordinatorID], *table, writeKey.get_key(), i);
+                txn.network_size += MessageFactoryType::new_lock_message(
+                    buffers, coordinatorID, buffers.worker_id(), *table, writeKey.get_key(), i);
             }
         }
 
@@ -172,7 +170,7 @@ template <class Database> class Silo {
         return txn.abort_lock;
     }
 
-    bool validate_read_set_and_redo(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool validate_read_set_and_redo(TransactionType& txn, MessageBuffers& buffers) {
         DCHECK(txn.get_logger());
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
@@ -317,9 +315,8 @@ template <class Database> class Silo {
                         continue;
                     txn.pendingResponses++;
                     auto coordinatorID = i;
-                    messages[coordinatorID]->set_transaction_id(txn.transaction_id);
                     txn.network_size += MessageFactoryType::new_read_validation_and_redo_message(
-                        *messages[coordinatorID], readSet, writeSet, db);
+                        buffers, coordinatorID, buffers.worker_id(), readSet, writeSet, db);
                 }
             }
 
@@ -333,7 +330,7 @@ template <class Database> class Silo {
         return !txn.abort_read_validation;
     }
 
-    bool validate_read_set(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool validate_read_set(TransactionType& txn, MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
 
@@ -377,9 +374,8 @@ template <class Database> class Silo {
             } else {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size +=
-                    MessageFactoryType::new_read_validation_message(*messages[coordinatorID], *table, key, i, tid);
+                txn.network_size += MessageFactoryType::new_read_validation_message(
+                    buffers, coordinatorID, buffers.worker_id(), *table, key, i, tid);
             }
         }
 
@@ -431,7 +427,7 @@ template <class Database> class Silo {
     }
 
     void
-    write_and_replicate(TransactionType& txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>>& messages) {
+    write_and_replicate(TransactionType& txn, uint64_t commit_tid, MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
         auto logger = txn.get_logger();
@@ -496,8 +492,9 @@ template <class Database> class Silo {
             } else {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size += MessageFactoryType::new_write_message(*messages[coordinatorID],
+                txn.network_size += MessageFactoryType::new_write_message(buffers,
+                                                                          coordinatorID,
+                                                                          buffers.worker_id(),
                                                                           *table,
                                                                           writeKey.get_key(),
                                                                           writeKey.get_value(),
@@ -536,8 +533,9 @@ template <class Database> class Silo {
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = k;
-                    messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                    txn.network_size += MessageFactoryType::new_replication_message(*messages[coordinatorID],
+                    txn.network_size += MessageFactoryType::new_replication_message(buffers,
+                                                                                    coordinatorID,
+                                                                                    buffers.worker_id(),
                                                                                     *table,
                                                                                     writeKey.get_key(),
                                                                                     writeKey.get_value(),
@@ -551,7 +549,7 @@ template <class Database> class Silo {
         sync_messages(txn);
     }
 
-    void release_lock(TransactionType& txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>>& messages) {
+    void release_lock(TransactionType& txn, uint64_t commit_tid, MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
 
@@ -570,9 +568,8 @@ template <class Database> class Silo {
                 SiloHelper::unlock(tid, commit_tid);
             } else {
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
                 txn.network_size += MessageFactoryType::new_release_lock_message(
-                    *messages[coordinatorID], *table, writeKey.get_key(), commit_tid);
+                    buffers, coordinatorID, buffers.worker_id(), *table, writeKey.get_key(), commit_tid);
             }
         }
 
@@ -580,7 +577,6 @@ template <class Database> class Silo {
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {
-        txn.message_flusher();
         if (wait_response) {
             while (txn.pendingResponses > 0) {
                 txn.remote_request_handler(0);

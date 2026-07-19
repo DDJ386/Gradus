@@ -40,7 +40,7 @@ template <class Database> class Sundial {
         return SundialHelper::read(row, value, value_bytes);
     }
 
-    void abort(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    void abort(TransactionType& txn, MessageBuffers& buffers) {
         auto& writeSet = txn.writeSet;
         auto& readSet = txn.readSet;
         auto& insertSet = txn.insertSet;
@@ -118,28 +118,27 @@ template <class Database> class Sundial {
                 SundialHelper::unlock(row, txn.transaction_id);
             } else {
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
                 txn.network_size += MessageFactoryType::new_unlock_message(
-                    *messages[coordinatorID], *table, writeKey.get_key(), txn.transaction_id, i);
+                    buffers, coordinatorID, buffers.worker_id(), *table, writeKey.get_key(), txn.transaction_id, i);
             }
         }
 
         sync_messages(txn, false);
     }
 
-    bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool commit(TransactionType& txn, MessageBuffers& buffers) {
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_prepare_time(us); });
             // lock write set
-            if (txn.abort_lock || lock_write_set(txn, messages)) {
-                abort(txn, messages);
+            if (txn.abort_lock || lock_write_set(txn, buffers)) {
+                abort(txn, buffers);
                 return false;
             }
 
             if (txn.get_logger()) {
                 // commit phase 2, read validation and redo
-                if (!validate_read_set_and_redo(txn, messages)) {
-                    abort(txn, messages);
+                if (!validate_read_set_and_redo(txn, buffers)) {
+                    abort(txn, buffers);
                     return false;
                 }
             } else {
@@ -211,20 +210,20 @@ template <class Database> class Sundial {
         // write and replicate
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_write_back_time(us); });
-            write_and_replicate(txn, commit_tid, messages);
+            write_and_replicate(txn, commit_tid, buffers);
         }
 
         // release locks
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_unlock_time(us); });
-            release_lock(txn, commit_tid, messages);
+            release_lock(txn, commit_tid, buffers);
         }
 
         return true;
     }
 
   private:
-    bool lock_write_set(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool lock_write_set(TransactionType& txn, MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
 
@@ -266,13 +265,13 @@ template <class Database> class Sundial {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
                 DCHECK(txn.transaction_id != 0);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size +=
-                    MessageFactoryType::new_write_lock_message(*messages[coordinatorID],
-                                                               *table,
-                                                               txn.transaction_id,
-                                                               writeKey.get_key(),
-                                                               key_offset);
+                txn.network_size += MessageFactoryType::new_write_lock_message(buffers,
+                                                                               coordinatorID,
+                                                                               buffers.worker_id(),
+                                                                               *table,
+                                                                               txn.transaction_id,
+                                                                               writeKey.get_key(),
+                                                                               key_offset);
             }
         }
         CHECK(txn.pendingResponses == 0);
@@ -282,7 +281,7 @@ template <class Database> class Sundial {
     }
 
     bool validate_read_set_and_redo(TransactionType& txn,
-                                    std::vector<std::unique_ptr<Message>>& messages) {
+                                    MessageBuffers& buffers) {
         DCHECK(txn.get_logger());
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
@@ -489,9 +488,8 @@ template <class Database> class Sundial {
                         continue;
                     txn.pendingResponses++;
                     auto coordinatorID = i;
-                    messages[coordinatorID]->set_transaction_id(txn.transaction_id);
                     txn.network_size += MessageFactoryType::new_read_validation_and_redo_message(
-                        *messages[coordinatorID], readSet, writeSet, txn.commit_ts, db);
+                        buffers, coordinatorID, buffers.worker_id(), readSet, writeSet, txn.commit_ts, db);
                 }
             }
 
@@ -592,7 +590,7 @@ template <class Database> class Sundial {
 
     void write_and_replicate(TransactionType& txn,
                              uint64_t commit_tid,
-                             std::vector<std::unique_ptr<Message>>& messages) {
+                             MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
         auto logger = txn.get_logger();
@@ -663,8 +661,9 @@ template <class Database> class Sundial {
             } else {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size += MessageFactoryType::new_write_message(*messages[coordinatorID],
+                txn.network_size += MessageFactoryType::new_write_message(buffers,
+                                                                          coordinatorID,
+                                                                          buffers.worker_id(),
                                                                           *table,
                                                                           writeKey.get_key(),
                                                                           writeKey.get_value(),
@@ -700,14 +699,14 @@ template <class Database> class Sundial {
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = k;
-                    messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                    txn.network_size +=
-                        MessageFactoryType::new_replication_message(*messages[coordinatorID],
-                                                                    *table,
-                                                                    writeKey.get_key(),
-                                                                    writeKey.get_value(),
-                                                                    txn.commit_ts,
-                                                                    persist_replication[i][k]);
+                    txn.network_size += MessageFactoryType::new_replication_message(buffers,
+                                                                                    coordinatorID,
+                                                                                    buffers.worker_id(),
+                                                                                    *table,
+                                                                                    writeKey.get_key(),
+                                                                                    writeKey.get_value(),
+                                                                                    txn.commit_ts,
+                                                                                    persist_replication[i][k]);
                 }
             }
 
@@ -718,7 +717,7 @@ template <class Database> class Sundial {
 
     void release_lock(TransactionType& txn,
                       uint64_t commit_tid,
-                      std::vector<std::unique_ptr<Message>>& messages) {
+                      MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
         auto isKeyInWriteSet = [](const std::vector<SundialRWKey>& writeSet, const void* key) {
@@ -749,9 +748,8 @@ template <class Database> class Sundial {
                 SundialHelper::unlock(row, txn.transaction_id);
             } else {
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
                 txn.network_size += MessageFactoryType::new_unlock_message(
-                    *messages[coordinatorID], *table, writeKey.get_key(), txn.transaction_id, i);
+                    buffers, coordinatorID, buffers.worker_id(), *table, writeKey.get_key(), txn.transaction_id, i);
             }
         }
 
@@ -759,7 +757,6 @@ template <class Database> class Sundial {
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {
-        txn.message_flusher();
         if (wait_response) {
             while (txn.pendingResponses > 0) {
                 txn.remote_request_handler(0);

@@ -377,7 +377,6 @@ class GradusHotOccCold2PLTransaction {
             DLOG(INFO) << "Processing network requests for transaction " << transaction_id
                        << " with pending responses: " << pendingResponses;
             ScopedTimer t_remote_work([&, this](uint64_t us) { this->record_remote_work_time(us); });
-            message_flusher();
             while (pendingResponses > 0) {
                 remote_request_handler(0);
             }
@@ -575,7 +574,6 @@ class GradusHotOccCold2PLTransaction {
 
     std::function<ITable*(std::size_t table_id, std::size_t partition_id)> get_table;
 
-    std::function<void()> message_flusher;
 
     std::function<void(void*, std::size_t, CXLCCType)> retire_object;
 

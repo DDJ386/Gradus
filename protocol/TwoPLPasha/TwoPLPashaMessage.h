@@ -4,13 +4,19 @@
 
 #pragma once
 #include "common/Encoder.h"
-#include "common/Message.h"
-#include "common/MessagePiece.h"
+#include "common/MessageBuffers.h"
 #include "core/ControlMessage.h"
 #include "core/Table.h"
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <string>
 #include <tuple>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 #include "protocol/TwoPLPasha/TwoPLPashaHelper.h"
 #include "protocol/TwoPLPasha/TwoPLPashaRWKey.h"
@@ -18,8 +24,8 @@
 
 namespace star {
 
-enum class TwoPLPashaMessage {
-    DATA_MIGRATION_REQUEST = static_cast<int>(ControlMessage::NFIELDS),
+enum class TwoPLPashaMessage : std::uint8_t {
+    DATA_MIGRATION_REQUEST = static_cast<std::uint8_t>(ControlMessage::NFIELDS),
     DATA_MIGRATION_RESPONSE,
     DATA_MIGRATION_REQUEST_FOR_SCAN,
     DATA_MIGRATION_RESPONSE_FOR_SCAN,
@@ -34,86 +40,47 @@ enum class TwoPLPashaMessage {
 
 class TwoPLPashaMessageFactory {
   public:
-    static std::size_t new_data_migration_message(Message& message,
+    static std::size_t new_data_migration_message(MessageBuffers& buffers,
+                                                  HostId destination_host,
+                                                  WorkerId destination_worker,
                                                   ITable& table,
                                                   const void* key,
                                                   uint64_t transaction_id,
                                                   uint32_t key_offset) {
-        /*
-         * The structure of a data migration request: (primary key,
-         * transaction_id, key_offset)
-         */
-
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                            + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        encoder << transaction_id;
-        encoder << key_offset;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+        return send(buffers, destination_host, destination_worker, TwoPLPashaMessage::DATA_MIGRATION_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << transaction_id << key_offset;
+                    });
     }
 
-    static std::size_t new_data_migration_message_for_scan(Message& message,
+    static std::size_t new_data_migration_message_for_scan(MessageBuffers& buffers,
+                                                           HostId destination_host,
+                                                           WorkerId destination_worker,
                                                            ITable& table,
                                                            const void* min_key,
                                                            const void* max_key,
                                                            uint64_t limit,
                                                            uint64_t transaction_id,
                                                            uint32_t key_offset) {
-        /*
-         * The structure of a data migration request: (min_key, max_key, limit,
-         * transaction_id, key_offset)
-         */
-
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + key_size + sizeof(limit)
-                            + sizeof(transaction_id) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_REQUEST_FOR_SCAN),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(min_key, key_size);
-        encoder.write_n_bytes(max_key, key_size);
-        encoder << limit;
-        encoder << transaction_id;
-        encoder << key_offset;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+        return send(buffers, destination_host, destination_worker,
+                    TwoPLPashaMessage::DATA_MIGRATION_REQUEST_FOR_SCAN, table, [&](Encoder& encoder) {
+                        encoder.write_n_bytes(min_key, table.key_size());
+                        encoder.write_n_bytes(max_key, table.key_size());
+                        encoder << limit << transaction_id << key_offset;
+                    });
     }
 
-    static std::size_t new_data_move_out_hint_message(Message& message) {
-        /*
-         * The structure of a data move out hint: ()
-         */
-        auto message_size = MessagePiece::get_header_size();
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::DATA_MOVEOUT_HINT), message_size, 0, 0);
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+    static std::size_t new_data_move_out_hint_message(MessageBuffers& buffers,
+                                                      HostId destination_host,
+                                                      WorkerId destination_worker) {
+        return send(buffers, destination_host, destination_worker,
+                    TwoPLPashaMessage::DATA_MOVEOUT_HINT, 0, 0, [](Encoder&) {});
     }
 
-    static std::size_t new_replication_message(Message& message,
+    static std::size_t new_replication_message(MessageBuffers&,
+                                               HostId,
+                                               WorkerId,
                                                ITable& table,
                                                const void* key,
                                                const void* value,
@@ -122,77 +89,77 @@ class TwoPLPashaMessageFactory {
         CHECK(0);
     }
 
-    static std::size_t new_remote_insert_message(Message& message,
+    static std::size_t new_remote_insert_message(MessageBuffers& buffers,
+                                                 HostId destination_host,
+                                                 WorkerId destination_worker,
                                                  ITable& table,
                                                  const void* key,
                                                  void* value,
                                                  uint64_t transaction_id,
                                                  uint32_t key_offset) {
-        /*
-         * The structure of a remote delete request: (primary key, value)
-         */
-
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + value_size
-                            + sizeof(transaction_id) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::REMOTE_INSERT_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        encoder.write_n_bytes(value, value_size);
-        encoder << transaction_id;
-        encoder << key_offset;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+        return send(buffers, destination_host, destination_worker, TwoPLPashaMessage::REMOTE_INSERT_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder.write_n_bytes(value, table.value_size());
+                        encoder << transaction_id << key_offset;
+                    });
     }
 
-    static std::size_t new_remote_delete_message(Message& message, ITable& table, const void* key) {
-        /*
-         * The structure of a remote delete request: (primary key)
-         */
+    static std::size_t new_remote_delete_message(MessageBuffers& buffers,
+                                                 HostId destination_host,
+                                                 WorkerId destination_worker,
+                                                 ITable& table,
+                                                 const void* key) {
+        return send(buffers, destination_host, destination_worker, TwoPLPashaMessage::REMOTE_DELETE_REQUEST, table,
+                    [&](Encoder& encoder) { encoder.write_n_bytes(key, table.key_size()); });
+    }
 
-        auto key_size = table.key_size();
+  private:
+    template <class Encode>
+    static std::size_t send(MessageBuffers& buffers,
+                            HostId destination_host,
+                            WorkerId destination_worker,
+                            TwoPLPashaMessage type,
+                            ITable& table,
+                            Encode&& encode) {
+        return send(buffers, destination_host, destination_worker, type, table.tableID(), table.partitionID(),
+                    std::forward<Encode>(encode));
+    }
 
-        auto message_size = MessagePiece::get_header_size() + key_size;
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::REMOTE_DELETE_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+    template <class Encode>
+    static std::size_t send(MessageBuffers& buffers,
+                            HostId destination_host,
+                            WorkerId destination_worker,
+                            TwoPLPashaMessage type,
+                            std::uint8_t table_id,
+                            std::uint16_t partition_id,
+                            Encode&& encode) {
+        auto message = buffers.make_direct_message(destination_host,
+                                                   destination_worker,
+                                                   static_cast<std::uint8_t>(type),
+                                                   table_id,
+                                                   partition_id);
+        std::string payload;
+        Encoder encoder(payload);
+        encode(encoder);
+        message.append_bytes(payload.data(), payload.size());
+        const auto size = message.size();
+        buffers.send_message(message);
+        return size;
     }
 };
 
 class TwoPLPashaMessageHandler {
     using Transaction = TwoPLPashaTransaction;
+    using Handler = std::function<void(const Message&, MessageBuffers&, ITable&, Transaction*)>;
 
   public:
-    static void data_migration_request_handler(MessagePiece inputPiece,
-                                               Message& responseMessage,
+    static void data_migration_request_handler(const Message& input,
+                                               MessageBuffers& buffers,
                                                ITable& table,
-                                               Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
+                                               Transaction*) {
+        check(input, TwoPLPashaMessage::DATA_MIGRATION_REQUEST, table);
         auto key_size = table.key_size();
-        auto value_size = table.value_size();
 
         /*
          * The structure of a data migration request: (key, transaction_id,
@@ -200,14 +167,12 @@ class TwoPLPashaMessageHandler {
          * key_offset)
          */
 
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
         uint32_t key_offset;
         uint64_t transaction_id;
         bool success = false;
 
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                      + sizeof(key_offset));
+        CHECK_EQ(stringPiece.size(), key_size + sizeof(transaction_id) + sizeof(key_offset));
 
         // get row and offset
         const void* key = stringPiece.data();
@@ -228,36 +193,22 @@ class TwoPLPashaMessageHandler {
             success = true;
         }
 
-        // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_RESPONSE),
-            message_size,
-            table_id,
-            partition_id);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-        encoder << success << key_offset;
-        responseMessage.flush();
-
         if (migration_manager->when_to_move_out == MigrationManager::OnDemand) {
             // after moving in the tuple, we move out tuples
             migration_manager->move_row_out(table.partitionID());
         }
+
+        send_response(input, buffers, TwoPLPashaMessage::DATA_MIGRATION_RESPONSE, table,
+                      [&](Encoder& encoder) { encoder << success << key_offset; });
     }
 
-    static void data_migration_response_handler(MessagePiece inputPiece,
-                                                Message& responseMessage,
+    static void data_migration_response_handler(const Message& input,
+                                                MessageBuffers&,
                                                 ITable& table,
                                                 Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_RESPONSE));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
+        check(input, TwoPLPashaMessage::DATA_MIGRATION_RESPONSE, table);
+        auto table_id = input.table_id();
+        auto partition_id = input.partition_id();
         auto value_size = table.value_size();
 
         /*
@@ -266,12 +217,11 @@ class TwoPLPashaMessageHandler {
          * key_offset)
          */
 
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
         uint32_t key_offset;
         bool success;
 
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
+        CHECK_EQ(stringPiece.size(), sizeof(success) + sizeof(key_offset));
 
         Decoder dec(stringPiece);
         dec >> success >> key_offset;
@@ -322,18 +272,12 @@ class TwoPLPashaMessageHandler {
         txn->pendingResponses--;
     }
 
-    static void data_migration_request_for_scan_handler(MessagePiece inputPiece,
-                                                        Message& responseMessage,
+    static void data_migration_request_for_scan_handler(const Message& input,
+                                                        MessageBuffers& buffers,
                                                         ITable& table,
-                                                        Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_REQUEST_FOR_SCAN));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
+                                                        Transaction*) {
+        check(input, TwoPLPashaMessage::DATA_MIGRATION_REQUEST_FOR_SCAN, table);
         auto key_size = table.key_size();
-        auto value_size = table.value_size();
 
         /*
          * The structure of a data migration request: (min_key, max_key, limit,
@@ -341,15 +285,14 @@ class TwoPLPashaMessageHandler {
          * response: (success, key_offset)
          */
 
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
         uint64_t limit;
         uint64_t transaction_id;
         uint32_t key_offset;
         bool success = false;
 
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                      + sizeof(key_offset));
+        CHECK_EQ(stringPiece.size(),
+                 key_size * 2 + sizeof(limit) + sizeof(transaction_id) + sizeof(key_offset));
 
         // get min_key
         const void* min_key = stringPiece.data();
@@ -421,37 +364,23 @@ class TwoPLPashaMessageHandler {
             migration_manager->move_row_in(&table, scan_results[i].key, row_tuple, false);
         }
 
-        // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_RESPONSE_FOR_SCAN),
-            message_size,
-            table_id,
-            partition_id);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-        encoder << success << key_offset;
-        responseMessage.flush();
-
         if (migration_manager->when_to_move_out == MigrationManager::OnDemand) {
             // after moving in the tuple, we move out tuples
             migration_manager->move_row_out(table.partitionID());
         }
+
+        success = true;
+        send_response(input, buffers, TwoPLPashaMessage::DATA_MIGRATION_RESPONSE_FOR_SCAN, table,
+                      [&](Encoder& encoder) { encoder << success << key_offset; });
     }
 
-    static void data_migration_response_for_scan_handler(MessagePiece inputPiece,
-                                                         Message& responseMessage,
+    static void data_migration_response_for_scan_handler(const Message& input,
+                                                         MessageBuffers&,
                                                          ITable& table,
                                                          Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(TwoPLPashaMessage::DATA_MIGRATION_RESPONSE_FOR_SCAN));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
+        check(input, TwoPLPashaMessage::DATA_MIGRATION_RESPONSE_FOR_SCAN, table);
+        auto table_id = input.table_id();
+        auto partition_id = input.partition_id();
 
         /*
          * The structure of a data migration request: (key, transaction_id,
@@ -459,12 +388,11 @@ class TwoPLPashaMessageHandler {
          * key_offset)
          */
 
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
         uint32_t key_offset;
         bool success;
 
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
+        CHECK_EQ(stringPiece.size(), sizeof(success) + sizeof(key_offset));
 
         Decoder dec(stringPiece);
         dec >> success >> key_offset;
@@ -615,23 +543,20 @@ class TwoPLPashaMessageHandler {
         txn->pendingResponses--;
     }
 
-    static void data_move_out_hint_handler(MessagePiece inputPiece,
-                                           Message& responseMessage,
+    static void data_move_out_hint_handler(const Message& input,
+                                           MessageBuffers&,
                                            ITable& table,
-                                           Transaction* txn) {
+                                           Transaction*) {
+        check(input, TwoPLPashaMessage::DATA_MOVEOUT_HINT, table);
+        CHECK_EQ(input.payload().size(), 0);
         migration_manager->move_row_out(table.partitionID());
     }
 
-    static void remote_insert_request_handler(MessagePiece inputPiece,
-                                              Message& responseMessage,
+    static void remote_insert_request_handler(const Message& input,
+                                              MessageBuffers& buffers,
                                               ITable& table,
-                                              Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(TwoPLPashaMessage::REMOTE_INSERT_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
+                                              Transaction*) {
+        check(input, TwoPLPashaMessage::REMOTE_INSERT_REQUEST, table);
         auto key_size = table.key_size();
         auto value_size = table.value_size();
 
@@ -639,13 +564,12 @@ class TwoPLPashaMessageHandler {
          * The structure of a remote insert request: (primary key, value)
          */
 
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
         uint64_t transaction_id;
         uint32_t key_offset;
 
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + value_size + sizeof(transaction_id)
-                      + sizeof(key_offset));
+        CHECK_EQ(stringPiece.size(),
+                 key_size + value_size + sizeof(transaction_id) + sizeof(key_offset));
 
         // get the key
         const void* key = stringPiece.data();
@@ -671,44 +595,27 @@ class TwoPLPashaMessageHandler {
         auto row = table.search(key);
         migration_manager->move_row_in(&table, key, row, true);
 
-        // prepare response message header
-        auto message_size =
-            MessagePiece::get_header_size() + sizeof(insert_success) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(TwoPLPashaMessage::REMOTE_INSERT_RESPONSE),
-            message_size,
-            table_id,
-            partition_id);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-        encoder << insert_success << key_offset;
-        responseMessage.flush();
+        send_response(input, buffers, TwoPLPashaMessage::REMOTE_INSERT_RESPONSE, table,
+                      [&](Encoder& encoder) { encoder << insert_success << key_offset; });
     }
 
-    static void remote_insert_response_handler(MessagePiece inputPiece,
-                                               Message& responseMessage,
+    static void remote_insert_response_handler(const Message& input,
+                                               MessageBuffers&,
                                                ITable& table,
                                                Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(TwoPLPashaMessage::REMOTE_DELETE_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
+        check(input, TwoPLPashaMessage::REMOTE_INSERT_RESPONSE, table);
+        auto table_id = input.table_id();
+        auto partition_id = input.partition_id();
 
         /*
          * The structure of a remote insert response: (success, key_offset)
          */
 
-        auto stringPiece = inputPiece.toStringPiece();
+        auto stringPiece = input.payload();
         bool success;
         uint32_t key_offset;
 
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(key_offset));
+        CHECK_EQ(stringPiece.size(), sizeof(success) + sizeof(key_offset));
 
         // get success and key_offset
         star::Decoder dec(stringPiece);
@@ -737,26 +644,19 @@ class TwoPLPashaMessageHandler {
         txn->pendingResponses--;
     }
 
-    static void remote_delete_request_handler(MessagePiece inputPiece,
-                                              Message& responseMessage,
+    static void remote_delete_request_handler(const Message& input,
+                                              MessageBuffers&,
                                               ITable& table,
-                                              Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(TwoPLPashaMessage::REMOTE_DELETE_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
+                                              Transaction*) {
+        check(input, TwoPLPashaMessage::REMOTE_DELETE_REQUEST, table);
         auto key_size = table.key_size();
-        auto value_size = table.value_size();
 
         /*
          * The structure of a remote delete request: (primary key)
          */
 
-        auto stringPiece = inputPiece.toStringPiece();
-
-        DCHECK(inputPiece.get_message_length() == MessagePiece::get_header_size() + key_size);
+        auto stringPiece = input.payload();
+        CHECK_EQ(stringPiece.size(), key_size);
 
         // get the key
         const void* key = stringPiece.data();
@@ -765,25 +665,23 @@ class TwoPLPashaMessageHandler {
         migration_manager->delete_specific_row_and_move_out(&table, key, false);
     }
 
-    static void replication_request_handler(MessagePiece inputPiece,
-                                            Message& responseMessage,
+    static void replication_request_handler(const Message&,
+                                            MessageBuffers&,
                                             ITable& table,
-                                            Transaction* txn) {
+                                            Transaction*) {
         DCHECK(0);
     }
 
-    static void replication_response_handler(MessagePiece inputPiece,
-                                             Message& responseMessage,
+    static void replication_response_handler(const Message&,
+                                             MessageBuffers&,
                                              ITable& table,
-                                             Transaction* txn) {
+                                             Transaction*) {
         DCHECK(0);
     }
 
   public:
-    static std::vector<std::function<void(MessagePiece, Message&, ITable&, Transaction*)>>
-    get_message_handlers() {
-        std::vector<std::function<void(MessagePiece, Message&, ITable&, Transaction*)>> v;
-        v.resize(static_cast<int>(ControlMessage::NFIELDS));
+    static std::vector<Handler> get_message_handlers() {
+        std::vector<Handler> v(static_cast<std::size_t>(ControlMessage::NFIELDS));
         v.push_back(data_migration_request_handler);
         v.push_back(data_migration_response_handler);
         v.push_back(data_migration_request_for_scan_handler);
@@ -796,6 +694,31 @@ class TwoPLPashaMessageHandler {
         // v.push_back(replication_request_handler);
         // v.push_back(replication_response_handler);
         return v;
+    }
+
+  private:
+    static void check(const Message& input, TwoPLPashaMessage type, ITable& table) {
+        CHECK_EQ(input.message_type(), static_cast<std::uint8_t>(type));
+        CHECK_EQ(input.table_id(), table.tableID());
+        CHECK_EQ(input.partition_id(), table.partitionID());
+    }
+
+    template <class Encode>
+    static void send_response(const Message& input,
+                              MessageBuffers& buffers,
+                              TwoPLPashaMessage type,
+                              ITable& table,
+                              Encode&& encode) {
+        std::string payload;
+        Encoder encoder(payload);
+        encode(encoder);
+        auto response = buffers.make_direct_message(input.source_host_id(),
+                                                    input.source_worker_id(),
+                                                    static_cast<std::uint8_t>(type),
+                                                    table.tableID(),
+                                                    table.partitionID());
+        response.append_bytes(payload.data(), payload.size());
+        buffers.send_message(response);
     }
 };
 

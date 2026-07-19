@@ -1,11 +1,12 @@
-#include "common/CXLTransport.h"
 #include "common/CXL_EBR.h"
+#include "common/MessageBuffers.h"
 #include "common/Random.h"
 #include "core/Context.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccExecutor.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHelper.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
+#include "tests/MessageBuffersFixture.h"
 
 #include <gflags/gflags.h>
 
@@ -1106,13 +1107,13 @@ void test_commit_stops_on_any_existing_abort_source() {
     star::HashPartitioner partitioner(0, 1);
     star::GradusHotOccColdOcc<GradusHotOccColdOccHotScanTestDatabase> protocol(db, context, partitioner);
     TestGradusHotOccColdOccAbortTransaction txn(partitioner);
-    txn.message_flusher = [] {};
     txn.remote_request_handler = [](std::size_t) { return 0; };
 
-    std::vector<std::unique_ptr<star::Message>> messages;
+    star::test::MessageBuffersTopology topology(1);
+    auto buffers = topology.make_endpoint(0);
     txn.set_abort_source(star::GradusHotOccColdOccAbortSource::READ_VALIDATION);
 
-    CHECK(!protocol.commit(txn, messages));
+    CHECK(!protocol.commit(txn, *buffers));
 }
 
 void test_shared_state_separates_sample_and_metadata_capacities() {
@@ -2053,6 +2054,7 @@ void test_sampling_skips_local_index_reads() {
                                    context.coordinator_id);
     context.gradus_hot_runtime = &runtime;
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2102,6 +2104,7 @@ void test_sampling_skips_unmarked_local_reads() {
                                    context.coordinator_id);
     context.gradus_hot_runtime = &runtime;
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2151,6 +2154,7 @@ void test_sampling_keeps_hotset_hits_visible() {
                                    context.coordinator_id);
     context.gradus_hot_runtime = &runtime;
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2218,6 +2222,7 @@ void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
     hot_entry->value = hot_value.get();
     db.table.reset_search_count();
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2283,6 +2288,7 @@ void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
     auto* hot_entry = hotset->find(hot_key);
     CHECK(hot_entry != nullptr);
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2307,7 +2313,7 @@ void test_hot_update_locks_at_commit_and_bumps_hot_tid() {
     read_value = 333;
     txn.update(GradusHotOccColdOccHotScanTestTable::kTableId, GradusHotOccColdOccHotScanTestTable::kPartitionId, key, read_value);
 
-    CHECK(executor.protocol.commit(txn, executor.messages));
+    CHECK(executor.protocol.commit(txn, executor.message_buffers));
     CHECK(hot_entry->hot_metadata().load_tid() == initial_hot_tid + 1);
     CHECK(!hot_entry->hot_metadata().is_row_locked());
 
@@ -2359,6 +2365,7 @@ void test_hot_read_waits_for_hot_row_lock_like_local_owned_read() {
         CHECK(hot_entry->hot_metadata().try_lock_row());
     }
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2402,7 +2409,6 @@ void test_hot_read_validation_requires_hot_ownership() {
     star::HashPartitioner partitioner(0, 1);
     star::GradusHotOccColdOcc<GradusHotOccColdOccHotScanTestDatabase> protocol(db, context, partitioner);
     GradusHotOccColdOccHotScanTestTransaction txn(0, GradusHotOccColdOccHotScanTestTable::kPartitionId, partitioner);
-    txn.message_flusher = [] {};
     txn.remote_request_handler = [](std::size_t) { return 0; };
 
     auto hot_value = star::CXLHWccAllocator<std::uint64_t>::allocate(1);
@@ -2426,8 +2432,9 @@ void test_hot_read_validation_requires_hot_ownership() {
     read_key.set_read_request_bit();
     txn.readSet.push_back(read_key);
 
-    std::vector<std::unique_ptr<star::Message>> messages;
-    CHECK(!protocol.commit(txn, messages));
+    star::test::MessageBuffersTopology topology(1);
+    auto buffers = topology.make_endpoint(0);
+    CHECK(!protocol.commit(txn, *buffers));
     CHECK(txn.get_abort_source() == star::GradusHotOccColdOccAbortSource::READ_VALIDATION);
 
     star::CXLHWccAllocator<std::uint64_t>::deallocate(hot_value);
@@ -2442,7 +2449,6 @@ void test_local_index_read_skips_hot_validation() {
     star::HashPartitioner partitioner(0, 1);
     star::GradusHotOccColdOcc<GradusHotOccColdOccHotScanTestDatabase> protocol(db, context, partitioner);
     GradusHotOccColdOccHotScanTestTransaction txn(0, GradusHotOccColdOccHotScanTestTable::kPartitionId, partitioner);
-    txn.message_flusher = [] {};
     txn.remote_request_handler = [](std::size_t) { return 0; };
 
     star::GradusHotOccColdOccHotMetadata hot_metadata(false, 0);
@@ -2459,8 +2465,9 @@ void test_local_index_read_skips_hot_validation() {
     read_key.set_read_request_bit();
     txn.readSet.push_back(read_key);
 
-    std::vector<std::unique_ptr<star::Message>> messages;
-    CHECK(protocol.commit(txn, messages));
+    star::test::MessageBuffersTopology topology(1);
+    auto buffers = topology.make_endpoint(0);
+    CHECK(protocol.commit(txn, *buffers));
     CHECK(!txn.has_abort_source());
 }
 
@@ -2509,6 +2516,7 @@ void test_hot_update_uses_commit_tid_derived_from_hot_read_tid() {
     }
     CHECK(hot_entry->hot_metadata().load_tid() == 9);
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2527,7 +2535,7 @@ void test_hot_update_uses_commit_tid_derived_from_hot_read_tid() {
     read_value = 444;
     txn.update(GradusHotOccColdOccHotScanTestTable::kTableId, GradusHotOccColdOccHotScanTestTable::kPartitionId, key, read_value);
 
-    CHECK(executor.protocol.commit(txn, executor.messages));
+    CHECK(executor.protocol.commit(txn, executor.message_buffers));
     CHECK(txn.commit_tid == 10);
     CHECK(hot_entry->hot_metadata().load_tid() == txn.commit_tid);
 
@@ -2548,6 +2556,7 @@ void test_local_scan_fallback_reuses_scan_metadata_without_index_search() {
     context.partitioner = "hash";
     context.wal_group_commit_time = 0;
 
+    star::test::ContextMessageBuffersFixture message_context(context);
     std::atomic<std::uint32_t> worker_status{0};
     std::atomic<std::uint32_t> n_complete_workers{0};
     std::atomic<std::uint32_t> n_started_workers{0};
@@ -2578,18 +2587,18 @@ void test_remove_response_decrements_pending_response() {
     TestGradusHotOccColdOccAbortTransaction txn(partitioner);
     txn.pendingResponses = 1;
 
-    std::vector<std::unique_ptr<star::Message>> messages;
-    messages.emplace_back(std::make_unique<star::Message>());
-    messages[0]->set_dest_node_id(0);
+    star::test::MessageBuffersTopology topology(2);
+    auto sender = topology.make_endpoint(0);
+    auto receiver = topology.make_endpoint(1);
+    auto message_size =
+        star::GradusHotOccColdOccMessageFactory::new_remove_response_message(*sender, 1, 0, table, true);
+    CHECK(message_size == star::Message::kHeaderSize + sizeof(bool));
 
+    CHECK_EQ(receiver->drain_public_buffer(1), 1);
     star::Message response;
-    response.set_dest_node_id(0);
-    auto message_size = star::GradusHotOccColdOccMessageFactory::new_remove_response_message(response, table, true);
-    CHECK(message_size == star::MessagePiece::get_header_size() + sizeof(bool));
-
+    CHECK(receiver->try_receive(response));
     auto handlers = star::GradusHotOccColdOccMessageHandler::get_message_handlers();
-    auto piece = *response.begin();
-    handlers[static_cast<int>(star::GradusHotOccColdOccMessage::REMOVE_RESPONSE)](piece, messages, 1, table, &txn);
+    handlers[static_cast<int>(star::GradusHotOccColdOccMessage::REMOVE_RESPONSE)](response, *receiver, table, &txn);
 
     CHECK(txn.pendingResponses == 0);
 }
@@ -2599,21 +2608,20 @@ void test_read_request_with_write_lock_grants_exclusive_ownership() {
     star::HashPartitioner partitioner(0, 2);
     TestGradusHotOccColdOccAbortTransaction txn(partitioner);
 
-    std::vector<std::unique_ptr<star::Message>> messages;
-    for (std::size_t i = 0; i < 2; ++i) {
-        messages.emplace_back(std::make_unique<star::Message>());
-        messages.back()->set_dest_node_id(i);
-    }
-
-    star::Message request;
+    star::test::MessageBuffersTopology topology(2);
+    auto primary = topology.make_endpoint(0);
+    auto requester = topology.make_endpoint(1);
     const std::uint64_t key = GradusHotOccColdOccHotScanTestTable::kKey;
     constexpr std::uint32_t key_offset = 3;
-    auto message_size = star::GradusHotOccColdOccMessageFactory::new_read_request_message(request, table, &key, key_offset, true);
-    CHECK(message_size == star::MessagePiece::get_header_size() + table.key_size() + sizeof(key_offset) + sizeof(bool));
+    auto message_size = star::GradusHotOccColdOccMessageFactory::new_read_request_message(
+        *requester, 0, 0, table, &key, key_offset, true);
+    CHECK(message_size == star::Message::kHeaderSize + table.key_size() + sizeof(key_offset) + sizeof(bool));
 
+    CHECK_EQ(primary->drain_public_buffer(1), 1);
+    star::Message request;
+    CHECK(primary->try_receive(request));
     auto handlers = star::GradusHotOccColdOccMessageHandler::get_message_handlers();
-    auto piece = *request.begin();
-    handlers[static_cast<int>(star::GradusHotOccColdOccMessage::READ_REQUEST)](piece, messages, 1, table, &txn);
+    handlers[static_cast<int>(star::GradusHotOccColdOccMessage::READ_REQUEST)](request, *primary, table, &txn);
 
     CHECK(table.local_is_exclusive());
     CHECK(table.local_ownership_count() == 1);

@@ -60,6 +60,18 @@ add_executable(row_ref_test row_ref_test.cpp)
 target_link_libraries(row_ref_test PRIVATE tigon_build_options)
 add_test(NAME row_ref_test COMMAND row_ref_test)
 
+add_executable(message_test message_test.cpp)
+target_link_libraries(message_test PRIVATE tigon_build_options)
+add_test(NAME message_test COMMAND message_test)
+
+add_executable(message_buffer_test message_buffer_test.cpp)
+target_link_libraries(message_buffer_test PRIVATE tigon_build_options)
+add_test(NAME message_buffer_test COMMAND message_buffer_test)
+
+add_executable(message_buffers_test message_buffers_test.cpp)
+target_link_libraries(message_buffers_test PRIVATE tigon_build_options)
+add_test(NAME message_buffers_test COMMAND message_buffers_test)
+
 add_executable(value_buffer_pool_test value_buffer_pool_test.cpp)
 target_link_libraries(value_buffer_pool_test PRIVATE tigon_build_options)
 add_test(NAME value_buffer_pool_test COMMAND value_buffer_pool_test)
@@ -71,6 +83,10 @@ add_test(NAME ycsb_partition_key_test COMMAND ycsb_partition_key_test)
 add_executable(pasha_move_out_budget_test pasha_move_out_budget_test.cpp)
 target_link_libraries(pasha_move_out_budget_test PRIVATE tigon_build_options)
 add_test(NAME pasha_move_out_budget_test COMMAND pasha_move_out_budget_test)
+
+add_executable(twopl_pasha_message_order_test twopl_pasha_message_order_test.cpp)
+target_link_libraries(twopl_pasha_message_order_test PRIVATE tigon_build_options)
+add_test(NAME twopl_pasha_message_order_test COMMAND twopl_pasha_message_order_test)
 
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cxl_memory_usage_test.cpp")
     add_executable(cxl_memory_usage_test cxl_memory_usage_test.cpp)

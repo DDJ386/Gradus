@@ -4,11 +4,8 @@
 
 #pragma once
 
-#include "common/LockfreeQueue.h"
-#include "common/Message.h"
 #include <atomic>
 #include <glog/logging.h>
-#include <queue>
 
 namespace star {
 
@@ -31,18 +28,6 @@ class Worker {
     virtual void onExit() {}
 
     virtual void start_hstore_master() {}
-
-    virtual void push_master_special_message(Message* message) {}
-
-    virtual Message* pop_master_message() { return nullptr; }
-
-    virtual void push_master_message(Message* message) {}
-
-    virtual void push_message(Message* message) = 0;
-
-    virtual void push_replica_message(Message* message) = 0;
-
-    virtual Message* pop_message() = 0;
 
     void record_transaction_runtime_stats(uint64_t local_work_time, uint64_t remote_work_time) {
         last_window_local_work_time.fetch_add(local_work_time);

@@ -55,7 +55,7 @@ template <class Database> class TwoPLPasha {
         return next_tid;
     }
 
-    void abort(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    void abort(TransactionType& txn, MessageBuffers& buffers) {
         if (this->context.enable_phantom_detection == true) {
             // rollback inserts
             auto& insertSet = txn.insertSet;
@@ -333,14 +333,15 @@ template <class Database> class TwoPLPasha {
             // send out data move out hints
             for (auto remote_host_id : txn.remote_hosts_involved) {
                 txn.network_size +=
-                    MessageFactoryType::new_data_move_out_hint_message(*messages[remote_host_id]);
+                    MessageFactoryType::new_data_move_out_hint_message(
+                        buffers, remote_host_id, buffers.worker_id());
             }
         }
     }
 
-    bool commit(TransactionType& txn, std::vector<std::unique_ptr<Message>>& messages) {
+    bool commit(TransactionType& txn, MessageBuffers& buffers) {
         if (txn.abort_lock) {
-            abort(txn, messages);
+            abort(txn, buffers);
             return false;
         }
 
@@ -456,13 +457,14 @@ template <class Database> class TwoPLPasha {
                     TwoPLPashaHelper::modify_tuple_valid_bit(*meta, true);
                 } else {
                     auto coordinatorID = partitioner.master_coordinator(partitionId);
-                    txn.network_size +=
-                        MessageFactoryType::new_remote_insert_message(*messages[coordinatorID],
-                                                                      *table,
-                                                                      insertKey.get_key(),
-                                                                      insertKey.get_value(),
-                                                                      txn.transaction_id,
-                                                                      i);
+                    txn.network_size += MessageFactoryType::new_remote_insert_message(buffers,
+                                                                                      coordinatorID,
+                                                                                      buffers.worker_id(),
+                                                                                      *table,
+                                                                                      insertKey.get_key(),
+                                                                                      insertKey.get_value(),
+                                                                                      txn.transaction_id,
+                                                                                      i);
                     txn.pendingResponses++;
                 }
             }
@@ -504,7 +506,7 @@ template <class Database> class TwoPLPasha {
                         TwoPLPashaHelper::remote_modify_tuple_valid_bit(cxl_row, false);
                         // TwoPLPashaHelper::decrease_reference_count_via_ptr(cxl_row);
                         txn.network_size += MessageFactoryType::new_remote_delete_message(
-                            *messages[coordinatorID], *table, scan_results[i].key);
+                            buffers, coordinatorID, buffers.worker_id(), *table, scan_results[i].key);
                     }
                 }
             }
@@ -554,14 +556,14 @@ template <class Database> class TwoPLPasha {
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_write_back_time(us); });
             // write and replicate
-            write_and_replicate(txn, commit_tid, messages);
+            write_and_replicate(txn, commit_tid, buffers);
         }
 
         // release locks
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_unlock_time(us); });
             // write and replicate
-            release_lock(txn, commit_tid, messages, cur_global_epoch);
+            release_lock(txn, commit_tid, buffers, cur_global_epoch);
         }
 
         // release migrated rows
@@ -572,7 +574,8 @@ template <class Database> class TwoPLPasha {
             // send out data move out hints
             for (auto remote_host_id : txn.remote_hosts_involved) {
                 txn.network_size +=
-                    MessageFactoryType::new_data_move_out_hint_message(*messages[remote_host_id]);
+                    MessageFactoryType::new_data_move_out_hint_message(
+                        buffers, remote_host_id, buffers.worker_id());
             }
         }
 
@@ -582,7 +585,7 @@ template <class Database> class TwoPLPasha {
   private:
     void write_and_replicate(TransactionType& txn,
                              uint64_t commit_tid,
-                             std::vector<std::unique_ptr<Message>>& messages) {
+                             MessageBuffers& buffers) {
         auto& readSet = txn.readSet;
         auto& writeSet = txn.writeSet;
         auto& scanSet = txn.scanSet;
@@ -810,7 +813,7 @@ template <class Database> class TwoPLPasha {
 
     void release_lock(TransactionType& txn,
                       uint64_t commit_tid,
-                      std::vector<std::unique_ptr<Message>>& messages,
+                      MessageBuffers& buffers,
                       uint64_t cur_global_epoch) {
         // release read locks & write locks
         auto& readSet = txn.readSet;
@@ -1093,7 +1096,6 @@ template <class Database> class TwoPLPasha {
     }
 
     void sync_messages(TransactionType& txn, bool wait_response = true) {
-        txn.message_flusher();
         if (wait_response) {
             while (txn.pendingResponses > 0) {
                 txn.remote_request_handler(0);

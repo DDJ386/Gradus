@@ -211,7 +211,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                     // ask the remote host to do the data migration
                     auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                     txn.network_size += MessageFactoryType::new_data_migration_message(
-                        *(this->messages[coordinatorID]),
+                        this->message_buffers,
+                        coordinatorID,
+                        this->message_buffers.worker_id(),
                         *table,
                         key,
                         txn.transaction_id,
@@ -475,7 +477,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         // ask the remote host to do the data migration
                         auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                         txn.network_size += MessageFactoryType::new_data_migration_message_for_scan(
-                            *(this->messages[coordinatorID]),
+                            this->message_buffers,
+                            coordinatorID,
+                            this->message_buffers.worker_id(),
                             *table,
                             min_key,
                             max_key,
@@ -718,7 +722,6 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
         };
 
         txn.remote_request_handler = [this](std::size_t) { return this->process_request(); };
-        txn.message_flusher = [this]() { this->flush_messages(); };
         txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
             return this->db.find_table(tableId, partitionId);
         };

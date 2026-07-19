@@ -3,6 +3,7 @@
 #include "core/Table.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
+#include "tests/MessageBuffersFixture.h"
 
 #include <sstream>
 
@@ -267,7 +268,6 @@ void test_lock_set_marks_matching_read_key_write_locked() {
     txn.get_table = [&](std::size_t table_id, std::size_t partition_id) {
         return db.find_table(table_id, partition_id);
     };
-    txn.message_flusher = []() {};
     txn.remote_request_handler = [](std::size_t) { return std::size_t{0}; };
 
     TestKey key{7};
@@ -290,10 +290,9 @@ void test_lock_set_marks_matching_read_key_write_locked() {
     CHECK(!txn.readSet[0].get_write_lock_bit());
     CHECK(!txn.writeSet[0].get_write_lock_bit());
 
-    std::vector<std::unique_ptr<star::Message>> messages;
-    messages.emplace_back(std::make_unique<star::Message>());
-
-    CHECK(!protocol.acquire_write_locks(txn, messages));
+    star::test::MessageBuffersTopology topology(1);
+    auto buffers = topology.make_endpoint(0);
+    CHECK(!protocol.acquire_write_locks(txn, *buffers));
     CHECK(txn.readSet[0].get_write_lock_bit());
     CHECK(txn.writeSet[0].get_write_lock_bit());
 

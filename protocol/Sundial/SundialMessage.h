@@ -1,25 +1,26 @@
-//
-// Created by Xinjing Zhou Lu on 04/26/22.
-//
-
 #pragma once
 
 #include "common/Encoder.h"
-#include "common/Message.h"
-#include "common/MessagePiece.h"
+#include "common/MessageBuffers.h"
 #include "core/ControlMessage.h"
 #include "core/Table.h"
-
 #include "protocol/Sundial/SundialHelper.h"
 #include "protocol/Sundial/SundialRWKey.h"
 #include "protocol/Sundial/SundialTransaction.h"
 
 #include <algorithm>
+#include <cstring>
+#include <cstdint>
+#include <functional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace star {
 
-enum class SundialMessage {
-    SEARCH_REQUEST = static_cast<int>(ControlMessage::NFIELDS),
+enum class SundialMessage : std::uint8_t {
+    SEARCH_REQUEST = static_cast<std::uint8_t>(ControlMessage::NFIELDS),
     SEARCH_RESPONSE,
     READ_VALIDATION_AND_REDO_REQUEST,
     READ_VALIDATION_AND_REDO_RESPONSE,
@@ -37,792 +38,442 @@ enum class SundialMessage {
 
 class SundialMessageFactory {
   public:
-    static std::size_t new_read_message(Message& message,
+    static std::size_t new_read_message(MessageBuffers& buffers,
+                                        HostId destination_host,
+                                        WorkerId destination_worker,
                                         ITable& table,
                                         const void* key,
-                                        uint64_t transaction_id,
+                                        std::uint64_t transaction_id,
                                         bool write_lock,
-                                        uint32_t key_offset) {
-        /*
-         * The structure of a read request: (primary key, write_lock, read key
-         * offset)
-         */
-
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                            + sizeof(write_lock) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::READ_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        encoder << transaction_id;
-        encoder << write_lock;
-        encoder << key_offset;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+                                        std::uint32_t key_offset) {
+        return send(buffers, destination_host, destination_worker, SundialMessage::READ_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << transaction_id << write_lock << key_offset;
+                    });
     }
 
-    static std::size_t new_write_lock_message(Message& message,
+    static std::size_t new_write_lock_message(MessageBuffers& buffers,
+                                              HostId destination_host,
+                                              WorkerId destination_worker,
                                               ITable& table,
-                                              uint64_t transaction_id,
+                                              std::uint64_t transaction_id,
                                               const void* key,
-                                              uint32_t key_offset) {
-        /*
-         * The structure of a read request: (primary key, write key offset)
-         */
-
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(transaction_id) + key_size
-                            + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::WRITE_LOCK_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        encoder << transaction_id;
-        encoder << key_offset;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+                                              std::uint32_t key_offset) {
+        return send(buffers, destination_host, destination_worker, SundialMessage::WRITE_LOCK_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << transaction_id << key_offset;
+                    });
     }
 
-    static std::size_t new_unlock_message(Message& message,
+    static std::size_t new_unlock_message(MessageBuffers& buffers,
+                                          HostId destination_host,
+                                          WorkerId destination_worker,
                                           ITable& table,
                                           const void* key,
-                                          uint64_t transaction_id,
-                                          uint32_t key_offset) {
-        /*
-         * The structure of a unlock request: (primary key, transaction_id,
-         * write key offset)
-         */
-
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                            + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::UNLOCK_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        encoder << transaction_id;
-        encoder << key_offset;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+                                          std::uint64_t transaction_id,
+                                          std::uint32_t key_offset) {
+        return send(buffers, destination_host, destination_worker, SundialMessage::UNLOCK_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << transaction_id << key_offset;
+                    });
     }
 
-    static std::size_t
-    new_search_message(Message& message, ITable& table, const void* key, uint32_t key_offset) {
-        /*
-         * The structure of a search request: (primary key, read key offset)
-         */
-
-        auto key_size = table.key_size();
-
-        auto message_size = MessagePiece::get_header_size() + key_size + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::SEARCH_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        encoder << key_offset;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+    static std::size_t new_search_message(MessageBuffers& buffers,
+                                          HostId destination_host,
+                                          WorkerId destination_worker,
+                                          ITable& table,
+                                          const void* key,
+                                          std::uint32_t key_offset) {
+        return send(buffers, destination_host, destination_worker, SundialMessage::SEARCH_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        encoder << key_offset;
+                    });
     }
 
     template <class DatabaseType>
-    static std::size_t
-    new_read_validation_and_redo_message(Message& message,
-                                         const std::vector<SundialRWKey>& validationReadSet,
-                                         const std::vector<SundialRWKey>& redoWriteSet,
-                                         uint64_t commit_ts,
-                                         DatabaseType& db) {
-        /*
-         * The structure of a read validation request: (read_pk1_table_id,
-         * read_pk1_partition_id, read_pk1_size, read_pk1, read_pk2_table_id)
-         */
-        auto message_size = MessagePiece::get_header_size();
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::READ_VALIDATION_AND_REDO_REQUEST),
-            message_size,
-            0,
-            0);
+    static std::size_t new_read_validation_and_redo_message(
+        MessageBuffers& buffers,
+        HostId destination_host,
+        WorkerId destination_worker,
+        const std::vector<SundialRWKey>& validation_read_set,
+        const std::vector<SundialRWKey>& redo_write_set,
+        std::uint64_t commit_ts,
+        DatabaseType& db) {
+        return send(buffers, destination_host, destination_worker,
+                    SundialMessage::READ_VALIDATION_AND_REDO_REQUEST, 0, 0, [&](Encoder& encoder) {
+                        encoder << validation_read_set.size() << commit_ts;
+                        for (const auto& read_key : validation_read_set) {
+                            const auto table_id = read_key.get_table_id();
+                            const auto partition_id = read_key.get_partition_id();
+                            auto* table = db.find_table(table_id, partition_id);
+                            const auto key_size = table->key_size();
+                            encoder << table_id << partition_id << key_size;
+                            encoder.write_n_bytes(read_key.get_key(), key_size);
+                            encoder << read_key.get_wts();
+                        }
 
-        Encoder encoder(message.data);
-        size_t start_off = encoder.size();
-        encoder << message_piece_header;
-        encoder << validationReadSet.size();
-        encoder << commit_ts;
-
-        for (size_t i = 0; i < validationReadSet.size(); ++i) {
-            auto readKey = validationReadSet[i];
-            auto tableId = readKey.get_table_id();
-            auto partitionId = readKey.get_partition_id();
-            auto table = db.find_table(tableId, partitionId);
-            auto key_size = table->key_size();
-            auto value_size = table->value_size();
-            auto key = readKey.get_key();
-            auto tid = readKey.get_tid();
-            encoder << tableId << partitionId << key_size;
-            encoder.write_n_bytes(key, key_size);
-            encoder << readKey.get_wts();
-        }
-
-        encoder << redoWriteSet.size();
-        for (size_t i = 0; i < redoWriteSet.size(); ++i) {
-            auto writeKey = redoWriteSet[i];
-            auto tableId = writeKey.get_table_id();
-            auto partitionId = writeKey.get_partition_id();
-            auto table = db.find_table(tableId, partitionId);
-            auto key_size = table->key_size();
-            auto value_size = table->value_size();
-            auto key = writeKey.get_key();
-            auto value = writeKey.get_value();
-            encoder << tableId << partitionId << key_size;
-            encoder.write_n_bytes(key, key_size);
-            encoder << value_size;
-            encoder.write_n_bytes(value, value_size);
-        }
-
-        message_size = encoder.size() - start_off;
-        message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::READ_VALIDATION_AND_REDO_REQUEST),
-            message_size,
-            0,
-            0);
-        encoder.replace_bytes_range(
-            start_off, (void*)&message_piece_header, sizeof(message_piece_header));
-        message.flush();
-        return message_size;
+                        encoder << redo_write_set.size();
+                        for (const auto& write_key : redo_write_set) {
+                            const auto table_id = write_key.get_table_id();
+                            const auto partition_id = write_key.get_partition_id();
+                            auto* table = db.find_table(table_id, partition_id);
+                            const auto key_size = table->key_size();
+                            const auto value_size = table->value_size();
+                            encoder << table_id << partition_id << key_size;
+                            encoder.write_n_bytes(write_key.get_key(), key_size);
+                            encoder << value_size;
+                            encoder.write_n_bytes(write_key.get_value(), value_size);
+                        }
+                    });
     }
 
-    static std::size_t new_write_message(Message& message,
+    static std::size_t new_write_message(MessageBuffers& buffers,
+                                         HostId destination_host,
+                                         WorkerId destination_worker,
                                          ITable& table,
                                          const void* key,
                                          const void* value,
-                                         uint64_t commit_ts,
-                                         uint64_t transaction_id,
+                                         std::uint64_t commit_ts,
+                                         std::uint64_t transaction_id,
                                          bool persist_commit_record = false) {
-        /*
-         * The structure of a write request: (commit_tid,
-         * persist_commit_record?, primary key, field value)
-         */
-
-        auto key_size = table.key_size();
-        auto field_size = table.field_size();
-
-        auto message_size = MessagePiece::get_header_size() + sizeof(commit_ts)
-                            + sizeof(transaction_id) + sizeof(bool) + key_size + field_size;
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::WRITE_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header << commit_ts << transaction_id << persist_commit_record;
-        encoder.write_n_bytes(key, key_size);
-        table.serialize_value(encoder, value);
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+        return send(buffers, destination_host, destination_worker, SundialMessage::WRITE_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder << commit_ts << transaction_id << persist_commit_record;
+                        encoder.write_n_bytes(key, table.key_size());
+                        table.serialize_value(encoder, value);
+                    });
     }
 
-    static std::size_t new_replication_message(Message& message,
+    static std::size_t new_replication_message(MessageBuffers& buffers,
+                                               HostId destination_host,
+                                               WorkerId destination_worker,
                                                ITable& table,
                                                const void* key,
                                                const void* value,
-                                               uint64_t commit_ts,
+                                               std::uint64_t commit_ts,
                                                bool sync_redo) {
-        /*
-         * The structure of a replication request: (primary key, field value,
-         * commit_ts)
-         */
+        return send(buffers, destination_host, destination_worker, SundialMessage::REPLICATION_REQUEST, table,
+                    [&](Encoder& encoder) {
+                        encoder.write_n_bytes(key, table.key_size());
+                        table.serialize_value(encoder, value);
+                        encoder << commit_ts << sync_redo;
+                    });
+    }
 
-        auto key_size = table.key_size();
-        auto field_size = table.field_size();
+  private:
+    template <class Encode>
+    static std::size_t send(MessageBuffers& buffers,
+                            HostId destination_host,
+                            WorkerId destination_worker,
+                            SundialMessage type,
+                            ITable& table,
+                            Encode&& encode) {
+        return send(buffers, destination_host, destination_worker, type, table.tableID(), table.partitionID(),
+                    std::forward<Encode>(encode));
+    }
 
-        auto message_size = MessagePiece::get_header_size() + key_size + field_size
-                            + sizeof(commit_ts) + sizeof(bool);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::REPLICATION_REQUEST),
-            message_size,
-            table.tableID(),
-            table.partitionID());
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder.write_n_bytes(key, key_size);
-        table.serialize_value(encoder, value);
-        encoder << commit_ts << sync_redo;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+    template <class Encode>
+    static std::size_t send(MessageBuffers& buffers,
+                            HostId destination_host,
+                            WorkerId destination_worker,
+                            SundialMessage type,
+                            std::uint8_t table_id,
+                            std::uint16_t partition_id,
+                            Encode&& encode) {
+        auto message = buffers.make_direct_message(destination_host,
+                                                   destination_worker,
+                                                   static_cast<std::uint8_t>(type),
+                                                   table_id,
+                                                   partition_id);
+        std::string payload;
+        Encoder encoder(payload);
+        encode(encoder);
+        message.append_bytes(payload.data(), payload.size());
+        const auto size = message.size();
+        buffers.send_message(message);
+        return size;
     }
 };
 
 class SundialMessageHandler {
     using Transaction = SundialTransaction;
+    using Handler = std::function<void(const Message&, MessageBuffers&, ITable&, Transaction*)>;
 
   public:
-    static void search_request_handler(MessagePiece inputPiece,
-                                       Message& responseMessage,
+    static void search_request_handler(const Message& input,
+                                       MessageBuffers& buffers,
                                        ITable& table,
-                                       Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::SEARCH_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
+                                       Transaction*) {
+        check(input, SundialMessage::SEARCH_REQUEST, table);
+        auto payload = input.payload();
+        const auto key_size = table.key_size();
+        CHECK_EQ(payload.size(), key_size + sizeof(std::uint32_t));
+        const void* key = payload.data();
+        payload.remove_prefix(key_size);
+        std::uint32_t key_offset = 0;
+        Decoder decoder(payload);
+        decoder >> key_offset;
 
-        /*
-         * The structure of a read request: (primary key, read key offset)
-         * The structure of a read response: (value, tid, read key offset)
-         */
-
-        auto stringPiece = inputPiece.toStringPiece();
-        uint32_t key_offset;
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(key_offset));
-
-        // get row and offset
-        const void* key = stringPiece.data();
-        auto row = table.search(key);
-
-        stringPiece.remove_prefix(key_size);
-        star::Decoder dec(stringPiece);
-        dec >> key_offset;
-
-        DCHECK(dec.size() == 0);
-
-        // prepare response message header
-        auto message_size =
-            MessagePiece::get_header_size() + value_size + sizeof(uint64_t) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::SEARCH_RESPONSE),
-            message_size,
-            table_id,
-            partition_id);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-
-        // reserve size for read
-        responseMessage.data.append(value_size, 0);
-        void* dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
-        // read to message buffer
-        auto tid = SundialHelper::read(row, dest, value_size);
-
-        encoder << tid << key_offset;
-        responseMessage.flush();
+        std::string response_payload(table.value_size(), '\0');
+        const auto rwts = SundialHelper::read(table.search(key), response_payload.data(), table.value_size());
+        Encoder encoder(response_payload);
+        encoder << rwts.first << rwts.second << key_offset;
+        send_response_payload(input, buffers, SundialMessage::SEARCH_RESPONSE, table, response_payload);
     }
 
-    static void search_response_handler(MessagePiece inputPiece,
-                                        Message& responseMessage,
+    static void search_response_handler(const Message& input,
+                                        MessageBuffers&,
                                         ITable& table,
                                         Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::SEARCH_RESPONSE));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
-
-        /*
-         * The structure of a read response: (value, tid, read key offset)
-         */
-
-        uint64_t tid;
-        uint32_t key_offset;
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + value_size + sizeof(tid) + sizeof(key_offset));
-
-        StringPiece stringPiece = inputPiece.toStringPiece();
-        stringPiece.remove_prefix(value_size);
-        Decoder dec(stringPiece);
-        dec >> tid >> key_offset;
-
-        SundialRWKey& readKey = txn->readSet[key_offset];
-        dec = Decoder(inputPiece.toStringPiece());
-        dec.read_n_bytes(readKey.get_value(), value_size);
-        readKey.set_tid(tid);
-        txn->pendingResponses--;
-        txn->network_size += inputPiece.get_message_length();
+        check(input, SundialMessage::SEARCH_RESPONSE, table);
+        const auto value_size = table.value_size();
+        CHECK_EQ(input.payload().size(), value_size + sizeof(std::uint64_t) * 2 + sizeof(std::uint32_t));
+        auto payload = input.payload();
+        const void* value = payload.data();
+        payload.remove_prefix(value_size);
+        std::uint64_t wts = 0, rts = 0;
+        std::uint32_t key_offset = 0;
+        Decoder decoder(payload);
+        decoder >> wts >> rts >> key_offset;
+        auto& read_key = txn->readSet[key_offset];
+        std::memcpy(read_key.get_value(), value, value_size);
+        read_key.set_wts(wts);
+        read_key.set_rts(rts);
+        txn->commit_ts = std::max(txn->commit_ts, wts);
+        --txn->pendingResponses;
+        txn->network_size += input.size();
     }
 
-    static void read_validation_and_redo_request_handler(MessagePiece inputPiece,
-                                                         Message& responseMessage,
+    static void read_validation_and_redo_request_handler(const Message& input,
+                                                         MessageBuffers& buffers,
                                                          ITable& table,
                                                          Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::READ_VALIDATION_AND_REDO_REQUEST));
-        // std::size_t lsn = 0;
-        /*
-         * The structure of a read validation request: (primary key, read key
-         * offset, tid, last_validation) The structure of a read validation
-         * response: (success?, read key offset)
-         */
-
-        auto stringPiece = inputPiece.toStringPiece();
-        Decoder dec(stringPiece);
-        std::size_t validationReadSetSize;
-        std::size_t redoWriteSetSize;
-        uint64_t commit_ts;
-        dec >> validationReadSetSize;
-        dec >> commit_ts;
-
+        CHECK_EQ(input.message_type(),
+                 static_cast<std::uint8_t>(SundialMessage::READ_VALIDATION_AND_REDO_REQUEST));
+        auto decoder = input.decoder();
+        std::size_t validation_read_set_size = 0;
+        std::uint64_t commit_ts = 0;
+        decoder >> validation_read_set_size >> commit_ts;
         bool success = true;
-
-        for (size_t i = 0; i < validationReadSetSize; ++i) {
-            uint64_t tableId;
-            uint64_t partitionId;
-            dec >> tableId >> partitionId;
-            auto table = txn->getTable(tableId, partitionId);
-            std::size_t key_size;
-            uint64_t wts;
-            dec >> key_size;
-            DCHECK(key_size == table->key_size());
-            const void* key = dec.get_raw_ptr();
-            dec.remove_prefix(key_size);
-            dec >> wts;
-
-            auto row = table->search(key);
-            bool res = SundialHelper::renew_lease(row, wts, commit_ts);
-
-            if (res == false) { // renew_lease failed
+        for (std::size_t i = 0; i < validation_read_set_size; ++i) {
+            std::uint64_t table_id = 0, partition_id = 0;
+            std::size_t key_size = 0;
+            std::uint64_t wts = 0;
+            decoder >> table_id >> partition_id >> key_size;
+            auto* validation_table = txn->getTable(table_id, partition_id);
+            CHECK_EQ(key_size, validation_table->key_size());
+            const void* key = decoder.get_raw_ptr();
+            decoder.remove_prefix(key_size);
+            decoder >> wts;
+            if (!SundialHelper::renew_lease(validation_table->search(key), wts, commit_ts)) {
                 success = false;
             }
         }
 
-        dec >> redoWriteSetSize;
-
-        DCHECK(txn->get_logger());
-
+        std::size_t redo_write_set_size = 0;
+        decoder >> redo_write_set_size;
+        CHECK(txn->get_logger());
         std::string output;
-        for (size_t i = 0; i < redoWriteSetSize; ++i) {
-            uint64_t tableId;
-            uint64_t partitionId;
-            dec >> tableId >> partitionId;
-            auto table = txn->getTable(tableId, partitionId);
-            std::size_t key_size, value_size;
-            uint64_t tid;
-            dec >> key_size;
-            DCHECK(key_size == table->key_size());
-            const void* key = dec.get_raw_ptr();
-            dec.remove_prefix(key_size);
-            dec >> value_size;
-            DCHECK(value_size == table->value_size());
-            const void* value = dec.get_raw_ptr();
-            dec.remove_prefix(value_size);
-
-            std::ostringstream ss;
-            ss << tableId << partitionId << key_size << std::string((char*)key, key_size)
-               << value_size << std::string((char*)value, value_size);
-            output += ss.str();
+        for (std::size_t i = 0; i < redo_write_set_size; ++i) {
+            std::uint64_t table_id = 0, partition_id = 0;
+            std::size_t key_size = 0, value_size = 0;
+            decoder >> table_id >> partition_id >> key_size;
+            auto* redo_table = txn->getTable(table_id, partition_id);
+            CHECK_EQ(key_size, redo_table->key_size());
+            const void* key = decoder.get_raw_ptr();
+            decoder.remove_prefix(key_size);
+            decoder >> value_size;
+            CHECK_EQ(value_size, redo_table->value_size());
+            const void* value = decoder.get_raw_ptr();
+            decoder.remove_prefix(value_size);
+            std::ostringstream stream;
+            stream << table_id << partition_id << key_size
+                   << std::string(static_cast<const char*>(key), key_size) << value_size
+                   << std::string(static_cast<const char*>(value), value_size);
+            output += stream.str();
         }
+        CHECK_EQ(decoder.size(), 0);
 
-        DCHECK(dec.size() == 0);
-
-        // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(bool);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::READ_VALIDATION_AND_REDO_RESPONSE),
-            message_size,
-            0,
-            0);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-        encoder << success;
-
-        responseMessage.flush();
-
-        if (txn->get_logger()) {
-            // write the vote
-            std::ostringstream ss;
-            ss << success;
-            output += ss.str();
-            txn->get_logger()->write(output.c_str(), output.size(), true, txn->startTime);
-        }
-
-        if (txn->get_logger()) {
-            // sync the vote and redo
-            // On recovery, the txn is considered prepared only if all votes are
-            // true
-            // // passed all validation txn->get_logger()->sync(lsn, );
-        }
+        send_response(input, buffers, SundialMessage::READ_VALIDATION_AND_REDO_RESPONSE, table,
+                      [&](Encoder& encoder) { encoder << success; });
+        std::ostringstream vote;
+        vote << success;
+        output += vote.str();
+        txn->get_logger()->write(output.c_str(), output.size(), true, txn->startTime);
     }
 
-    static void read_validation_and_redo_response_handler(MessagePiece inputPiece,
-                                                          Message& responseMessage,
-                                                          ITable& table,
+    static void read_validation_and_redo_response_handler(const Message& input,
+                                                          MessageBuffers&,
+                                                          ITable&,
                                                           Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::READ_VALIDATION_AND_REDO_RESPONSE));
-
-        /*
-         * The structure of a read validation response: (success?, read key
-         * offset)
-         */
-
-        bool success;
-
-        Decoder dec(inputPiece.toStringPiece());
-
-        dec >> success;
-
-        txn->pendingResponses--;
-        txn->network_size += inputPiece.get_message_length();
-
-        if (!success) {
-            txn->abort_read_validation = true;
-        }
+        CHECK_EQ(input.message_type(),
+                 static_cast<std::uint8_t>(SundialMessage::READ_VALIDATION_AND_REDO_RESPONSE));
+        bool success = false;
+        auto decoder = input.decoder();
+        decoder >> success;
+        CHECK_EQ(decoder.size(), 0);
+        --txn->pendingResponses;
+        txn->network_size += input.size();
+        if (!success) txn->abort_read_validation = true;
     }
 
-    static void write_request_handler(MessagePiece inputPiece,
-                                      Message& responseMessage,
+    static void write_request_handler(const Message& input,
+                                      MessageBuffers& buffers,
                                       ITable& table,
                                       Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::WRITE_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto field_size = table.field_size();
-
-        /*
-         * The structure of a write request: (commit_tid, persist_commit_record,
-         * primary key, field value) The structure of a write response: ()
-         */
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(uint64_t) + sizeof(uint64_t)
-                      + sizeof(bool) + key_size + field_size);
-
-        Decoder dec(inputPiece.toStringPiece());
-        uint64_t commit_ts;
-        uint64_t transaction_id;
-        bool persist_commit_record;
-        dec >> commit_ts >> transaction_id >> persist_commit_record;
-        auto stringPiece = dec.bytes;
-
-        const void* key = stringPiece.data();
-        stringPiece.remove_prefix(key_size);
-        const void* value = stringPiece.data();
-        auto row = table.search(key);
-        SundialHelper::update(row, value, field_size, commit_ts, transaction_id);
-
-        // prepare response message header
-        auto message_size = MessagePiece::get_header_size();
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::WRITE_RESPONSE),
-            message_size,
-            table_id,
-            partition_id);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-        responseMessage.flush();
-        responseMessage.set_gen_time(Time::now());
+        check(input, SundialMessage::WRITE_REQUEST, table);
+        auto decoder = input.decoder();
+        std::uint64_t commit_ts = 0, transaction_id = 0;
+        bool persist_commit_record = false;
+        decoder >> commit_ts >> transaction_id >> persist_commit_record;
+        const void* key = decoder.get_raw_ptr();
+        decoder.remove_prefix(table.key_size());
+        CHECK_EQ(decoder.size(), table.field_size());
+        SundialHelper::update(table.search(key), decoder.get_raw_ptr(), table.field_size(), commit_ts, transaction_id);
+        send_response_payload(input, buffers, SundialMessage::WRITE_RESPONSE, table, std::string{});
 
         if (persist_commit_record) {
-            DCHECK(txn->get_logger());
-            std::ostringstream ss;
-            ss << commit_ts << true;
-            auto output = ss.str();
-            auto lsn =
-                txn->get_logger()->write(output.c_str(), output.size(), false, txn->startTime);
-            // txn->get_logger()->sync(lsn, );
+            CHECK(txn->get_logger());
+            std::ostringstream stream;
+            stream << commit_ts << true;
+            const auto output = stream.str();
+            txn->get_logger()->write(output.c_str(), output.size(), false, txn->startTime);
         }
     }
 
-    static void write_response_handler(MessagePiece inputPiece,
-                                       Message& responseMessage,
+    static void write_response_handler(const Message& input,
+                                       MessageBuffers&,
                                        ITable& table,
                                        Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::WRITE_RESPONSE));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-
-        /*
-         * The structure of a write response: ()
-         */
-
-        txn->pendingResponses--;
-        txn->network_size += inputPiece.get_message_length();
+        check(input, SundialMessage::WRITE_RESPONSE, table);
+        CHECK_EQ(input.payload().size(), 0);
+        --txn->pendingResponses;
+        txn->network_size += input.size();
     }
 
-    static void replication_request_handler(MessagePiece inputPiece,
-                                            Message& responseMessage,
-                                            ITable& table,
-                                            Transaction* txn) {
+    static void replication_request_handler(const Message&,
+                                            MessageBuffers&,
+                                            ITable&,
+                                            Transaction*) {
         CHECK(0);
     }
 
-    static void replication_response_handler(MessagePiece inputPiece,
-                                             Message& responseMessage,
-                                             ITable& table,
-                                             Transaction* txn) {
+    static void replication_response_handler(const Message&,
+                                             MessageBuffers&,
+                                             ITable&,
+                                             Transaction*) {
         CHECK(0);
     }
 
-    static void read_request_handler(MessagePiece inputPiece,
-                                     Message& responseMessage,
+    static void read_request_handler(const Message& input,
+                                     MessageBuffers& buffers,
                                      ITable& table,
-                                     Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::READ_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
+                                     Transaction*) {
+        check(input, SundialMessage::READ_REQUEST, table);
+        auto payload = input.payload();
+        const auto key_size = table.key_size();
+        CHECK_EQ(payload.size(), key_size + sizeof(std::uint64_t) + sizeof(bool) + sizeof(std::uint32_t));
+        const void* key = payload.data();
+        payload.remove_prefix(key_size);
+        std::uint64_t transaction_id = 0;
+        bool write_lock = false;
+        std::uint32_t key_offset = 0;
+        Decoder decoder(payload);
+        decoder >> transaction_id >> write_lock >> key_offset;
+        CHECK_EQ(decoder.size(), 0);
 
-        /*
-         * The structure of a read request: (primary key, read key offset)
-         * The structure of a read response: (value, rts, wts, read key offset)
-         */
-
-        auto stringPiece = inputPiece.toStringPiece();
-        bool write_lock;
-        uint32_t key_offset;
-        uint64_t transaction_id;
-        uint64_t rts, wts;
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                      + sizeof(write_lock) + sizeof(key_offset));
-
-        // get row and offset
-        const void* key = stringPiece.data();
         auto row = table.search(key);
-
-        stringPiece.remove_prefix(key_size);
-        star::Decoder dec(stringPiece);
-        dec >> transaction_id >> write_lock >> key_offset;
-
-        DCHECK(dec.size() == 0);
-
-        // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + value_size + sizeof(bool)
-                            + sizeof(bool) + sizeof(rts) + sizeof(wts) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::READ_RESPONSE),
-            message_size,
-            table_id,
-            partition_id);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-
-        // reserve size for read
         bool success = true;
-        std::pair<uint64_t, uint64_t> rwts;
-        if (write_lock) {
-            success = SundialHelper::write_lock(row, rwts, transaction_id);
-        }
+        std::pair<std::uint64_t, std::uint64_t> locked_rwts;
+        if (write_lock) success = SundialHelper::write_lock(row, locked_rwts, transaction_id);
 
-        responseMessage.data.append(value_size, 0);
-        void* dest = &responseMessage.data[0] + responseMessage.data.size() - value_size;
-        // read to message buffer
-        auto read_rwts = SundialHelper::read(row, dest, value_size);
-        if (success && write_lock) {
-            DCHECK(read_rwts == rwts);
-        }
+        std::string response_payload(table.value_size(), '\0');
+        const auto read_rwts = SundialHelper::read(row, response_payload.data(), table.value_size());
+        if (success && write_lock) CHECK(read_rwts == locked_rwts);
+        Encoder encoder(response_payload);
         encoder << success << write_lock << read_rwts.first << read_rwts.second << key_offset;
-
-        responseMessage.flush();
+        send_response_payload(input, buffers, SundialMessage::READ_RESPONSE, table, response_payload);
     }
 
-    static void read_response_handler(MessagePiece inputPiece,
-                                      Message& responseMessage,
+    static void read_response_handler(const Message& input,
+                                      MessageBuffers&,
                                       ITable& table,
                                       Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::READ_RESPONSE));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
+        check(input, SundialMessage::READ_RESPONSE, table);
+        const auto value_size = table.value_size();
+        CHECK_EQ(input.payload().size(),
+                 value_size + sizeof(bool) + sizeof(bool) + sizeof(std::uint64_t) * 2
+                     + sizeof(std::uint32_t));
+        auto payload = input.payload();
+        const void* value = payload.data();
+        payload.remove_prefix(value_size);
+        bool success = false, write_lock = false;
+        std::uint64_t wts = 0, rts = 0;
+        std::uint32_t key_offset = 0;
+        Decoder decoder(payload);
+        decoder >> success >> write_lock >> wts >> rts >> key_offset;
+        CHECK_EQ(decoder.size(), 0);
 
-        /*
-         * The structure of a read request: (primary key, transaction_id,
-         * write-lock key offset in the write-set) The structure of a read
-         * response: (success, rts, wts, write-lock key offset in the write-set)
-         */
-
-        auto stringPiece = inputPiece.toStringPiece();
-        uint32_t key_offset;
-        uint64_t rts, wts;
-        bool write_lock, success;
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + value_size + sizeof(write_lock)
-                      + sizeof(success) + sizeof(wts) + sizeof(rts) + sizeof(key_offset));
-
-        stringPiece.remove_prefix(value_size);
-        Decoder dec(stringPiece);
-        dec >> success >> write_lock >> wts >> rts >> key_offset;
-
-        SundialRWKey& readKey = txn->readSet[key_offset];
-        dec = Decoder(inputPiece.toStringPiece());
-        dec.read_n_bytes(readKey.get_value(), value_size);
-
-        DCHECK(dec.size()
-               == sizeof(success) + sizeof(write_lock) + sizeof(wts) + sizeof(rts)
-                      + sizeof(key_offset));
-        txn->pendingResponses--;
-
-        if (write_lock == false) {
-            DCHECK(success == true);
-            readKey.set_wts(wts);
-            readKey.set_rts(rts);
+        auto& read_key = txn->readSet[key_offset];
+        std::memcpy(read_key.get_value(), value, value_size);
+        --txn->pendingResponses;
+        if (!write_lock) {
+            CHECK(success);
+            read_key.set_wts(wts);
+            read_key.set_rts(rts);
             txn->commit_ts = std::max(txn->commit_ts, wts);
+        } else if (!success) {
+            txn->abort_lock = true;
         } else {
-            if (success == false) {
-                txn->abort_lock = true;
-            } else {
-                readKey.set_wts(wts);
-                readKey.set_rts(rts);
-                readKey.set_write_lock_bit();
-                txn->commit_ts = std::max(txn->commit_ts, wts);
-            }
+            read_key.set_wts(wts);
+            read_key.set_rts(rts);
+            read_key.set_write_lock_bit();
+            txn->commit_ts = std::max(txn->commit_ts, wts);
         }
     }
 
-    static void write_lock_request_handler(MessagePiece inputPiece,
-                                           Message& responseMessage,
+    static void write_lock_request_handler(const Message& input,
+                                           MessageBuffers& buffers,
                                            ITable& table,
-                                           Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::WRITE_LOCK_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
+                                           Transaction*) {
+        check(input, SundialMessage::WRITE_LOCK_REQUEST, table);
+        auto payload = input.payload();
+        const auto key_size = table.key_size();
+        CHECK_EQ(payload.size(), key_size + sizeof(std::uint64_t) + sizeof(std::uint32_t));
+        const void* key = payload.data();
+        payload.remove_prefix(key_size);
+        std::uint64_t transaction_id = 0;
+        std::uint32_t key_offset = 0;
+        Decoder decoder(payload);
+        decoder >> transaction_id >> key_offset;
+        CHECK_EQ(decoder.size(), 0);
 
-        /*
-         * The structure of a read request: (primary key, transaction_id,
-         * write-lock key offset in the write-set) The structure of a read
-         * response: (success, rts, wts, write-lock key offset in the write-set)
-         */
-
-        auto stringPiece = inputPiece.toStringPiece();
-        uint32_t key_offset;
-        uint64_t rts, wts;
-        uint64_t transaction_id;
-        bool success = false;
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                      + sizeof(key_offset));
-
-        // get row and offset
-        const void* key = stringPiece.data();
-        auto row = table.search(key);
-
-        stringPiece.remove_prefix(key_size);
-        star::Decoder dec(stringPiece);
-        dec >> transaction_id >> key_offset;
-
-        DCHECK(dec.size() == 0);
-
-        // prepare response message header
-        auto message_size = MessagePiece::get_header_size() + sizeof(success) + sizeof(rts)
-                            + sizeof(wts) + sizeof(key_offset);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(SundialMessage::WRITE_LOCK_RESPONSE),
-            message_size,
-            table_id,
-            partition_id);
-
-        star::Encoder encoder(responseMessage.data);
-        encoder << message_piece_header;
-
-        std::pair<uint64_t, uint64_t> rwts;
-        success = SundialHelper::write_lock(row, rwts, transaction_id);
-
-        encoder << success << rwts.first << rwts.second << key_offset;
-        responseMessage.flush();
+        std::pair<std::uint64_t, std::uint64_t> rwts;
+        const bool success = SundialHelper::write_lock(table.search(key), rwts, transaction_id);
+        send_response(input, buffers, SundialMessage::WRITE_LOCK_RESPONSE, table, [&](Encoder& encoder) {
+            encoder << success << rwts.first << rwts.second << key_offset;
+        });
     }
 
-    static void write_lock_response_handler(MessagePiece inputPiece,
-                                            Message& responseMessage,
+    static void write_lock_response_handler(const Message& input,
+                                            MessageBuffers&,
                                             ITable& table,
                                             Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::WRITE_LOCK_RESPONSE));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
+        check(input, SundialMessage::WRITE_LOCK_RESPONSE, table);
+        bool success = false;
+        std::uint64_t wts = 0, rts = 0;
+        std::uint32_t key_offset = 0;
+        auto decoder = input.decoder();
+        decoder >> success >> wts >> rts >> key_offset;
+        CHECK_EQ(decoder.size(), 0);
+        --txn->pendingResponses;
 
-        /*
-         * The structure of a read request: (primary key, transaction_id,
-         * write-lock key offset in the write-set) The structure of a read
-         * response: (success, rts, wts, write-lock key offset in the write-set)
-         */
-
-        auto stringPiece = inputPiece.toStringPiece();
-        uint32_t key_offset;
-        uint64_t rts, wts;
-        bool success;
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + sizeof(success) + sizeof(wts) + sizeof(rts)
-                      + sizeof(key_offset));
-
-        // get row and offset
-        star::Decoder dec(stringPiece);
-        dec >> success >> wts >> rts >> key_offset;
-
-        DCHECK(dec.size() == 0);
-        txn->pendingResponses--;
-
-        auto read_set_offset = txn->writeSet[key_offset].get_read_set_pos();
-        if (success == false
-            || (read_set_offset != -1 && txn->readSet[read_set_offset].get_wts() != wts)) {
+        const auto read_set_offset = txn->writeSet[key_offset].get_read_set_pos();
+        if (!success || (read_set_offset != -1 && txn->readSet[read_set_offset].get_wts() != wts)) {
             txn->abort_lock = true;
         } else {
             txn->commit_ts = std::max(txn->commit_ts, rts + 1);
@@ -830,63 +481,74 @@ class SundialMessageHandler {
         }
     }
 
-    static void unlock_request_handler(MessagePiece inputPiece,
-                                       Message& responseMessage,
+    static void unlock_request_handler(const Message& input,
+                                       MessageBuffers&,
                                        ITable& table,
-                                       Transaction* txn) {
-        DCHECK(inputPiece.get_message_type()
-               == static_cast<uint32_t>(SundialMessage::UNLOCK_REQUEST));
-        auto table_id = inputPiece.get_table_id();
-        auto partition_id = inputPiece.get_partition_id();
-        DCHECK(table_id == table.tableID());
-        DCHECK(partition_id == table.partitionID());
-        auto key_size = table.key_size();
-        auto value_size = table.value_size();
-
-        /*
-         * The structure of a unlock request: (primary key, transaction_id,
-         * write key offset)
-         */
-
-        auto stringPiece = inputPiece.toStringPiece();
-        uint32_t key_offset;
-        uint64_t transaction_id;
-
-        DCHECK(inputPiece.get_message_length()
-               == MessagePiece::get_header_size() + key_size + sizeof(transaction_id)
-                      + sizeof(key_offset));
-
-        // get row and offset
-        const void* key = stringPiece.data();
-        auto row = table.search(key);
-
-        stringPiece.remove_prefix(key_size);
-        star::Decoder dec(stringPiece);
-        dec >> transaction_id >> key_offset;
-
-        DCHECK(dec.size() == 0);
-
-        SundialHelper::unlock(row, transaction_id);
+                                       Transaction*) {
+        check(input, SundialMessage::UNLOCK_REQUEST, table);
+        auto payload = input.payload();
+        const auto key_size = table.key_size();
+        CHECK_EQ(payload.size(), key_size + sizeof(std::uint64_t) + sizeof(std::uint32_t));
+        const void* key = payload.data();
+        payload.remove_prefix(key_size);
+        std::uint64_t transaction_id = 0;
+        std::uint32_t key_offset = 0;
+        Decoder decoder(payload);
+        decoder >> transaction_id >> key_offset;
+        CHECK_EQ(decoder.size(), 0);
+        SundialHelper::unlock(table.search(key), transaction_id);
     }
 
-    static std::vector<std::function<void(MessagePiece, Message&, ITable&, Transaction*)>>
-    get_message_handlers() {
-        std::vector<std::function<void(MessagePiece, Message&, ITable&, Transaction*)>> v;
-        v.resize(static_cast<int>(ControlMessage::NFIELDS));
-        v.push_back(search_request_handler);
-        v.push_back(search_response_handler);
-        v.push_back(read_validation_and_redo_request_handler);
-        v.push_back(read_validation_and_redo_response_handler);
-        v.push_back(write_request_handler);
-        v.push_back(write_response_handler);
-        v.push_back(replication_request_handler);
-        v.push_back(replication_response_handler);
-        v.push_back(read_request_handler);
-        v.push_back(read_response_handler);
-        v.push_back(write_lock_request_handler);
-        v.push_back(write_lock_response_handler);
-        v.push_back(unlock_request_handler);
-        return v;
+    static std::vector<Handler> get_message_handlers() {
+        std::vector<Handler> handlers(static_cast<std::size_t>(ControlMessage::NFIELDS));
+        handlers.push_back(search_request_handler);
+        handlers.push_back(search_response_handler);
+        handlers.push_back(read_validation_and_redo_request_handler);
+        handlers.push_back(read_validation_and_redo_response_handler);
+        handlers.push_back(write_request_handler);
+        handlers.push_back(write_response_handler);
+        handlers.push_back(replication_request_handler);
+        handlers.push_back(replication_response_handler);
+        handlers.push_back(read_request_handler);
+        handlers.push_back(read_response_handler);
+        handlers.push_back(write_lock_request_handler);
+        handlers.push_back(write_lock_response_handler);
+        handlers.push_back(unlock_request_handler);
+        return handlers;
+    }
+
+  private:
+    static void check(const Message& input, SundialMessage type, ITable& table) {
+        CHECK_EQ(input.message_type(), static_cast<std::uint8_t>(type));
+        CHECK_EQ(input.table_id(), table.tableID());
+        CHECK_EQ(input.partition_id(), table.partitionID());
+    }
+
+    static void send_response_payload(const Message& input,
+                                      MessageBuffers& buffers,
+                                      SundialMessage type,
+                                      ITable& table,
+                                      const std::string& payload) {
+        auto response = buffers.make_direct_message(input.source_host_id(),
+                                                    input.source_worker_id(),
+                                                    static_cast<std::uint8_t>(type),
+                                                    table.tableID(),
+                                                    table.partitionID());
+        response.append_bytes(payload.data(), payload.size());
+        buffers.send_message(response);
+    }
+
+    template <class Encode>
+    static void send_response(const Message& input,
+                              MessageBuffers& buffers,
+                              SundialMessage type,
+                              ITable& table,
+                              Encode&& encode) {
+        std::string payload;
+        Encoder encoder(payload);
+        encode(encoder);
+        send_response_payload(input, buffers, type, table, payload);
     }
 };
+
 } // namespace star

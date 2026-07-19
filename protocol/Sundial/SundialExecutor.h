@@ -87,13 +87,14 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
             } else {
                 ITable* table = this->db.find_table(table_id, partition_id);
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
-                txn.network_size +=
-                    MessageFactoryType::new_read_message(*(this->messages[coordinatorID]),
-                                                         *table,
-                                                         key,
-                                                         txn.transaction_id,
-                                                         write_lock,
-                                                         key_offset);
+                txn.network_size += MessageFactoryType::new_read_message(this->message_buffers,
+                                                                         coordinatorID,
+                                                                         this->message_buffers.worker_id(),
+                                                                         *table,
+                                                                         key,
+                                                                         txn.transaction_id,
+                                                                         write_lock,
+                                                                         key_offset);
                 txn.pendingResponses++;
                 txn.distributed_transaction = true;
             }
@@ -236,7 +237,6 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
         };
 
         txn.remote_request_handler = [this](std::size_t) { return this->process_request(); };
-        txn.message_flusher = [this]() { this->flush_messages(); };
         txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
             return this->db.find_table(tableId, partitionId);
         };

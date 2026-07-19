@@ -62,12 +62,6 @@ void setup_context(star::ycsb::Context& context) {
     }
 }
 
-void check_context(star::ycsb::Context& context) {
-    // CXL transport supports single consumer only
-    if (context.use_cxl_transport == true)
-        DCHECK(context.io_thread_num == 1);
-}
-
 int main(int argc, char* argv[]) {
     google::InitGoogleLogging(argv[0]);
     google::InstallFailureSignalHandler();
@@ -75,8 +69,6 @@ int main(int argc, char* argv[]) {
 
     star::ycsb::Context context;
     setup_context(context);
-
-    check_context(context);
 
     // init cxlalloc
     star::init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2, context.worker_num + context.io_thread_num, context.coordinator_num,

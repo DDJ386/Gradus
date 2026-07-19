@@ -1,96 +1,76 @@
-//
-// Created by Yi Lu on 9/6/18.
-//
-
 #pragma once
 
-#include "common/Encoder.h"
-#include "common/Message.h"
-#include "common/MessagePiece.h"
+#include "common/MessageBuffers.h"
+
+#include <cstdint>
 
 namespace star {
 
-enum class ControlMessage { STATISTICS, SIGNAL, ACK, STOP, NFIELDS };
+enum class ControlMessage : std::uint8_t { STATISTICS, SIGNAL, ACK, STOP, NFIELDS };
 
 class ControlMessageFactory {
   public:
-    static std::size_t new_statistics_message(Message& message,
-                                              int coordinator_id,
-                                              double commit,
-                                              uint64_t size_index_usage,
-                                              uint64_t size_metadata_usage,
-                                              uint64_t size_data_usgae,
-                                              uint64_t size_transport_usage,
-                                              uint64_t size_misc_usage,
-                                              uint64_t size_hwcc_usage) {
-        /*
-         * The structure of a statistics message: (statistics value : double)
-         *
-         */
-
-        // the message is not associated with a table or a partition, use 0.
-        auto message_size =
-            MessagePiece::get_header_size() + sizeof(coordinator_id) + sizeof(commit)
-            + sizeof(size_index_usage) + sizeof(size_metadata_usage) + sizeof(size_data_usgae)
-            + sizeof(size_transport_usage) + sizeof(size_misc_usage) + sizeof(size_hwcc_usage);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(ControlMessage::STATISTICS), message_size, 0, 0);
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder << coordinator_id << commit << size_index_usage << size_metadata_usage
-                << size_data_usgae << size_transport_usage << size_misc_usage << size_hwcc_usage;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+    static void new_statistics_message(MessageBuffers& buffers,
+                                       HostId destination_host,
+                                       WorkerId destination_worker,
+                                       int coordinator_id,
+                                       double commit,
+                                       std::uint64_t size_index_usage,
+                                       std::uint64_t size_metadata_usage,
+                                       std::uint64_t size_data_usage,
+                                       std::uint64_t size_transport_usage,
+                                       std::uint64_t size_misc_usage,
+                                       std::uint64_t size_hwcc_usage) {
+        auto message = direct_message(
+            buffers, destination_host, destination_worker, ControlMessage::STATISTICS);
+        append(message, coordinator_id);
+        append(message, commit);
+        append(message, size_index_usage);
+        append(message, size_metadata_usage);
+        append(message, size_data_usage);
+        append(message, size_transport_usage);
+        append(message, size_misc_usage);
+        append(message, size_hwcc_usage);
+        buffers.send_message(message);
     }
 
-    static std::size_t new_signal_message(Message& message, uint32_t value) {
-        /*
-         * The structure of a signal message: (signal value : uint32_t)
-         */
-
-        // the message is not associated with a table or a partition, use 0.
-        auto message_size = MessagePiece::get_header_size() + sizeof(uint32_t);
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(ControlMessage::SIGNAL), message_size, 0, 0);
-
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        encoder << value;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+    static void new_signal_message(MessageBuffers& buffers,
+                                   HostId destination_host,
+                                   WorkerId destination_worker,
+                                   std::uint32_t value) {
+        auto message = direct_message(buffers, destination_host, destination_worker, ControlMessage::SIGNAL);
+        append(message, value);
+        buffers.send_message(message);
     }
 
-    static std::size_t new_ack_message(Message& message) {
-        /*
-         * The structure of an ack message: ()
-         */
-
-        auto message_size = MessagePiece::get_header_size();
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(ControlMessage::ACK), message_size, 0, 0);
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+    static void new_ack_message(MessageBuffers& buffers,
+                                HostId destination_host,
+                                WorkerId destination_worker) {
+        auto message = direct_message(buffers, destination_host, destination_worker, ControlMessage::ACK);
+        buffers.send_message(message);
     }
 
-    static std::size_t new_stop_message(Message& message) {
-        /*
-         * The structure of a stop message: ()
-         */
+    static void new_stop_message(MessageBuffers& buffers,
+                                 HostId destination_host,
+                                 WorkerId destination_worker) {
+        auto message = direct_message(buffers, destination_host, destination_worker, ControlMessage::STOP);
+        buffers.send_message(message);
+    }
 
-        auto message_size = MessagePiece::get_header_size();
-        auto message_piece_header = MessagePiece::construct_message_piece_header(
-            static_cast<uint32_t>(ControlMessage::STOP), message_size, 0, 0);
-        Encoder encoder(message.data);
-        encoder << message_piece_header;
-        message.flush();
-        message.set_gen_time(Time::now());
-        return message_size;
+  private:
+    static Message direct_message(MessageBuffers& buffers,
+                                  HostId destination_host,
+                                  WorkerId destination_worker,
+                                  ControlMessage type) {
+        return buffers.make_direct_message(destination_host,
+                                           destination_worker,
+                                           static_cast<std::uint8_t>(type),
+                                           0,
+                                           0);
+    }
+
+    template <class T> static void append(Message& message, const T& value) {
+        message.append_bytes(&value, sizeof(value));
     }
 };
 

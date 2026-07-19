@@ -5,6 +5,7 @@
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccRWKey.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
+#include "tests/MessageBuffersFixture.h"
 
 #if defined(__clang__)
 #pragma clang diagnostic push
@@ -129,15 +130,17 @@ void test_read_response_for_update_does_not_lock_row() {
     auto* cxl_value = static_cast<int*>(cxlalloc_malloc(sizeof(int)));
     *cxl_value = 42;
 
+    star::test::MessageBuffersTopology topology(2);
+    auto sender = topology.make_endpoint(0);
+    auto receiver = topology.make_endpoint(1);
+    (void)star::GradusHotOccColdOccMessageFactory::new_read_response_message(
+        *sender, 1, 0, table, true, 11, star::cxl_pointer_to_offset(cxl_value), 0);
+    CHECK_EQ(receiver->drain_public_buffer(1), 1);
     star::Message response;
-    (void)star::GradusHotOccColdOccMessageFactory::new_read_response_message(response, table, true, 11,
-                                                                             star::cxl_pointer_to_offset(cxl_value), 0);
-
-    std::vector<std::unique_ptr<star::Message>> messages;
-    messages.emplace_back(std::make_unique<star::Message>());
+    CHECK(receiver->try_receive(response));
     auto handler = star::GradusHotOccColdOccMessageHandler::get_message_handlers()[static_cast<int>(
         star::GradusHotOccColdOccMessage::READ_RESPONSE)];
-    handler(*response.begin(), messages, 0, table, &txn);
+    handler(response, *receiver, table, &txn);
 
     CHECK(txn.pendingResponses == 0);
     CHECK(!txn.has_abort_source());

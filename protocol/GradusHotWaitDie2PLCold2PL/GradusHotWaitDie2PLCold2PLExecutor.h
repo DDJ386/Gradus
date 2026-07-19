@@ -55,11 +55,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
           partitioner(
               PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num)),
           random(reinterpret_cast<uint64_t>(this)), protocol(db, context, *partitioner),
-          workload(coordinator_id, db, random, *partitioner) {
-        for (auto i = 0u; i < context.coordinator_num; i++) {
-            messages.emplace_back(std::make_unique<Message>());
-            init_message(messages[i].get(), i);
-        }
+          workload(coordinator_id, db, random, *partitioner), message_buffers(context.message_buffers[id]) {
 
         messageHandlers = MessageHandlerType::get_message_handlers();
         message_stats.resize(messageHandlers.size(), 0);
@@ -217,7 +213,8 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                            << ", pendingResponses: " << txn.pendingResponses;
                 txn.scanSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_scan_request_message(
-                    *(this->messages[coordinatorID]), *table, min_key, max_key, limit, key_offset);
+                    this->message_buffers, coordinatorID, this->message_buffers.worker_id(), *table,
+                    min_key, max_key, limit, key_offset);
                 txn.distributed_transaction = true;
                 return true;
             }
@@ -276,7 +273,6 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
             return false;
         };
         txn.remote_request_handler = [this](std::size_t) { return this->process_request(); };
-        txn.message_flusher = [this]() { this->flush_messages(); };
         txn.get_table = [this](std::size_t tableId, std::size_t partitionId) {
             return this->db.find_table(tableId, partitionId);
         };
@@ -456,9 +452,10 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                     std::size_t owner = lmeta.get_owner();
                     CHECK(owner != coordinator_id);
                     lmeta.set_pending(1);
-                    Message& requestMessage = *(messages[owner]);
                     txn.network_size += GradusHotWaitDie2PLCold2PLMessageFactory::new_invalidate_request_message(
-                        requestMessage, *table, key, GradusHotWaitDie2PLCold2PLRequestType::READ_WRITE, &lmeta, coordinator_id, key_offset);
+                        message_buffers, owner, message_buffers.worker_id(), *table, key,
+                        GradusHotWaitDie2PLCold2PLRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
+                        message_buffers.worker_id(), key_offset);
                     txn.distributed_transaction = true;
                     return true;
                 }
@@ -469,9 +466,10 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                         continue;
                     }
                     pending += 1;
-                    Message& requestMessage = *(messages[node_id]);
                     txn.network_size += GradusHotWaitDie2PLCold2PLMessageFactory::new_invalidate_request_message(
-                        requestMessage, *table, key, GradusHotWaitDie2PLCold2PLRequestType::READ_WRITE, &lmeta, coordinator_id, key_offset);
+                        message_buffers, node_id, message_buffers.worker_id(), *table, key,
+                        GradusHotWaitDie2PLCold2PLRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
+                        message_buffers.worker_id(), key_offset);
                 }
                 CHECK(pending > 0);
                 lmeta.set_pending(pending);
@@ -532,10 +530,11 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                        << ", pendingResponses: " << txn.pendingResponses;
 
             lmeta.set_pending(1);
-            Message& requesetMessage = *(messages[coordinatorID]);
             read_key.set_hotset_sample_bit();
             txn.network_size += MessageFactoryType::new_invalidate_request_message(
-                requesetMessage, *table, key, GradusHotWaitDie2PLCold2PLRequestType::READ, &lmeta, this->coordinator_id, key_offset);
+                message_buffers, coordinatorID, message_buffers.worker_id(), *table, key,
+                GradusHotWaitDie2PLCold2PLRequestType::READ, &lmeta, message_buffers.host_id(),
+                message_buffers.worker_id(), key_offset);
 
             txn.distributed_transaction = true;
             return true;
@@ -599,7 +598,8 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                 txn.readSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_read_request_message(
-                    *(this->messages[coordinatorID]), *table, key, key_offset, lock_for_write);
+                    this->message_buffers, coordinatorID, this->message_buffers.worker_id(), *table,
+                    key, key_offset, lock_for_write);
 
                 txn.pendingResponses++;
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
@@ -614,8 +614,9 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
             txn.readSet[key_offset].set_hotset_sample_bit();
             auto& read_key = txn.readSet[key_offset];
             const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
-            txn.network_size += MessageFactoryType::new_read_request_message(*(this->messages[coordinatorID]), *table,
-                                                                             key, key_offset, lock_for_write);
+            txn.network_size += MessageFactoryType::new_read_request_message(
+                this->message_buffers, coordinatorID, this->message_buffers.worker_id(), *table,
+                key, key_offset, lock_for_write);
 
             txn.pendingResponses++;
             DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
@@ -678,7 +679,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                                           .count();
             auto result = transaction->execute(id);
             if (result == TransactionResult::READY_TO_COMMIT) {
-                bool commit = protocol.commit(*transaction, messages);
+                bool commit = protocol.commit(*transaction, message_buffers);
                 n_network_size.fetch_add(transaction->network_size);
                 if (commit) {
                     // for correctness test
@@ -713,12 +714,12 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                     retry_transaction = true;
                 }
             } else if (result == TransactionResult::ABORT_NORETRY) {
-                protocol.abort(*transaction, messages);
+                protocol.abort(*transaction, message_buffers);
                 n_abort_no_retry.fetch_add(1);
                 retry_transaction = false;
             } else {
                 CHECK(result == TransactionResult::ABORT);
-                protocol.abort(*transaction, messages);
+                protocol.abort(*transaction, message_buffers);
                 record_abort(*transaction);
 
                 if (context.sleep_on_retry) {
@@ -888,85 +889,22 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
         }
     }
 
-    void push_message(Message* message) override { in_queue.push(message); }
-
-    void push_replica_message(Message* message) override { CHECK(false); }
-
-    Message* pop_message() override {
-        if (out_queue.empty())
-            return nullptr;
-
-        Message* message = out_queue.front();
-
-        bool ok = out_queue.pop();
-        CHECK(ok);
-
-        return message;
-    }
-
     std::size_t process_request() {
         std::size_t size = 0;
-
-        if (transaction == nullptr) {
-            return 0;
-        }
-
-        ScopedTimer request_timer([this](uint64_t us) { transaction->record_handle_request_time(us); });
-
-        while (!in_queue.empty()) {
-            // size++;
-            std::unique_ptr<Message> message(in_queue.front());
-            CHECK(message != nullptr);
-            bool ok = in_queue.pop();
-            CHECK(ok);
-
-            for (auto it = message->begin(); it != message->end(); it++) {
-                MessagePiece messagePiece = *it;
-                auto type = messagePiece.get_message_type();
-                CHECK(type < messageHandlers.size());
-                ITable* table = db.find_table(messagePiece.get_table_id(), messagePiece.get_partition_id());
-                CHECK(table != nullptr) << "Table not found for table_id: " << messagePiece.get_table_id()
-                                        << ", partition_id: " << messagePiece.get_partition_id();
-                DLOG(INFO) << "Processing message of type " << type;
-                messageHandlers[type](messagePiece, messages, message->get_source_node_id(), *table, transaction.get());
-                message_stats[type]++;
-                message_sizes[type] += messagePiece.get_message_length();
-            }
-
-            size += message->get_message_count();
-            flush_messages();
+        if (transaction == nullptr) return 0;
+        message_buffers.drain_public_buffer(16);
+        Message message;
+        while (message_buffers.try_receive(message)) {
+            const auto type = message.message_type();
+            CHECK(type < messageHandlers.size());
+            ITable* table = db.find_table(message.table_id(), message.partition_id());
+            CHECK(table != nullptr);
+            messageHandlers[type](message, message_buffers, *table, transaction.get());
+            message_stats[type]++;
+            message_sizes[type] += message.size();
+            ++size;
         }
         return size;
-    }
-
-    void flush_messages() {
-        for (auto i = 0u; i < messages.size(); i++) {
-            if (i == coordinator_id) {
-                continue;
-            }
-
-            if (messages[i]->get_message_count() == 0) {
-                continue;
-            }
-
-            if (context.use_output_thread == true) {
-                out_queue.push(messages[i].release());
-                // message is reclaimed by the output thread
-            } else {
-                context.cxl_transport->send(messages[i].get());
-                // must reclaim the message here - otherwise memory leakage
-                // would occur we do it by not releasing it
-            }
-
-            messages[i] = std::make_unique<Message>();
-            init_message(messages[i].get(), i);
-        }
-    }
-
-    void init_message(Message* message, std::size_t dest_node_id) {
-        message->set_source_node_id(coordinator_id);
-        message->set_dest_node_id(dest_node_id);
-        message->set_worker_id(id);
     }
 
   public:
@@ -978,15 +916,9 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
     ProtocolType protocol;
     WorkloadType workload;
     std::unique_ptr<TransactionType> transaction;
-    std::vector<std::unique_ptr<Message>> messages;
+    MessageBuffers& message_buffers;
     WALLogger* logger = nullptr;
-
-    alignas(64) LockfreeQueue<Message*> in_queue;
-    alignas(64) LockfreeQueue<Message*> out_queue;
-
-    std::vector<std::function<void(MessagePiece, std::vector<std::unique_ptr<Message>>&, std::size_t, ITable&,
-                                   TransactionType*)>>
-        messageHandlers;
+    decltype(MessageHandlerType::get_message_handlers()) messageHandlers;
 
     // statistics records
     std::vector<uint64_t> message_stats;

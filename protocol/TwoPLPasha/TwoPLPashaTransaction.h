@@ -560,7 +560,6 @@ class TwoPLPashaTransaction {
         if (pendingResponses > 0) {
             ScopedTimer t_remote_work(
                 [&, this](uint64_t us) { this->record_remote_work_time(us); });
-            message_flusher();
             while (pendingResponses > 0) {
                 remote_request_handler(0);
             }
@@ -676,8 +675,6 @@ class TwoPLPashaTransaction {
     std::function<bool(std::size_t, std::size_t, uint32_t, const void*)> deleteRequestHandler;
     // processed a request?
     std::function<std::size_t(std::size_t id)> remote_request_handler;
-
-    std::function<void()> message_flusher;
 
     std::function<ITable*(std::size_t, std::size_t)> get_table;
 
