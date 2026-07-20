@@ -452,11 +452,10 @@ template <class Database> class TwoPLPasha {
                         table->search_and_update_next_key_info(key, key_info_updater);
                     DCHECK(update_key_info_success == true);
 
-                    // make the placeholder as valid
-                    std::atomic<uint64_t>* meta =
-                       static_cast<TwoPLPashaHelper::MetaDataType*>(table->search_metadata(key)); // cannot use cached row
-                    DCHECK(meta != nullptr);
-                    TwoPLPashaHelper::modify_tuple_valid_bit(*meta, true);
+                    auto row = table->search(key);
+                    CHECK(std::get<0>(row) != nullptr && std::get<1>(row) != nullptr);
+                    twopl_pasha_global_helper->publish_inserted_row(
+                        row, insertKey.get_value(), table->value_size());
                 } else {
                     auto coordinatorID = partitioner.master_coordinator(partitionId);
                     txn.network_size += MessageFactoryType::new_remote_insert_message(buffers,
@@ -525,12 +524,11 @@ template <class Database> class TwoPLPasha {
                 auto partitionId = insertKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
                 if (partitioner.has_master_partition(partitionId)) {
-                    // make the placeholder as valid
                     auto key = insertKey.get_key();
-                    std::atomic<uint64_t>* meta =
-                        static_cast<TwoPLPashaHelper::MetaDataType*>(table->search_metadata(key)); // cannot use cached row
-                    DCHECK(meta != nullptr);
-                    TwoPLPashaHelper::modify_tuple_valid_bit(*meta, true);
+                    auto row = table->search(key);
+                    CHECK(std::get<0>(row) != nullptr && std::get<1>(row) != nullptr);
+                    twopl_pasha_global_helper->publish_inserted_row(
+                        row, insertKey.get_value(), table->value_size());
                 } else {
                     // does not support remote insert & delete
                     DCHECK(0);

@@ -98,6 +98,33 @@ class TwoPLPashaHelper {
         lmeta->unlock();
     }
 
+    void publish_inserted_row(const std::tuple<void*, void*>& row,
+                              const void* value,
+                              std::size_t value_size) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
+        TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
+
+        lmeta->lock();
+        if (lmeta->is_migrated == false) {
+            DCHECK(lmeta->is_valid == false);
+            std::memcpy(std::get<1>(row), value, value_size);
+            lmeta->is_data_modified_since_moved_out = true;
+            lmeta->is_valid = true;
+        } else {
+            TwoPLPashaMetadataShared* smeta =
+                reinterpret_cast<TwoPLPashaMetadataShared*>(lmeta->migrated_row);
+            TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
+
+            smeta->lock();
+            DCHECK(scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == false);
+            scc_manager->do_write(nullptr, coordinator_id, scc_data->data, value, value_size);
+            smeta->set_is_data_modified_since_moved_in();
+            scc_data->set_flag(TwoPLPashaSharedDataSCC::valid_flag_index);
+            smeta->unlock();
+        }
+        lmeta->unlock();
+    }
+
     void remote_update(char* row, const void* value, std::size_t value_size) {
         TwoPLPashaMetadataShared* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(row);
         TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
