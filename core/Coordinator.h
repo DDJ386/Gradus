@@ -81,11 +81,7 @@ class Coordinator {
 
     }
 
-    ~Coordinator() {
-        if (private_message_storage != nullptr) {
-            ::operator delete(private_message_storage, std::align_val_t{alignof(MessageBufferControl)});
-        }
-    }
+    ~Coordinator() = default;
 
     void start() {
         std::vector<std::thread> logger_threads;
@@ -741,7 +737,7 @@ class Coordinator {
 
   private:
     void pin_thread_to_core(std::thread& t) {
-        static std::atomic<uint64_t> core_id{0 + context.coordinator_id * (context.worker_num + context.io_thread_num + 1)};
+        static std::atomic<uint64_t> core_id{0 + context.coordinator_id * (context.worker_num + 1)};
         LOG(INFO) << "pinned thread to core " << core_id;
         cpu_set_t cpuset;
         CPU_ZERO(&cpuset);

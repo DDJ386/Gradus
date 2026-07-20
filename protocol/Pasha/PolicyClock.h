@@ -192,8 +192,8 @@ class PolicyClock : public MigrationManager {
                 migrated_row_entity victim_row_entity = victim->row_entity;
                 ClockMeta* clock_meta =
                     reinterpret_cast<ClockMeta*>(victim_row_entity.migration_manager_meta);
-                if (clock_meta->second_chance == 0) {
-                    clock_meta->second_chance = 1;
+                if (clock_meta->second_chance == 1) {
+                    clock_meta->second_chance = 0;
                     continue;
                 }
                 bool move_out_success = false;
