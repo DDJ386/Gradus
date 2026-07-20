@@ -106,7 +106,7 @@ template <class Database> class GradusHotOccColdOcc {
                 txn.pendingResponses++;
                 txn.distributed_transaction = true;
                 txn.network_size += GradusHotOccColdOccMessageFactory::new_remove_request_message(
-                    buffers, primary_node_id, buffers.worker_id(), *table, key);
+                    buffers, primary_node_id, buffers.group_id(), *table, key);
             }
         }
 
@@ -473,10 +473,10 @@ template <class Database> class GradusHotOccColdOcc {
             rw_key.set_hotset_sample_bit();
             if (target.kind == LockTargetKind::Delete) {
                 txn.network_size += GradusHotOccColdOccMessageFactory::new_delete_request_message(
-                    buffers, primary_node_id, buffers.worker_id(), *table, key, target.index);
+                    buffers, primary_node_id, buffers.group_id(), *table, key, target.index);
             } else {
                 txn.network_size += GradusHotOccColdOccMessageFactory::new_write_request_message(
-                    buffers, primary_node_id, buffers.worker_id(), *table, key, target.index);
+                    buffers, primary_node_id, buffers.group_id(), *table, key, target.index);
             }
             return false;
         }
@@ -558,7 +558,7 @@ template <class Database> class GradusHotOccColdOcc {
                                                           : GradusHotOccColdOccRequestType::WRITE;
             rw_key.set_hotset_sample_bit();
             txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                buffers, owner, buffers.worker_id(), *table, key, req_type, &lmeta, buffers.host_id(),
+                buffers, owner, buffers.group_id(), *table, key, req_type, &lmeta, buffers.host_id(),
                 buffers.worker_id(), target.index);
             return false;
         }
@@ -578,7 +578,7 @@ template <class Database> class GradusHotOccColdOcc {
                                                               : GradusHotOccColdOccRequestType::WRITE;
                 rw_key.set_hotset_sample_bit();
                 txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                    buffers, node_id, buffers.worker_id(), *table, key, req_type, &lmeta, buffers.host_id(),
+                    buffers, node_id, buffers.group_id(), *table, key, req_type, &lmeta, buffers.host_id(),
                     buffers.worker_id(), target.index);
             }
             CHECK(pending > 0);
@@ -799,7 +799,7 @@ template <class Database> class GradusHotOccColdOcc {
                 txn.distributed_transaction = true;
                 insertKey.set_hotset_sample_bit();
                 txn.network_size += GradusHotOccColdOccMessageFactory::new_insert_request_message(
-                    buffers, primary_node_id, buffers.worker_id(), *table, insertKey.get_key(), i);
+                    buffers, primary_node_id, buffers.group_id(), *table, insertKey.get_key(), i);
                 continue;
             }
             sync_messages(txn);
@@ -1120,7 +1120,7 @@ template <class Database> class GradusHotOccColdOcc {
                     txn.distributed_transaction = true;
                     deleteKey.set_hotset_sample_bit();
                     txn.network_size += GradusHotOccColdOccMessageFactory::new_remove_request_message(
-                        buffers, primary_node_id, buffers.worker_id(), *table, key);
+                        buffers, primary_node_id, buffers.group_id(), *table, key);
                 }
             }
         }
@@ -1170,7 +1170,7 @@ template <class Database> class GradusHotOccColdOcc {
             txn.distributed_transaction = true;
             deleteKey.set_hotset_sample_bit();
             txn.network_size += GradusHotOccColdOccMessageFactory::new_remove_request_message(
-                buffers, primary_node_id, buffers.worker_id(), *table, key);
+                buffers, primary_node_id, buffers.group_id(), *table, key);
             write_back_timer.end();
         }
     }

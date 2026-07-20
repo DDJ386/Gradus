@@ -214,7 +214,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                 txn.scanSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_scan_request_message(
-                    this->message_buffers, coordinatorID, this->message_buffers.worker_id(), *table, min_key, max_key,
+                    this->message_buffers, coordinatorID, this->message_buffers.group_id(), *table, min_key, max_key,
                     limit, key_offset);
                 txn.distributed_transaction = true;
                 return true;
@@ -433,7 +433,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
                     CHECK(owner != coordinator_id);
                     lmeta.set_pending(1);
                     txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                        message_buffers, owner, message_buffers.worker_id(), *table, key,
+                        message_buffers, owner, message_buffers.group_id(), *table, key,
                         GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
                         message_buffers.worker_id(), key_offset);
                     txn.distributed_transaction = true;
@@ -447,7 +447,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
                     }
                     pending += 1;
                     txn.network_size += GradusHotOccColdOccMessageFactory::new_invalidate_request_message(
-                        message_buffers, node_id, message_buffers.worker_id(), *table, key,
+                        message_buffers, node_id, message_buffers.group_id(), *table, key,
                         GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
                         message_buffers.worker_id(), key_offset);
                 }
@@ -494,7 +494,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
             lmeta.set_pending(1);
             read_key.set_hotset_sample_bit();
             txn.network_size += MessageFactoryType::new_invalidate_request_message(
-                message_buffers, coordinatorID, message_buffers.worker_id(), *table, key,
+                message_buffers, coordinatorID, message_buffers.group_id(), *table, key,
                 GradusHotOccColdOccRequestType::READ, &lmeta, message_buffers.host_id(),
                 message_buffers.worker_id(), key_offset);
 
@@ -549,7 +549,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
                 auto coordinatorID = this->partitioner->master_coordinator(partition_id);
                 txn.readSet[key_offset].set_hotset_sample_bit();
                 txn.network_size += MessageFactoryType::new_read_request_message(
-                    this->message_buffers, coordinatorID, this->message_buffers.worker_id(), *table, key, key_offset,
+                    this->message_buffers, coordinatorID, this->message_buffers.group_id(), *table, key, key_offset,
                     lock_for_write);
 
                 txn.pendingResponses++;
@@ -566,7 +566,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Worker {
             auto& read_key = txn.readSet[key_offset];
             const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
             txn.network_size += MessageFactoryType::new_read_request_message(
-                this->message_buffers, coordinatorID, this->message_buffers.worker_id(), *table, key, key_offset,
+                this->message_buffers, coordinatorID, this->message_buffers.group_id(), *table, key, key_offset,
                 lock_for_write);
 
             txn.pendingResponses++;

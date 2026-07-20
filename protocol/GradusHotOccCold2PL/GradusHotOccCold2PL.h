@@ -106,7 +106,7 @@ template <class Database> class GradusHotOccCold2PL {
                 txn.pendingResponses++;
                 txn.distributed_transaction = true;
                 txn.network_size += GradusHotOccCold2PLMessageFactory::new_remove_request_message(
-                    buffers, primary_node_id, buffers.worker_id(), *table, key);
+                    buffers, primary_node_id, buffers.group_id(), *table, key);
             }
         }
 
@@ -571,7 +571,7 @@ template <class Database> class GradusHotOccCold2PL {
                 insertKey.set_hotset_sample_bit();
                 txn.network_size +=
                     GradusHotOccCold2PLMessageFactory::new_insert_request_message(
-                        buffers, primary_node_id, buffers.worker_id(), *table, insertKey.get_key(), i);
+                        buffers, primary_node_id, buffers.group_id(), *table, insertKey.get_key(), i);
                 continue;
             }
             sync_messages(txn);
@@ -888,7 +888,7 @@ template <class Database> class GradusHotOccCold2PL {
                     txn.distributed_transaction = true;
                     deleteKey.set_hotset_sample_bit();
                     txn.network_size += GradusHotOccCold2PLMessageFactory::new_remove_request_message(
-                        buffers, primary_node_id, buffers.worker_id(), *table, key);
+                        buffers, primary_node_id, buffers.group_id(), *table, key);
                 }
             }
         }
@@ -938,7 +938,7 @@ template <class Database> class GradusHotOccCold2PL {
             txn.distributed_transaction = true;
             deleteKey.set_hotset_sample_bit();
             txn.network_size += GradusHotOccCold2PLMessageFactory::new_remove_request_message(
-                buffers, primary_node_id, buffers.worker_id(), *table, key);
+                buffers, primary_node_id, buffers.group_id(), *table, key);
             write_back_timer.end();
         }
     }

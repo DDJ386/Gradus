@@ -2629,6 +2629,78 @@ void test_read_request_with_write_lock_grants_exclusive_ownership() {
     CHECK(!table.local_has_ownership(0));
 }
 
+void test_any_worker_in_group_handles_scan_request_and_responds_to_origin_worker() {
+    GradusHotOccColdOccHotScanTestTable table;
+    star::HashPartitioner partitioner(1, 2);
+    GradusHotOccColdOccHotScanTestTransaction txn(
+        1, GradusHotOccColdOccHotScanTestTable::kPartitionId, partitioner);
+
+    star::test::MessageBuffersTopology topology(2, 2, 2);
+    auto requester = topology.make_endpoint(0, 0);
+    auto handler = topology.make_endpoint(1, 1);
+    const std::uint64_t min_key = GradusHotOccColdOccHotScanTestTable::kKey;
+    const std::uint64_t max_key = GradusHotOccColdOccHotScanTestTable::kKey;
+
+    (void)star::GradusHotOccColdOccMessageFactory::new_scan_request_message(
+        *requester, 1, 0, table, &min_key, &max_key, 1, 0);
+    CHECK_EQ(handler->drain_public_buffer(1), 1);
+
+    star::Message request;
+    CHECK(handler->try_receive(request));
+    CHECK(request.is_anycast());
+    auto handlers = star::GradusHotOccColdOccMessageHandler::get_message_handlers();
+    handlers[static_cast<int>(star::GradusHotOccColdOccMessage::SCAN_REQUEST)](request, *handler, table, &txn);
+
+    CHECK(!txn.has_abort_source());
+    CHECK(txn.network_size.load() > 0);
+    CHECK_EQ(requester->drain_public_buffer(1), 1);
+    star::Message response;
+    CHECK(requester->try_receive(response));
+    CHECK(response.is_direct());
+    CHECK_EQ(response.destination_host_id(), 0);
+    CHECK_EQ(response.destination_worker_id(), 0);
+    CHECK_EQ(response.message_type(), static_cast<std::uint8_t>(star::GradusHotOccColdOccMessage::SCAN_RESPONSE));
+}
+
+void test_intermediate_invalidate_response_uses_payload_origin_without_transaction_sets() {
+    GradusHotOccColdOccHotScanTestTable table;
+    star::HashPartitioner partitioner(1, 3);
+    GradusHotOccColdOccHotScanTestTransaction txn(
+        1, GradusHotOccColdOccHotScanTestTable::kPartitionId, partitioner);
+    star::GradusHotOccColdOccMetadataLocal metadata{true};
+    metadata.set_pending(1);
+
+    star::test::MessageBuffersTopology topology(3, 2, 2);
+    auto origin = topology.make_endpoint(0, 0);
+    auto intermediate = topology.make_endpoint(1, 1);
+    auto owner = topology.make_endpoint(2, 0);
+
+    (void)star::GradusHotOccColdOccMessageFactory::new_invalidate_response_message(
+        *owner, 1, 1, table, true, 17, 0, star::GradusHotOccColdOccRequestType::READ, &metadata, 0, 0, 9);
+    CHECK_EQ(intermediate->drain_public_buffer(1), 1);
+
+    star::Message invalidate_response;
+    CHECK(intermediate->try_receive(invalidate_response));
+    CHECK(invalidate_response.is_direct());
+    CHECK(txn.readSet.empty());
+    CHECK(txn.writeSet.empty());
+    CHECK(txn.deleteSet.empty());
+    auto handlers = star::GradusHotOccColdOccMessageHandler::get_message_handlers();
+    handlers[static_cast<int>(star::GradusHotOccColdOccMessage::INVALIDATE_RESPONSE)](
+        invalidate_response, *intermediate, table, &txn);
+
+    CHECK(txn.readSet.empty());
+    CHECK(txn.writeSet.empty());
+    CHECK(txn.deleteSet.empty());
+    CHECK_EQ(origin->drain_public_buffer(1), 1);
+    star::Message final_response;
+    CHECK(origin->try_receive(final_response));
+    CHECK(final_response.is_direct());
+    CHECK_EQ(final_response.destination_host_id(), 0);
+    CHECK_EQ(final_response.destination_worker_id(), 0);
+    CHECK_EQ(final_response.message_type(), static_cast<std::uint8_t>(star::GradusHotOccColdOccMessage::READ_RESPONSE));
+}
+
 } // namespace
 
 int main() {
@@ -2690,6 +2762,8 @@ int main() {
     test_local_scan_fallback_reuses_scan_metadata_without_index_search();
     test_remove_response_decrements_pending_response();
     test_read_request_with_write_lock_grants_exclusive_ownership();
+    test_any_worker_in_group_handles_scan_request_and_responds_to_origin_worker();
+    test_intermediate_invalidate_response_uses_payload_origin_without_transaction_sets();
 
     return 0;
 }
