@@ -1073,6 +1073,24 @@ class TestGradusHotOccColdOccAbortTransaction : public star::GradusHotOccColdOcc
     star::TransactionResult execute(std::size_t) override { return star::TransactionResult::READY_TO_COMMIT; }
 };
 
+void test_transaction_access_counters_reset_per_attempt() {
+    star::HashPartitioner partitioner(0, 1);
+    TestGradusHotOccColdOccAbortTransaction txn(partitioner);
+
+    txn.record_access(3);
+    txn.record_access_with_req();
+
+    CHECK_EQ(txn.get_access_count(), 3);
+    CHECK_EQ(txn.get_access_with_req_count(), 1);
+    CHECK(txn.distributed_transaction);
+
+    txn.reset();
+
+    CHECK_EQ(txn.get_access_count(), 0);
+    CHECK_EQ(txn.get_access_with_req_count(), 0);
+    CHECK(!txn.distributed_transaction);
+}
+
 void test_abort_source_first_wins_and_bucket_helpers() {
     star::HashPartitioner partitioner(0, 1);
     TestGradusHotOccColdOccAbortTransaction txn(partitioner);
@@ -2067,6 +2085,9 @@ void test_sampling_skips_local_index_reads() {
     std::uint64_t key = GradusHotOccColdOccHotScanTestTable::kKey;
     std::uint64_t value = 0;
     txn.search_local_index(GradusHotOccColdOccHotScanTestTable::kTableId, GradusHotOccColdOccHotScanTestTable::kPartitionId, key, value, true);
+    CHECK(!txn.process_requests(0));
+    CHECK_EQ(txn.get_access_count(), 0);
+    CHECK_EQ(txn.get_access_with_req_count(), 0);
 
     executor.sample_committed_transaction(txn);
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -2117,6 +2138,9 @@ void test_sampling_skips_unmarked_local_reads() {
     std::uint64_t key = GradusHotOccColdOccHotScanTestTable::kKey;
     std::uint64_t value = 0;
     txn.search_for_read(GradusHotOccColdOccHotScanTestTable::kTableId, GradusHotOccColdOccHotScanTestTable::kPartitionId, key, value);
+    CHECK(!txn.process_requests(0));
+    CHECK_EQ(txn.get_access_count(), 1);
+    CHECK_EQ(txn.get_access_with_req_count(), 0);
 
     executor.sample_committed_transaction(txn);
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -2240,6 +2264,8 @@ void test_local_scan_routes_materialized_keys_through_hotset_read_path() {
 
     CHECK(!txn.process_requests(0));
     CHECK(scan_results.size() == 1);
+    CHECK_EQ(txn.get_access_count(), 1);
+    CHECK_EQ(txn.get_access_with_req_count(), 0);
     CHECK(txn.readSet.size() == 1);
     CHECK(txn.readSet[0].get_hot_entry() == hot_entry);
     CHECK(!txn.readSet[0].get_write_lock_bit());
@@ -2704,6 +2730,7 @@ void test_intermediate_invalidate_response_uses_payload_origin_without_transacti
 } // namespace
 
 int main() {
+    test_transaction_access_counters_reset_per_attempt();
     test_sampler_tracks_top_keys();
     test_sampler_decay_scales_entries_and_sketch_counts();
     test_sampler_zero_decay_matches_clear_behavior();

@@ -15,11 +15,11 @@ BASE_ARGS = {
     "time_to_warmup": 50,
     "time_to_cooldown": 0,
     "cxl_worker_group_size": 1,
-    "cxl_trans_entry_size": 512,
-    "cxl_trans_entry_num": 1024,
+    "cxl_trans_entry_size": 128,
+    "cxl_trans_entry_num": 512,
     "hw_cc_budget": 1024 * 1024 * 40,
     "pasha_move_out_budget_mode": "records",
-    "pasha_record_budget": 1048576,
+    "pasha_record_budget": 524288,
     "debug": False,
     "gradus_hotset_window_ms": 5000,
     "gradus_hotset_heap_capacity": 1024,
@@ -35,7 +35,8 @@ BASE_MATRIX = {
     ("host_num", "worker_num"): [
         # (2, 8),
         # (4, 4),
-        (8, 2),
+        # (8, 2),
+        (8, 3),
     ],
     "gradus_hotset_sample_probability": [
         1.0,
@@ -49,7 +50,7 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 1048576),
+        (1048576, 2097152, 524288),
     ],
     "protocol": [
         "TwoPLPasha",

@@ -120,19 +120,19 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                          bool& remote) -> uint64_t {
             ITable* table = this->db.find_table(table_id, partition_id);
 
+            if (!local_index_read) {
+                txn.record_access();
+            }
+
             if (local_index_read) {
                 success = true;
                 remote = false;
                 auto value_bytes = table->value_size();
                 auto row = table->search(key);
-                return twopl_pasha_global_helper->read(
-                    row, value, value_bytes, this->n_local_cxl_access);
+                return twopl_pasha_global_helper->read(row, value, value_bytes);
             }
 
             if (this->partitioner->has_master_partition(partition_id)) {
-                // statistics
-                this->n_local_access.fetch_add(1);
-
                 remote = false;
 
                 auto row = table->search(key);
@@ -149,10 +149,10 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
 
                 if (write_lock) {
                     tid = twopl_pasha_global_helper->take_write_lock_and_read(
-                        row, value, table->value_size(), success, this->n_local_cxl_access);
+                        row, value, table->value_size(), success);
                 } else {
                     tid = twopl_pasha_global_helper->take_read_lock_and_read(
-                        row, value, table->value_size(), success, this->n_local_cxl_access);
+                        row, value, table->value_size(), success);
                 }
 
                 if (success == true) {
@@ -161,12 +161,6 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                     return 0;
                 }
             } else {
-                // statistics
-                this->n_remote_access.fetch_add(1);
-
-                // multi-host transaction
-                txn.distributed_transaction = true;
-
                 if (migration_manager->when_to_move_out == MigrationManager::Reactive) {
                     // update remote hosts involved
                     auto coordinatorID = this->partitioner->master_coordinator(partition_id);
@@ -202,9 +196,6 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         return 0;
                     }
                 } else {
-                    // statistics
-                    this->n_remote_access_with_req.fetch_add(1);
-
                     remote = true;
 
                     // data is not in the shared region
@@ -218,6 +209,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         key,
                         txn.transaction_id,
                         key_offset);
+                    txn.record_access_with_req();
                     txn.pendingResponses++;
 
                     return 0;
@@ -320,6 +312,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                 auto* value = txn.allocate_value_buffer(table_id, partition_id);
                                 std::memcpy(value, data_ptr, table->value_size());
                                 scan_results.emplace_back(key, table->key_size(), value);
+                                txn.record_access();
                                 scan_result_meta.push_back(meta_ptr);
                                 // continue scan
                                 return false;
@@ -443,6 +436,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                                 auto* value = txn.allocate_value_buffer(table_id, partition_id);
                                 std::memcpy(value, scc_data->data, table->value_size());
                                 scan_results.emplace_back(key, table->key_size(), value);
+                                txn.record_access();
                                 scan_result_meta.push_back(cxl_row);
                                 // continue scan
                                 return false;
@@ -486,6 +480,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                             limit,
                             txn.transaction_id,
                             key_offset);
+                        txn.record_access_with_req();
                         txn.pendingResponses++;
 
                         // release locks
@@ -634,6 +629,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         auto* value = txn.allocate_value_buffer(table_id, partition_id);
                         std::memcpy(value, data_ptr, table->value_size());
                         scan_results.emplace_back(key, table->key_size(), value);
+                        txn.record_access();
                         scan_result_meta.push_back(meta_ptr);
 
                         // continue scan

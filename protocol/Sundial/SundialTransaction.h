@@ -46,13 +46,23 @@ class SundialTransaction {
     std::size_t commit_write_back_time_us = 0;
     std::size_t remote_work_time_us = 0;
     std::size_t local_work_time_us = 0;
-    std::size_t stall_time_us =
-        0; // Waiting for locks (partition-level or row-level) due to conflicts
     std::size_t handle_request_time_us = 0;
 
     std::size_t commit_prepare_time_us = 0;
     std::size_t commit_persistence_time_us = 0;
     std::size_t commit_replication_time_us = 0;
+    std::size_t commit_acquire_lock_time_us = 0;
+    std::size_t read_validation_time_us = 0;
+    std::size_t insert_prepare_time_us = 0;
+    std::size_t local_process_time_us = 0;
+    virtual void record_commit_acquire_lock_time(uint64_t us) { commit_acquire_lock_time_us += us; }
+    virtual size_t get_commit_acquire_lock_time() { return commit_acquire_lock_time_us; }
+    virtual void record_read_validation_time(uint64_t us) { read_validation_time_us += us; }
+    virtual size_t get_read_validation_time() { return read_validation_time_us; }
+    virtual void record_insert_prepare_time(uint64_t us) { insert_prepare_time_us += us; }
+    virtual size_t get_insert_prepare_time() { return insert_prepare_time_us; }
+    virtual void record_local_process_time(uint64_t us) { local_process_time_us += us; }
+    virtual size_t get_local_process_time() { return local_process_time_us; }
     virtual void record_commit_replication_time(uint64_t us) { commit_replication_time_us += us; }
 
     virtual size_t get_commit_replication_time() { return commit_replication_time_us; }
@@ -84,10 +94,6 @@ class SundialTransaction {
 
     virtual size_t get_commit_unlock_time() { return commit_unlock_time_us; }
 
-    virtual void set_stall_time(uint64_t us) { stall_time_us = us; }
-
-    virtual size_t get_stall_time() { return stall_time_us; }
-    
     virtual void record_handle_request_time(uint64_t us) { handle_request_time_us += us; }
 
     virtual size_t get_handle_request_time() { return handle_request_time_us; }
@@ -113,10 +119,21 @@ class SundialTransaction {
         network_size = 0;
         abort_lock = false;
         abort_read_validation = false;
+        commit_acquire_lock_time_us = 0;
+        read_validation_time_us = 0;
+        insert_prepare_time_us = 0;
+        local_process_time_us = 0;
+        commit_unlock_time_us = 0;
+        commit_work_time_us = 0;
+        commit_write_back_time_us = 0;
+        remote_work_time_us = 0;
+        local_work_time_us = 0;
+        handle_request_time_us = 0;
+        commit_prepare_time_us = 0;
+        commit_persistence_time_us = 0;
+        commit_replication_time_us = 0;
         abort_insert = false;
         abort_delete = false;
-        local_validated = false;
-        si_in_serializable = false;
         distributed_transaction = false;
         execution_phase = true;
         operation.clear();
@@ -412,7 +429,7 @@ class SundialTransaction {
 
     bool process_requests(std::size_t worker_id, bool last_call_in_transaction = true) {
         bool ret = false;
-        ScopedTimer t_local_work([&, this](uint64_t us) { this->record_local_work_time(us); });
+        ScopedTimer t_local_process([&, this](uint64_t us) { this->record_local_process_time(us); });
 
         // processing read requests
         for (int i = int(readSet.size()) - 1; i >= 0; i--) {
@@ -508,7 +525,7 @@ class SundialTransaction {
         }
 
     process_net_req_and_ret:
-        t_local_work.end();
+        t_local_process.end();
         if (pendingResponses > 0) {
             ScopedTimer t_remote_work(
                 [&, this](uint64_t us) { this->record_remote_work_time(us); });
@@ -598,8 +615,7 @@ class SundialTransaction {
     std::chrono::steady_clock::time_point startTime;
     std::size_t pendingResponses;
     std::size_t network_size;
-    bool abort_lock, abort_read_validation, abort_insert, abort_delete, local_validated,
-        si_in_serializable;
+    bool abort_lock, abort_read_validation, abort_insert, abort_delete;
     bool distributed_transaction;
     bool execution_phase;
     // table id, partition id, key, value, local index read?, write_lock?

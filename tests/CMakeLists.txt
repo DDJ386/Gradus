@@ -60,6 +60,10 @@ add_executable(worker_partition_selector_test worker_partition_selector_test.cpp
 target_link_libraries(worker_partition_selector_test PRIVATE tigon_build_options)
 add_test(NAME worker_partition_selector_test COMMAND worker_partition_selector_test)
 
+add_executable(retry_backoff_test retry_backoff_test.cpp)
+target_link_libraries(retry_backoff_test PRIVATE tigon_build_options)
+add_test(NAME retry_backoff_test COMMAND retry_backoff_test)
+
 add_executable(row_ref_test row_ref_test.cpp)
 target_link_libraries(row_ref_test PRIVATE tigon_build_options)
 add_test(NAME row_ref_test COMMAND row_ref_test)
@@ -87,6 +91,10 @@ add_test(NAME ycsb_partition_key_test COMMAND ycsb_partition_key_test)
 add_executable(pasha_move_out_budget_test pasha_move_out_budget_test.cpp)
 target_link_libraries(pasha_move_out_budget_test PRIVATE tigon_build_options)
 add_test(NAME pasha_move_out_budget_test COMMAND pasha_move_out_budget_test)
+
+add_executable(pasha_access_stats_test pasha_access_stats_test.cpp)
+target_link_libraries(pasha_access_stats_test PRIVATE tigon_build_options)
+add_test(NAME pasha_access_stats_test COMMAND pasha_access_stats_test)
 
 add_executable(twopl_pasha_message_order_test twopl_pasha_message_order_test.cpp)
 target_link_libraries(twopl_pasha_message_order_test PRIVATE tigon_build_options)

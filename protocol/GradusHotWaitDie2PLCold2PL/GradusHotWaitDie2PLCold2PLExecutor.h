@@ -3,8 +3,8 @@
 #include "benchmark/tpcc/Schema.h"
 #include "common/CXLMemory.h"
 #include "common/Time.h"
+#include "core/Executor.h"
 #include "core/Table.h"
-#include "core/Worker.h"
 #include "core/WorkerPartitionSelector.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PL.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHelper.h"
@@ -34,10 +34,11 @@
 
 namespace star {
 
-template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Worker {
+template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Executor<Workload, GradusHotWaitDie2PLCold2PL<typename Workload::DatabaseType>> {
   public:
     using WorkloadType = Workload;
     using ProtocolType = GradusHotWaitDie2PLCold2PL<typename WorkloadType::DatabaseType>;
+    using base_type = Executor<Workload, ProtocolType>;
     using DatabaseType = typename WorkloadType::DatabaseType;
     using TransactionType = typename WorkloadType::TransactionType;
     using StorageType = typename WorkloadType::StorageType;
@@ -46,34 +47,33 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
     using MessageType = typename ProtocolType::MessageType;
     using MessageFactoryType = typename ProtocolType::MessageFactoryType;
     using MessageHandlerType = typename ProtocolType::MessageHandlerType;
+    using base_type::context;
+    using base_type::coordinator_id;
+    using base_type::db;
+    using base_type::id;
+    using base_type::message_buffers;
+    using base_type::messageHandlers;
+    using base_type::message_sizes;
+    using base_type::message_stats;
+    using base_type::partitioner;
+    using base_type::random;
+    using base_type::transaction;
+    using base_type::logger;
 
     GradusHotWaitDie2PLCold2PLExecutor(std::size_t coordinator_id, std::size_t id, DatabaseType& db, const ContextType& context,
                    std::atomic<uint32_t>& worker_status, std::atomic<uint32_t>& n_complete_workers,
                    std::atomic<uint32_t>& n_started_workers)
-        : Worker(coordinator_id, id), db(db), context(context), worker_status(worker_status),
-          n_complete_workers(n_complete_workers), n_started_workers(n_started_workers),
-          partitioner(
-              PartitionerFactory::create_partitioner(context.partitioner, coordinator_id, context.coordinator_num)),
-          random(reinterpret_cast<uint64_t>(this)), protocol(db, context, *partitioner),
-          workload(coordinator_id, db, random, *partitioner), message_buffers(context.message_buffers[id]) {
+        : base_type(coordinator_id, id, db, context, worker_status, n_complete_workers, n_started_workers) {}
 
-        messageHandlers = MessageHandlerType::get_message_handlers();
-        message_stats.resize(messageHandlers.size(), 0);
-        message_sizes.resize(messageHandlers.size(), 0);
-
-        if (context.log_path != "" && context.wal_group_commit_time != 0) {
-            logger = context.slave_loggers[id];
-        } else {
-            logger = context.master_logger;
-        }
-    }
-
-    void setupHandlers(TransactionType& txn) {
+    void setupHandlers(TransactionType& txn) override {
         txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                               const void* key, void* value) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
             auto value_size = table->value_size();
             const bool local_index_read = txn.readSet[key_offset].get_local_index_read_bit();
+            if (!local_index_read) {
+                txn.record_access();
+            }
 
             DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
                        << " for transaction " << txn.transaction_id << ", key: " << table->get_plain_key(key)
@@ -167,6 +167,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
 
                 table->scan(min_key, local_scan_processor);
                 for (auto [result_pos, meta, data] : local_scan_results) {
+                    txn.record_access();
                     auto& scan_result = scan_results[result_pos];
                     CHECK(scan_result.key != nullptr);
                     GradusHotWaitDie2PLCold2PLRWKey readKey;
@@ -215,7 +216,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                 txn.network_size += MessageFactoryType::new_scan_request_message(
                     this->message_buffers, coordinatorID, this->message_buffers.group_id(), *table,
                     min_key, max_key, limit, key_offset);
-                txn.distributed_transaction = true;
+                txn.record_access_with_req();
                 return true;
             }
             DCHECK(false) << "Should never reach here.";
@@ -605,7 +606,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                 DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                            << ", pendingResponses: " << txn.pendingResponses;
 
-                txn.distributed_transaction = true;
+                txn.record_access_with_req();
                 return true;
             }
         } else {
@@ -622,229 +623,59 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
             DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
                        << ", pendingResponses: " << txn.pendingResponses;
 
-            txn.distributed_transaction = true;
+            txn.record_access_with_req();
             return true;
         }
     }
 
-    void start() override {
-        LOG(INFO) << "Executor " << id << " starts.";
+    void on_worker_loop_start() override { ProfilerRegisterThread(); }
 
-        init_cxlalloc_for_given_thread(context.worker_num + context.io_thread_num + 2, id, context.coordinator_num,
-                                       context.coordinator_id);
+    void on_commit_success(TransactionType& txn, uint64_t) override { sample_committed_transaction(txn); }
 
-        // init per-thread EBR metadata
-        if (context.global_ebr_meta != nullptr) {
-            context.global_ebr_meta->thread_init_ebr_meta(context.coordinator_id, id);
-        }
+    void on_after_transaction_attempt() override { handle_hotset_rebuild_if_needed(); }
 
-        uint64_t last_seed = 0;
+    void on_cleanup_wait() override { handle_hotset_rebuild_if_needed(); }
 
-        ExecutorStatus status;
-
-        while ((status = static_cast<ExecutorStatus>(worker_status.load())) != ExecutorStatus::START) {
-            std::this_thread::yield();
-        }
-
-        n_started_workers.fetch_add(1);
-
-        bool retry_transaction = false;
-        auto start_time = std::chrono::steady_clock::now();
-
-        LOG(INFO) << "Executor " << id << " starts running transactions.";
-
-        ProfilerRegisterThread();
-        do {
-            process_request();
-            if (partitioner->is_backup()) {
-                // backup node stands by for replication
-                continue;
-            }
-
-            last_seed = random.get_seed();
-
-            if (retry_transaction) {
-                transaction->reset();
-            } else {
-                auto partition_id = get_partition_id();
-
-                transaction = workload.next_transaction(context, partition_id, this->id);
-                CHECK(transaction != nullptr);
-                setupHandlers(*transaction);
-            }
-
-            context.global_ebr_meta->enter_critical_section();
-            transaction->commit_tid = std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                          std::chrono::steady_clock::now().time_since_epoch())
-                                          .count();
-            auto result = transaction->execute(id);
-            if (result == TransactionResult::READY_TO_COMMIT) {
-                bool commit = protocol.commit(*transaction, message_buffers);
-                n_network_size.fetch_add(transaction->network_size);
-                if (commit) {
-                    // for correctness test
-                    db.global_total_commit.fetch_add(1);
-
-                    n_commit.fetch_add(1);
-                    if (transaction->distributed_transaction) {
-                        n_distributed_transaction.fetch_add(1);
-                    }
-                    if (transaction->si_in_serializable) {
-                        n_si_in_serializable.fetch_add(1);
-                    }
-                    if (transaction->local_validated) {
-                        n_local.fetch_add(1);
-                    }
-                    retry_transaction = false;
-                    auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
-                                       std::chrono::steady_clock::now() - transaction->startTime)
-                                       .count();
-                    last_window_txn_latency.fetch_add(latency);
-                    record_gradus_transaction_stats(*transaction);
-
-                    // sample committed transaction for hotset
-                    sample_committed_transaction(*transaction);
-                } else {
-                    record_abort(*transaction);
-
-                    if (context.sleep_on_retry) {
-                        sleep_for(random.uniform_dist(0, context.sleep_time));
-                    }
-                    random.set_seed(last_seed);
-                    retry_transaction = true;
-                }
-            } else if (result == TransactionResult::ABORT_NORETRY) {
-                protocol.abort(*transaction, message_buffers);
-                n_abort_no_retry.fetch_add(1);
-                retry_transaction = false;
-            } else {
-                CHECK(result == TransactionResult::ABORT);
-                protocol.abort(*transaction, message_buffers);
-                record_abort(*transaction);
-
-                if (context.sleep_on_retry) {
-                    sleep_for(random.uniform_dist(0, context.sleep_time));
-                }
-
-                random.set_seed(last_seed);
-                retry_transaction = true;
-            }
-            handle_hotset_rebuild_if_needed();
-
-        } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
-
-        LOG(INFO) << "Executor " << id << " receives stop signal.";
-
-        n_complete_workers.fetch_add(1);
-
-        while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::CLEANUP) {
-            handle_hotset_rebuild_if_needed();
-            process_request();
-        }
-
-        process_request();
-        n_complete_workers.fetch_add(1);
-
-        context.global_ebr_meta->print_statistics();
-
-        LOG(INFO) << "Executor " << id << " exits.";
-    }
-
-    void onExit() override {}
-
-    void record_abort(const TransactionType& txn) {
+    void record_abort(TransactionType& txn) override {
         if (txn.is_abort_lock()) {
-            n_abort_lock.fetch_add(1);
-            record_abort_lock_detail(txn.get_abort_source());
+            this->n_abort_lock.fetch_add(1);
             return;
         }
         if (txn.is_abort_read_validation()) {
-            n_abort_read_validation.fetch_add(1);
+            this->n_abort_read_validation.fetch_add(1);
             return;
         }
         if (txn.is_abort_insert()) {
-            n_abort_insert.fetch_add(1);
+            this->n_abort_insert.fetch_add(1);
             return;
         }
         if (txn.is_abort_delete()) {
-            n_abort_delete.fetch_add(1);
+            this->n_abort_delete.fetch_add(1);
             return;
         }
         if (txn.is_abort_ownership()) {
-            n_abort_ownership.fetch_add(1);
+            this->n_abort_ownership.fetch_add(1);
             return;
         }
         CHECK(false) << "Unknown abort reason.";
     }
 
-    void record_abort_lock_detail(GradusHotWaitDie2PLCold2PLAbortSource source) {
-        switch (source) {
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_READ:
-            n_gradus_abort_lock_hotset_read.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_WRITE:
-            n_gradus_abort_lock_hotset_write.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_INSERT:
-            n_gradus_abort_lock_hotset_insert.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL:
-            n_gradus_abort_lock_commit_local.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_REMOTE:
-            n_gradus_abort_lock_commit_remote.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_WRITE_RESPONSE:
-            n_gradus_abort_lock_write_response.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_DELETE_RESPONSE:
-            n_gradus_abort_lock_delete_response.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_INVALIDATE_RESPONSE:
-            n_gradus_abort_lock_invalidate_response.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_OWNERSHIP:
-            n_gradus_abort_lock_acquire_ownership.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN:
-            n_gradus_abort_lock_acquire_unknown.fetch_add(1);
-            break;
-        case GradusHotWaitDie2PLCold2PLAbortSource::LOCK_UNKNOWN:
-            n_gradus_abort_lock_unknown.fetch_add(1);
-            break;
-        default:
-            CHECK(false) << "Non-lock abort source reached lock-source profiler.";
-        }
-    }
-
-    std::size_t get_partition_id() {
+    std::size_t get_partition_id() override {
         std::size_t partition_id;
 
-        if (context.partitioner == "pb") {
-            partition_id = random.uniform_dist(0, context.partition_num - 1);
+        if (this->context.partitioner == "pb") {
+            partition_id = this->random.uniform_dist(0, this->context.partition_num - 1);
         } else {
             const auto choice_count =
-                worker_partition_choice_count(context.partition_num, context.coordinator_num, id, context.worker_num);
-            const auto choice_index = choice_count == 1 ? 0 : random.uniform_dist(0, choice_count - 1);
-            partition_id = select_worker_partition(context.partition_num, context.coordinator_num, coordinator_id, id,
-                                                   context.worker_num, choice_index);
+                worker_partition_choice_count(this->context.partition_num, this->context.coordinator_num, this->id,
+                                              this->context.worker_num);
+            const auto choice_index = choice_count == 1 ? 0 : this->random.uniform_dist(0, choice_count - 1);
+            partition_id = select_worker_partition(this->context.partition_num, this->context.coordinator_num,
+                                                   this->coordinator_id, this->id, this->context.worker_num,
+                                                   choice_index);
         }
-        CHECK(partitioner->has_master_partition(partition_id));
+        CHECK(this->partitioner->has_master_partition(partition_id));
         return partition_id;
-    }
-
-    void sleep_for(uint64_t sleep_time_us) {
-        const auto sleep_time = std::chrono::microseconds(sleep_time_us);
-        const auto sleep_until = std::chrono::steady_clock::now() + sleep_time;
-        while (std::chrono::steady_clock::now() < sleep_until) {
-            process_request();
-            const auto now = std::chrono::steady_clock::now();
-            if (now >= sleep_until) {
-                break;
-            }
-            const auto remaining = std::chrono::duration_cast<std::chrono::microseconds>(sleep_until - now);
-            std::this_thread::sleep_for(std::chrono::microseconds(1));
-        }
     }
 
     void handle_hotset_rebuild_if_needed() {
@@ -852,7 +683,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
         if (runtime == nullptr) {
             return;
         }
-        runtime->wait_if_rebuilding(id, [this]() { this->process_request(); });
+        runtime->wait_if_rebuilding(this->id, [this]() { this->process_request(); });
     }
 
     void sample_committed_transaction(TransactionType& txn) {
@@ -872,7 +703,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
                 return;
             }
             GradusHotWaitDie2PLCold2PLHotKey hot_key(rw_key.get_key(), table->key_size(), rw_key.get_table_id());
-            runtime->enqueue_sample(id, hot_key, rw_key.get_partition_id());
+            runtime->enqueue_sample(this->id, hot_key, rw_key.get_partition_id());
         };
 
         for (const auto& read_key : txn.readSet) {
@@ -889,7 +720,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
         }
     }
 
-    std::size_t process_request() {
+    std::size_t process_request() override {
         std::size_t size = 0;
         if (transaction == nullptr) return 0;
         message_buffers.drain_public_buffer(16);
@@ -907,22 +738,6 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Work
         return size;
     }
 
-  public:
-    DatabaseType& db;
-    const ContextType& context;
-    std::atomic<uint32_t>&worker_status, &n_complete_workers, &n_started_workers;
-    std::unique_ptr<Partitioner> partitioner;
-    RandomType random;
-    ProtocolType protocol;
-    WorkloadType workload;
-    std::unique_ptr<TransactionType> transaction;
-    MessageBuffers& message_buffers;
-    WALLogger* logger = nullptr;
-    decltype(MessageHandlerType::get_message_handlers()) messageHandlers;
-
-    // statistics records
-    std::vector<uint64_t> message_stats;
-    std::vector<uint64_t> message_sizes;
 };
 
 } // namespace star

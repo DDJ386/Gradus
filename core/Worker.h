@@ -16,8 +16,6 @@ class Worker {
         n_abort_no_retry.store(0);
         n_abort_lock.store(0);
         n_abort_read_validation.store(0);
-        n_local.store(0);
-        n_si_in_serializable.store(0);
         n_network_size.store(0);
     }
 
@@ -29,43 +27,32 @@ class Worker {
 
     virtual void start_hstore_master() {}
 
-    void record_transaction_runtime_stats(uint64_t local_work_time, uint64_t remote_work_time) {
-        last_window_local_work_time.fetch_add(local_work_time);
-        last_window_remote_work_time.fetch_add(remote_work_time);
+    template <class Transaction> void record_transaction_access_stats(const Transaction& txn) {
+        if constexpr (requires {
+                          txn.get_access_count();
+                          txn.get_access_with_req_count();
+                      }) {
+            n_access.fetch_add(txn.get_access_count());
+            n_access_with_req.fetch_add(txn.get_access_with_req_count());
+        }
     }
 
-    template <class Transaction> void record_gradus_transaction_stats(Transaction& txn) {
-        record_transaction_runtime_stats(txn.get_local_work_time(), txn.get_remote_work_time());
+    template <class Transaction> void record_transaction_breakdown_stats(Transaction& txn) {
+        last_window_commit_acquire_lock_time.fetch_add(txn.get_commit_acquire_lock_time());
+        last_window_read_validation_time.fetch_add(txn.get_read_validation_time());
+        last_window_insert_prepare_time.fetch_add(txn.get_insert_prepare_time());
         last_window_local_process_time.fetch_add(txn.get_local_process_time());
-
-        last_window_gradus_commit_acquire_lock_time.fetch_add(txn.get_commit_acquire_lock_time());
-        last_window_gradus_read_validation_time.fetch_add(txn.get_read_validation_time());
-        last_window_gradus_insert_prepare_time.fetch_add(txn.get_insert_prepare_time());
-        last_window_gradus_commit_work_time.fetch_add(txn.get_commit_work_time());
-        last_window_gradus_commit_write_back_time_ns.fetch_add(txn.get_commit_write_back_time_ns());
-        last_window_gradus_commit_unlock_time_ns.fetch_add(txn.get_commit_unlock_time_ns());
-        last_window_gradus_commit_prepare_time.fetch_add(txn.get_commit_prepare_time());
-        last_window_gradus_commit_persistence_time.fetch_add(txn.get_commit_persistence_time());
-        last_window_gradus_commit_replication_time.fetch_add(txn.get_commit_replication_time());
-        last_window_gradus_stall_time.fetch_add(txn.get_stall_time());
-        last_window_gradus_handle_request_time.fetch_add(txn.get_handle_request_time());
-        last_window_gradus_allocate_value_buffer_time_ns.fetch_add(txn.get_allocate_value_buffer_time_ns());
+        last_window_local_work_time.fetch_add(txn.get_local_work_time());
+        last_window_remote_work_time.fetch_add(txn.get_remote_work_time());
     }
 
   public:
     std::size_t coordinator_id;
     std::size_t id;
     std::atomic<uint64_t> n_commit, n_abort_no_retry, n_abort_lock, n_abort_read_validation, n_abort_insert,
-        n_abort_delete, n_abort_ownership, n_local, n_si_in_serializable, n_network_size,
-        n_distributed_transaction{0};
+        n_abort_delete, n_abort_ownership, n_network_size, n_distributed_transaction{0};
 
     std::atomic<uint64_t> n_failed_write_lock{0}, n_failed_read_lock{0}, n_failed_no_cmd{0}, n_failed_cmd_not_ready{0};
-
-    std::atomic<uint64_t> n_gradus_abort_lock_hotset_read{0}, n_gradus_abort_lock_hotset_write{0},
-        n_gradus_abort_lock_hotset_insert{0}, n_gradus_abort_lock_commit_local{0}, n_gradus_abort_lock_commit_remote{0},
-        n_gradus_abort_lock_write_response{0}, n_gradus_abort_lock_delete_response{0},
-        n_gradus_abort_lock_invalidate_response{0}, n_gradus_abort_lock_acquire_ownership{0},
-        n_gradus_abort_lock_acquire_unknown{0}, n_gradus_abort_lock_unknown{0};
 
     std::atomic<uint64_t> last_window_persistence_latency{0};
     std::atomic<uint64_t> last_window_txn_latency{0};
@@ -75,21 +62,17 @@ class Worker {
     std::atomic<uint64_t> last_window_local_work_time{0};
     std::atomic<uint64_t> last_window_local_process_time{0};
     std::atomic<uint64_t> last_window_remote_work_time{0};
-    std::atomic<uint64_t> last_window_gradus_commit_acquire_lock_time{0};
-    std::atomic<uint64_t> last_window_gradus_read_validation_time{0};
-    std::atomic<uint64_t> last_window_gradus_insert_prepare_time{0};
-    std::atomic<uint64_t> last_window_gradus_commit_work_time{0};
-    std::atomic<uint64_t> last_window_gradus_commit_write_back_time_ns{0};
-    std::atomic<uint64_t> last_window_gradus_commit_unlock_time_ns{0};
-    std::atomic<uint64_t> last_window_gradus_commit_prepare_time{0};
-    std::atomic<uint64_t> last_window_gradus_commit_persistence_time{0};
-    std::atomic<uint64_t> last_window_gradus_commit_replication_time{0};
-    std::atomic<uint64_t> last_window_gradus_stall_time{0};
-    std::atomic<uint64_t> last_window_gradus_handle_request_time{0};
-    std::atomic<uint64_t> last_window_gradus_allocate_value_buffer_time_ns{0};
-
-    // Pasha statistics
-    std::atomic<uint64_t> n_local_access{0}, n_local_cxl_access{0}, n_remote_access{0}, n_remote_access_with_req{0};
+    std::atomic<uint64_t> last_window_commit_acquire_lock_time{0};
+    std::atomic<uint64_t> last_window_read_validation_time{0};
+    std::atomic<uint64_t> last_window_insert_prepare_time{0};
+    std::atomic<uint64_t> last_window_commit_prepare_time{0};
+    std::atomic<uint64_t> last_window_commit_work_time{0};
+    std::atomic<uint64_t> last_window_commit_write_back_time{0};
+    std::atomic<uint64_t> last_window_commit_unlock_time{0};
+    std::atomic<uint64_t> last_window_commit_persistence_time{0};
+    std::atomic<uint64_t> last_window_commit_replication_time{0};
+    std::atomic<uint64_t> last_window_handle_request_time{0};
+    std::atomic<uint64_t> n_access{0}, n_access_with_req{0};
 };
 
 } // namespace star

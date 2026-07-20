@@ -94,10 +94,6 @@ class GradusHot2PLCold2PLTransaction {
 
     virtual size_t get_local_process_time() { return local_process_time_us; }
 
-    virtual void record_allocate_value_buffer_time(uint64_t ns) { allocate_value_buffer_time_ns += ns; }
-
-    virtual size_t get_allocate_value_buffer_time_ns() { return allocate_value_buffer_time_ns; }
-
     virtual void record_commit_work_time(uint64_t us) { commit_work_time_us += us; }
 
     virtual size_t get_commit_work_time() { return commit_work_time_us; }
@@ -113,10 +109,6 @@ class GradusHot2PLCold2PLTransaction {
     virtual size_t get_commit_unlock_time() { return commit_unlock_time_ns / 1000; }
 
     virtual size_t get_commit_unlock_time_ns() { return commit_unlock_time_ns; }
-
-    virtual void set_stall_time(uint64_t us) { stall_time_us = us; }
-
-    virtual size_t get_stall_time() { return stall_time_us; }
 
     virtual void record_handle_request_time(uint64_t us) { handle_request_time_us += us; }
 
@@ -148,9 +140,9 @@ class GradusHot2PLCold2PLTransaction {
         pendingResponses = 0;
         network_size = 0;
         abort_source = GradusHot2PLCold2PLAbortSource::NONE;
-        local_validated = false;
-        si_in_serializable = false;
         distributed_transaction = false;
+        access_count = 0;
+        access_with_req_count = 0;
         execution_phase = true;
         n_abort += 1;
         operation.clear();
@@ -171,9 +163,7 @@ class GradusHot2PLCold2PLTransaction {
         commit_replication_time_us = 0;
         local_work_time_us = 0;
         local_process_time_us = 0;
-        stall_time_us = 0;
         handle_request_time_us = 0;
-        allocate_value_buffer_time_ns = 0;
     }
 
     virtual void reset_query() = 0;
@@ -523,7 +513,6 @@ class GradusHot2PLCold2PLTransaction {
     }
 
     void* allocate_value_buffer(std::size_t table_id, std::size_t partition_id) {
-        ScopedTimerNs timer([&, this](uint64_t ns) { this->record_allocate_value_buffer_time(ns); });
         auto* table = get_table(table_id, partition_id);
         CHECK(table != nullptr);
         const auto value_size = table->value_size();
@@ -549,8 +538,20 @@ class GradusHot2PLCold2PLTransaction {
     Partitioner& partitioner;
     std::size_t pendingResponses{0};
     GradusHot2PLCold2PLAbortSource abort_source{GradusHot2PLCold2PLAbortSource::NONE};
-    bool local_validated{false};
     bool distributed_transaction{false};
+    uint64_t access_count{0};
+    uint64_t access_with_req_count{0};
+
+    void record_access(uint64_t count = 1) { access_count += count; }
+
+    void record_access_with_req(uint64_t count = 1) {
+        access_with_req_count += count;
+        distributed_transaction = true;
+    }
+
+    uint64_t get_access_count() const { return access_count; }
+
+    uint64_t get_access_with_req_count() const { return access_with_req_count; }
 
     std::vector<GradusHot2PLCold2PLRWKey> readSet, writeSet, scanSet, insertSet, deleteSet;
     ValueBufferPool* value_buffer_pool{&ValueBufferPool::local()};
@@ -593,9 +594,7 @@ class GradusHot2PLCold2PLTransaction {
     size_t commit_replication_time_us = 0;
     size_t local_work_time_us = 0;
     size_t local_process_time_us = 0;
-    size_t stall_time_us = 0;
     size_t handle_request_time_us = 0;
-    size_t allocate_value_buffer_time_ns = 0;
     size_t n_abort = 0;
 
     // Some of the following variables are used by other protocols in the project, while others I'm
@@ -604,7 +603,6 @@ class GradusHot2PLCold2PLTransaction {
     size_t ith_replica;         // Seems only Lutos(H-store) uses this variable for specific optimization.
     Operation operation;        // Used to replicate the operation. May be used in Star.
     bool execution_phase{true}; // Used in other protocols.
-    bool si_in_serializable{false};
     uint64_t txn_random_seed_start = 0;
     uint64_t straggler_wait_time = 0;
 };

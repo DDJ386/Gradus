@@ -139,6 +139,10 @@ class TwoPLPashaRWKey {
 
     int32_t get_lock_index() { return lock_index; }
 
+    int get_read_set_pos() const { return read_set_pos; }
+
+    void set_read_set_pos(int32_t pos) { read_set_pos = pos; }
+
     // scan
     const void* get_scan_min_key() const { return this->min_key; }
 
@@ -235,6 +239,7 @@ class TwoPLPashaRWKey {
     uint64_t bitvec = 0;
     uint64_t tid = 0;
     int32_t lock_index = -1;
+    int32_t read_set_pos = -1;
 
     // for range scan
     const void* min_key = nullptr;

@@ -383,6 +383,8 @@ template <class Database> class TwoPLPasha {
             }
         }
 
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
+
         if (this->context.enable_phantom_detection == true) {
             // commit inserts
             auto& insertSet = txn.insertSet;
@@ -465,6 +467,7 @@ template <class Database> class TwoPLPasha {
                                                                                       insertKey.get_value(),
                                                                                       txn.transaction_id,
                                                                                       i);
+                    txn.record_request();
                     txn.pendingResponses++;
                 }
             }
@@ -507,6 +510,7 @@ template <class Database> class TwoPLPasha {
                         // TwoPLPashaHelper::decrease_reference_count_via_ptr(cxl_row);
                         txn.network_size += MessageFactoryType::new_remote_delete_message(
                             buffers, coordinatorID, buffers.worker_id(), *table, scan_results[i].key);
+                        txn.record_request();
                     }
                 }
             }
@@ -579,6 +583,7 @@ template <class Database> class TwoPLPasha {
             }
         }
 
+        commit_work_timer.end();
         return true;
     }
 

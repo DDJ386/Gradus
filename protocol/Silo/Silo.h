@@ -69,22 +69,30 @@ template <class Database> class Silo {
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_prepare_time(us); });
             // lock write set
-            if (lock_write_set(txn, buffers)) {
-                abort(txn, buffers);
-                return false;
-            }
-
-            if (txn.get_logger()) {
-                // commit phase 2, read validation and redo
-                if (!validate_read_set_and_redo(txn, buffers)) {
+            {
+                ScopedTimer acquire_lock_timer(
+                    [&, this](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
+                if (lock_write_set(txn, buffers)) {
                     abort(txn, buffers);
                     return false;
                 }
-            } else {
-                // commit phase 2, read validation
-                if (!validate_read_set(txn, buffers)) {
-                    abort(txn, buffers);
-                    return false;
+            }
+
+            {
+                ScopedTimer read_validation_timer(
+                    [&, this](uint64_t us) { txn.record_read_validation_time(us); });
+                if (txn.get_logger()) {
+                    // commit phase 2, read validation and redo
+                    if (!validate_read_set_and_redo(txn, buffers)) {
+                        abort(txn, buffers);
+                        return false;
+                    }
+                } else {
+                    // commit phase 2, read validation
+                    if (!validate_read_set(txn, buffers)) {
+                        abort(txn, buffers);
+                        return false;
+                    }
                 }
             }
         }
@@ -107,6 +115,8 @@ template <class Database> class Silo {
             }
         }
 
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
+
         // write and replicate
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_write_back_time(us); });
@@ -119,6 +129,7 @@ template <class Database> class Silo {
             release_lock(txn, commit_tid, buffers);
         }
 
+        commit_work_timer.end();
         return true;
     }
 
@@ -320,10 +331,6 @@ template <class Database> class Silo {
                 }
             }
 
-            if (txn.pendingResponses == 0) {
-                txn.local_validated = true;
-            }
-
             sync_messages(txn);
         }
 
@@ -377,10 +384,6 @@ template <class Database> class Silo {
                 txn.network_size += MessageFactoryType::new_read_validation_message(
                     buffers, coordinatorID, buffers.worker_id(), *table, key, i, tid);
             }
-        }
-
-        if (txn.pendingResponses == 0) {
-            txn.local_validated = true;
         }
 
         sync_messages(txn);

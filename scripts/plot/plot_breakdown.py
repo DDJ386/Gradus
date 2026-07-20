@@ -29,7 +29,6 @@ RAW_FIELDS = [
     "local_work",
     "local_process",
     "message_wait",
-    "allocate_value_buffer",
     "acquire_lock",
     "read_validation",
     "insert_prepare",
@@ -37,34 +36,41 @@ RAW_FIELDS = [
     "commit_work",
     "write_back",
     "unlock",
+    "persistence",
+    "replication",
+    "handle_request",
 ]
 
 BREAKDOWN_FIELDS = [
     ("local_work", "workload"),
-    ("allocate_value_buffer", "alloc_buffer"),
-    ("local_process_other", "local_process"),
+    ("local_process", "local_process"),
     ("message_wait", "remote_work"),
     ("acquire_lock", "acquire_lock"),
     ("read_validation", "read_validation"),
     ("insert_prepare", "insert_prepare"),
     ("commit_prepare_other", "prepare_other"),
+    ("commit_work_other", "commit_other"),
     ("write_back", "write_back"),
     ("unlock", "unlock"),
-    ("commit_work_other", "commit_other"),
+    ("persistence", "persistence"),
+    ("replication", "replication"),
+    ("handle_request", "handle_request"),
 ]
 
 FIELD_COLORS = {
     "local_work": "#0072B2",
-    "allocate_value_buffer": "#56B4E9",
-    "local_process_other": "#2A9D8F",
+    "local_process": "#56B4E9",
     "message_wait": "#D55E00",
     "acquire_lock": "#009E73",
     "read_validation": "#CC79A7",
     "insert_prepare": "#F0E442",
     "commit_prepare_other": "#4E9A06",
+    "commit_work_other": "#4E9A06",
     "write_back": "#E69F00",
     "unlock": "#8E6BBE",
-    "commit_work_other": "#6A3D9A",
+    "persistence": "#6A3D9A",
+    "replication": "#A6761D",
+    "handle_request": "#CC79A7",
 }
 
 LABEL_MIN_VALUE = 0.30
@@ -126,8 +132,7 @@ def residual(total: float | None, *parts: float | None) -> float:
 def breakdown_values(metrics: dict[str, float]) -> dict[str, float]:
     return {
         "local_work": value_or_zero(metrics.get("local_work")),
-        "allocate_value_buffer": value_or_zero(metrics.get("allocate_value_buffer")),
-        "local_process_other": residual(metrics.get("local_process"), metrics.get("allocate_value_buffer")),
+        "local_process": value_or_zero(metrics.get("local_process")),
         "message_wait": value_or_zero(metrics.get("message_wait")),
         "acquire_lock": value_or_zero(metrics.get("acquire_lock")),
         "read_validation": value_or_zero(metrics.get("read_validation")),
@@ -138,9 +143,12 @@ def breakdown_values(metrics: dict[str, float]) -> dict[str, float]:
             metrics.get("read_validation"),
             metrics.get("insert_prepare"),
         ),
+        "commit_work_other": residual(metrics.get("commit_work"), metrics.get("write_back"), metrics.get("unlock")),
         "write_back": value_or_zero(metrics.get("write_back")),
         "unlock": value_or_zero(metrics.get("unlock")),
-        "commit_work_other": residual(metrics.get("commit_work"), metrics.get("write_back"), metrics.get("unlock")),
+        "persistence": value_or_zero(metrics.get("persistence")),
+        "replication": value_or_zero(metrics.get("replication")),
+        "handle_request": value_or_zero(metrics.get("handle_request")),
     }
 
 

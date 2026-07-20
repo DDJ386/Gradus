@@ -37,8 +37,7 @@ class TwoPLPashaHelper {
 
     uint64_t read(const std::tuple<void*, void*>& row,
                   void* dest,
-                  std::size_t size,
-                  std::atomic<uint64_t>& local_cxl_access) {
+                  std::size_t size) {
         MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t tid_ = 0;
@@ -50,9 +49,6 @@ class TwoPLPashaHelper {
             std::memcpy(dest, src, size);
             tid_ = lmeta->tid;
         } else {
-            // statistics
-            local_cxl_access.fetch_add(1);
-
             TwoPLPashaMetadataShared* smeta =
                 reinterpret_cast<TwoPLPashaMetadataShared*>(lmeta->migrated_row);
             TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
@@ -234,8 +230,7 @@ class TwoPLPashaHelper {
     uint64_t take_read_lock_and_read(const std::tuple<void*, void*>& row,
                                      void* dest,
                                      std::size_t size,
-                                     bool& success,
-                                     std::atomic<uint64_t>& local_cxl_access) {
+                                     bool& success) {
         MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
@@ -279,9 +274,6 @@ class TwoPLPashaHelper {
                 smeta, coordinator_id, scc_data, sizeof(TwoPLPashaSharedDataSCC) + size);
 
             if (smeta->is_data_modified_since_moved_in() == true) {
-                // statistics
-                local_cxl_access.fetch_add(1);
-
                 if (scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == false) {
                     smeta->unlock();
                     success = false;
@@ -512,8 +504,7 @@ class TwoPLPashaHelper {
     uint64_t take_write_lock_and_read(const std::tuple<void*, void*>& row,
                                       void* dest,
                                       std::size_t size,
-                                      bool& success,
-                                      std::atomic<uint64_t>& local_cxl_access) {
+                                      bool& success) {
         MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
         uint64_t old_value = 0, new_value = 0;
@@ -557,9 +548,6 @@ class TwoPLPashaHelper {
                 smeta, coordinator_id, scc_data, sizeof(TwoPLPashaSharedDataSCC) + size);
 
             if (smeta->is_data_modified_since_moved_in() == true) {
-                // statistics
-                local_cxl_access.fetch_add(1);
-
                 if (scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == false) {
                     smeta->unlock();
                     success = false;

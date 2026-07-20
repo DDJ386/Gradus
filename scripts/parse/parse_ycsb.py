@@ -26,8 +26,6 @@ SUMMARY_TIMING_FIELDS = {
     "persistence": "persistence",
     "replication": "replication",
     "handle_request": "handle_request",
-    "allocate_value_buffer": "allocate_value_buffer",
-    "stall": "stall",
 }
 SUMMARY_TIMING_RE = {
     field: re.compile(rf"{re.escape(label)}:\s*(?P<value>[^\s,]+)\s*us")
@@ -73,8 +71,6 @@ class YCSBRecord:
     persistence: float | None
     replication: float | None
     handle_request: float | None
-    allocate_value_buffer: float | None
-    stall: float | None
 
 
 def parse_log_file(log_file: Path) -> YCSBRecord | None:
@@ -201,8 +197,6 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
         persistence=timing_fields["persistence"],
         replication=timing_fields["replication"],
         handle_request=timing_fields["handle_request"],
-        allocate_value_buffer=timing_fields["allocate_value_buffer"],
-        stall=timing_fields["stall"],
     )
 
 

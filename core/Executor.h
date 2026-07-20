@@ -14,6 +14,7 @@
 #include "core/Defs.h"
 #include "core/Delay.h"
 #include "core/Partitioner.h"
+#include "core/RetryBackoff.h"
 #include "core/Table.h"
 #include "core/Worker.h"
 #include "core/WorkerPartitionSelector.h"
@@ -99,16 +100,14 @@ template <class Workload, class Protocol> class Executor : public Worker {
         }
 
         n_started_workers.fetch_add(1);
+        on_worker_loop_start();
 
         bool retry_transaction = false;
         auto start_time = std::chrono::steady_clock::now();
-        size_t network_process_time = 0;
-        size_t handle_requset_time = 0;
         do {
             process_request();
 
             if (!partitioner->is_backup()) {
-                // backup node stands by for replication
                 last_seed = random.get_seed();
 
                 if (retry_transaction) {
@@ -124,31 +123,13 @@ template <class Workload, class Protocol> class Executor : public Worker {
                     setupHandlers(*transaction);
                 }
 
-                const auto local_work_before = transaction->get_local_work_time();
-                const auto remote_work_before = transaction->get_remote_work_time();
                 context.global_ebr_meta->enter_critical_section();
                 auto result = transaction->execute(id);
                 if (result == TransactionResult::READY_TO_COMMIT) {
-                    bool commit;
-                    {
-                        ScopedTimer t([&, this](uint64_t us) {
-                            if (commit) {
-                                this->transaction->record_commit_work_time(us);
-                            } else {
-                                auto ltc =
-                                    std::chrono::duration_cast<std::chrono::nanoseconds>(
-                                        std::chrono::steady_clock::now() - transaction->startTime)
-                                        .count();
-                                this->transaction->set_stall_time(ltc);
-                            }
-                        });
-                        commit = protocol.commit(*transaction, message_buffers);
-                    }
+                    bool commit = protocol.commit(*transaction, message_buffers);
                     auto ltc = std::chrono::duration_cast<std::chrono::microseconds>(
                                    std::chrono::steady_clock::now() - transaction->startTime)
                                    .count();
-                    commit_latency.add(ltc);
-                    n_network_size.fetch_add(transaction->network_size);
                     if (commit) {
                         // for correctness test
                         db.global_total_commit.fetch_add(1);
@@ -157,17 +138,10 @@ template <class Workload, class Protocol> class Executor : public Worker {
                         if (transaction->distributed_transaction) {
                             n_distributed_transaction.fetch_add(1);
                         }
-                        if (transaction->si_in_serializable) {
-                            n_si_in_serializable.fetch_add(1);
-                        }
-                        if (transaction->local_validated) {
-                            n_local.fetch_add(1);
-                        }
                         retry_transaction = false;
-                        auto latency =
-                            std::chrono::duration_cast<std::chrono::microseconds>(
-                                std::chrono::steady_clock::now() - transaction->startTime)
-                                .count();
+                        auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                                           std::chrono::steady_clock::now() - transaction->startTime)
+                                           .count();
                         last_window_txn_latency.fetch_add(latency);
                         percentile.add(latency);
                         if (transaction->distributed_transaction) {
@@ -175,21 +149,14 @@ template <class Workload, class Protocol> class Executor : public Worker {
                         } else {
                             local_latency.add(latency);
                         }
+                        commit_latency.add(ltc);
+                        n_network_size.fetch_add(transaction->network_size);
                         record_txn_breakdown_stats(*transaction.get());
+                        on_commit_success(*transaction, static_cast<uint64_t>(latency));
                     } else {
-                        if (transaction->abort_lock) {
-                            n_abort_lock.fetch_add(1);
-                        } else if (transaction->abort_insert) {
-                            n_abort_insert.fetch_add(1);
-                        } else if (transaction->abort_delete) {
-                            n_abort_delete.fetch_add(1);
-                        } else {
-                            CHECK(transaction->abort_read_validation);
-                            n_abort_read_validation.fetch_add(1);
-                        }
+                        record_abort(*transaction);
                         if (context.sleep_on_retry) {
-                            std::this_thread::sleep_for(std::chrono::microseconds(
-                                random.uniform_dist(0, context.sleep_time)));
+                            sleep_on_retry(random.uniform_dist(0, context.sleep_time));
                         }
                         random.set_seed(last_seed);
                         retry_transaction = true;
@@ -201,27 +168,17 @@ template <class Workload, class Protocol> class Executor : public Worker {
                 } else {
                     CHECK(result == TransactionResult::ABORT);
                     protocol.abort(*transaction, message_buffers);
-                    if (transaction->abort_lock) {
-                        n_abort_lock.fetch_add(1);
-                    } else if (transaction->abort_insert) {
-                        n_abort_insert.fetch_add(1);
-                    } else if (transaction->abort_delete) {
-                        n_abort_delete.fetch_add(1);
-                    } else {
-                        CHECK(transaction->abort_read_validation);
-                        n_abort_read_validation.fetch_add(1);
-                    }
+                    record_abort(*transaction);
                     if (context.sleep_on_retry) {
-                        std::this_thread::sleep_for(
-                            std::chrono::microseconds(random.uniform_dist(0, context.sleep_time)));
+                        sleep_on_retry(random.uniform_dist(0, context.sleep_time));
                     }
                     random.set_seed(last_seed);
                     retry_transaction = true;
                 }
-                record_transaction_runtime_stats(transaction->get_local_work_time() - local_work_before,
-                                                 transaction->get_remote_work_time() - remote_work_before);
+                record_transaction_access_stats(*transaction);
+                on_after_transaction_attempt();
             }
-            
+
         } while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::STOP);
 
         LOG(INFO) << "Executor " << id << " receives stop signal.";
@@ -232,6 +189,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
         // requests
 
         while (static_cast<ExecutorStatus>(worker_status.load()) != ExecutorStatus::CLEANUP) {
+            on_cleanup_wait();
             process_request();
         }
 
@@ -258,8 +216,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                   << commit_latency.nth(75) << " us (75%) " << commit_latency.nth(95)
                   << " us (95%) " << commit_latency.nth(99) << " us (99%) "
                   << "avg " << commit_latency.avg() << " us.\n"
-                  << " LOCAL txn stall " << this->local_txn_stall_time_pct.avg() << " us, "
-                  << " local_work " << this->local_txn_local_work_time_pct.avg() << " us, "
+                  << " LOCAL txn local_work " << this->local_txn_local_work_time_pct.avg() << " us, "
                   << " remote_work " << this->local_txn_remote_work_time_pct.avg() << " us, "
                   << " commit_work " << this->local_txn_commit_work_time_pct.avg() << " us, "
                   << " commit_prepare " << this->local_txn_commit_prepare_time_pct.avg() << " us, "
@@ -271,8 +228,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
                   << " us, "
                   << " commit_release_lock " << this->local_txn_commit_unlock_time_pct.avg()
                   << " us \n"
-                  << " DIST txn stall " << this->dist_txn_stall_time_pct.avg() << " us, "
-                  << " local_work " << this->dist_txn_local_work_time_pct.avg() << " us, "
+                  << " DIST txn local_work " << this->dist_txn_local_work_time_pct.avg() << " us, "
                   << " remote_work " << this->dist_txn_remote_work_time_pct.avg() << " us, "
                   << " commit_work " << this->dist_txn_commit_work_time_pct.avg() << " us, "
                   << " commit_prepare " << this->dist_txn_commit_prepare_time_pct.avg() << " us, "
@@ -293,11 +249,13 @@ template <class Workload, class Protocol> class Executor : public Worker {
             percentile.save_cdf(context.cdf_path);
 
             // do a correctness test for the current workload
-            workload.perform_correctness_test(context);
+            if constexpr (requires(WorkloadType& w, ContextType& c) { w.perform_correctness_test(c); }) {
+                workload.perform_correctness_test(context);
+            }
         }
     }
 
-    std::size_t get_partition_id() {
+    virtual std::size_t get_partition_id() {
         std::size_t partition_id;
 
         if (context.partitioner == "pb") {
@@ -313,7 +271,10 @@ template <class Workload, class Protocol> class Executor : public Worker {
         return partition_id;
     }
 
-    std::size_t process_request() {
+    virtual std::size_t process_request() {
+        if (transaction == nullptr) {
+            return 0;
+        }
         std::size_t size = 0;
         message_buffers.drain_public_buffer(16);
         Message message;
@@ -332,6 +293,35 @@ template <class Workload, class Protocol> class Executor : public Worker {
 
     virtual void setupHandlers(TransactionType& txn) = 0;
 
+    virtual void on_worker_loop_start() {}
+
+    virtual void on_commit_success(TransactionType&, uint64_t) {}
+
+    virtual void on_after_transaction_attempt() {}
+
+    virtual void on_cleanup_wait() {}
+
+    virtual void sleep_on_retry(uint64_t sleep_time_us) {
+        sleep_while_processing_requests(sleep_time_us, [this]() { this->process_request(); });
+    }
+
+    virtual void record_abort(TransactionType& txn) {
+        if constexpr (requires(TransactionType& t) { t.abort_lock; }) {
+            if (txn.abort_lock) {
+                n_abort_lock.fetch_add(1);
+            } else if (txn.abort_insert) {
+                n_abort_insert.fetch_add(1);
+            } else if (txn.abort_delete) {
+                n_abort_delete.fetch_add(1);
+            } else {
+                CHECK(txn.abort_read_validation);
+                n_abort_read_validation.fetch_add(1);
+            }
+        } else {
+            CHECK(false) << "Transaction must provide protocol-specific abort classification.";
+        }
+    }
+
   public:
     DatabaseType& db;
     ContextType context;
@@ -344,13 +334,13 @@ template <class Workload, class Protocol> class Executor : public Worker {
     MessageBuffers& message_buffers;
     std::unique_ptr<Delay> delay;
     Percentile<int64_t> percentile, dist_latency, local_latency, commit_latency;
-    Percentile<uint64_t> local_txn_stall_time_pct, local_txn_commit_work_time_pct,
-        local_txn_commit_persistence_time_pct, local_txn_commit_prepare_time_pct,
+    Percentile<uint64_t> local_txn_commit_work_time_pct, local_txn_commit_persistence_time_pct,
+        local_txn_commit_prepare_time_pct,
         local_txn_commit_replication_time_pct, local_txn_commit_write_back_time_pct,
         local_txn_commit_unlock_time_pct, local_txn_local_work_time_pct,
         local_txn_remote_work_time_pct;
-    Percentile<uint64_t> dist_txn_stall_time_pct, dist_txn_commit_work_time_pct,
-        dist_txn_commit_persistence_time_pct, dist_txn_commit_prepare_time_pct,
+    Percentile<uint64_t> dist_txn_commit_work_time_pct, dist_txn_commit_persistence_time_pct,
+        dist_txn_commit_prepare_time_pct,
         dist_txn_commit_write_back_time_pct, dist_txn_commit_unlock_time_pct,
         dist_txn_local_work_time_pct, dist_txn_commit_replication_time_pct,
         dist_txn_remote_work_time_pct;
@@ -366,10 +356,18 @@ template <class Workload, class Protocol> class Executor : public Worker {
         return context.message_buffers[worker_id];
     }
 
-  public:
+    public:
     void record_txn_breakdown_stats(TransactionType& txn) {
+        record_transaction_breakdown_stats(txn);
+        last_window_commit_prepare_time.fetch_add(txn.get_commit_prepare_time());
+        last_window_commit_work_time.fetch_add(txn.get_commit_work_time());
+        last_window_commit_write_back_time.fetch_add(txn.get_commit_write_back_time());
+        last_window_commit_unlock_time.fetch_add(txn.get_commit_unlock_time());
+        last_window_commit_persistence_time.fetch_add(txn.get_commit_persistence_time());
+        last_window_commit_replication_time.fetch_add(txn.get_commit_replication_time());
+        last_window_handle_request_time.fetch_add(txn.get_handle_request_time());
+
         if (!txn.distributed_transaction) {
-            local_txn_stall_time_pct.add(txn.get_stall_time());
             local_txn_commit_work_time_pct.add(txn.get_commit_work_time());
             local_txn_commit_write_back_time_pct.add(txn.get_commit_write_back_time());
             local_txn_commit_unlock_time_pct.add(txn.get_commit_unlock_time());
@@ -379,7 +377,6 @@ template <class Workload, class Protocol> class Executor : public Worker {
             local_txn_commit_prepare_time_pct.add(txn.get_commit_prepare_time());
             local_txn_commit_replication_time_pct.add(txn.get_commit_replication_time());
         } else {
-            dist_txn_stall_time_pct.add(txn.get_stall_time());
             dist_txn_commit_work_time_pct.add(txn.get_commit_work_time());
             dist_txn_commit_write_back_time_pct.add(txn.get_commit_write_back_time());
             dist_txn_commit_unlock_time_pct.add(txn.get_commit_unlock_time());

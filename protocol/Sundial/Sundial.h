@@ -130,19 +130,27 @@ template <class Database> class Sundial {
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_prepare_time(us); });
             // lock write set
-            if (txn.abort_lock || lock_write_set(txn, buffers)) {
-                abort(txn, buffers);
-                return false;
-            }
-
-            if (txn.get_logger()) {
-                // commit phase 2, read validation and redo
-                if (!validate_read_set_and_redo(txn, buffers)) {
+            {
+                ScopedTimer acquire_lock_timer(
+                    [&, this](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
+                if (txn.abort_lock || lock_write_set(txn, buffers)) {
                     abort(txn, buffers);
                     return false;
                 }
-            } else {
-                CHECK(0);
+            }
+
+            {
+                ScopedTimer read_validation_timer(
+                    [&, this](uint64_t us) { txn.record_read_validation_time(us); });
+                if (txn.get_logger()) {
+                    // commit phase 2, read validation and redo
+                    if (!validate_read_set_and_redo(txn, buffers)) {
+                        abort(txn, buffers);
+                        return false;
+                    }
+                } else {
+                    CHECK(0);
+                }
             }
         }
 
@@ -168,6 +176,8 @@ template <class Database> class Sundial {
                 }
             }
         }
+
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
 
         // commit inserts
         auto& insertSet = txn.insertSet;
@@ -219,6 +229,7 @@ template <class Database> class Sundial {
             release_lock(txn, commit_tid, buffers);
         }
 
+        commit_work_timer.end();
         return true;
     }
 
@@ -491,10 +502,6 @@ template <class Database> class Sundial {
                     txn.network_size += MessageFactoryType::new_read_validation_and_redo_message(
                         buffers, coordinatorID, buffers.worker_id(), readSet, writeSet, txn.commit_ts, db);
                 }
-            }
-
-            if (txn.pendingResponses == 0) {
-                txn.local_validated = true;
             }
 
             sync_messages(txn);
