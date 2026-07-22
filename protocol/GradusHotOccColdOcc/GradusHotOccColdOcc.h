@@ -999,7 +999,6 @@ template <class Database> class GradusHotOccColdOcc {
                 lmeta.set_valid(true);
                 auto row_data = table->search_value(key);
                 CHECK(row_data != nullptr);
-                GradusHotOccColdOccHelper::clwb(row_data, table->value_size());
                 write_back_timer.end();
             } else {
                 auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
@@ -1009,7 +1008,6 @@ template <class Database> class GradusHotOccColdOcc {
                 table->update(key, insertKey.get_value(),
                               [&](const void*, const void* current_value) { row_data = current_value; });
                 CHECK(row_data != nullptr);
-                GradusHotOccColdOccHelper::clwb(row_data, table->value_size());
                 rmeta.store_tid(txn.commit_tid);
                 rmeta.set_valid(true);
                 write_back_timer.end();
@@ -1061,7 +1059,6 @@ template <class Database> class GradusHotOccColdOcc {
             const void* row_data = nullptr;
             table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
             CHECK(row_data != nullptr);
-            GradusHotOccColdOccHelper::clwb(row_data, table->value_size());
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
@@ -1079,7 +1076,6 @@ template <class Database> class GradusHotOccColdOcc {
             const void* row_data = nullptr;
             table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
             CHECK(row_data != nullptr);
-            GradusHotOccColdOccHelper::clwb(row_data, table->value_size());
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });

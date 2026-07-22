@@ -869,13 +869,11 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
                 ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
                 lmeta.store_tid(txn.commit_tid);
                 lmeta.set_valid(true);
-                GradusHotWaitDie2PLCold2PLHelper::clwb(insertKey.get_value(), table->value_size());
                 write_back_timer.end();
             } else {
                 auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
 
                 ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
-                GradusHotWaitDie2PLCold2PLHelper::clwb(insertKey.get_value(), table->value_size());
                 rmeta.store_tid(txn.commit_tid);
                 rmeta.set_valid(true);
                 write_back_timer.end();
@@ -914,7 +912,7 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
         }
     }
 
-    void commit_cold_write(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& writeKey, ITable* table) {
+    void commit_cold_write(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& writeKey, ITable*) {
         auto partitionId = writeKey.get_partition_id();
         auto meta = writeKey.get_meta();
         CHECK(meta != nullptr);
@@ -927,7 +925,6 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             CHECK(value != nullptr);
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
-            GradusHotWaitDie2PLCold2PLHelper::clwb(value, table->value_size());
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
@@ -942,7 +939,6 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             CHECK(value != nullptr);
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
-            GradusHotWaitDie2PLCold2PLHelper::clwb(value, table->value_size());
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
