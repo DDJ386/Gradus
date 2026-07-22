@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <string>
 
@@ -98,10 +99,32 @@ void check_granted_node_fails_younger_conflicting_successor() {
     metadata.unlock_row_read();
 }
 
+void check_write_intent_read_uses_shared_value_with_undo() {
+    star::HashPartitioner partitioner(0, 1);
+    TestTransaction txn(partitioner);
+    star::ValueBufferPool pool;
+    txn.set_value_buffer_pool(&pool);
+    std::uint64_t key = 7;
+    std::uint64_t* value = nullptr;
+    std::uint64_t shared_value = 42;
+
+    txn.search_for_update(0, 0, key, value);
+    txn.bind_read_value(txn.readSet[0], &shared_value, sizeof(shared_value));
+
+    CHECK(value == &shared_value);
+    CHECK(txn.readSet[0].get_undo_value() != nullptr);
+    CHECK_EQ(*value, shared_value);
+    *value = 99;
+    CHECK_EQ(shared_value, 99);
+    std::memcpy(value, txn.readSet[0].get_undo_value(), sizeof(shared_value));
+    CHECK_EQ(shared_value, 42);
+}
+
 } // namespace
 
 int main() {
     check_granted_node_fails_younger_conflicting_successor();
     check_younger_request_fails_against_prior_waiting_conflict();
+    check_write_intent_read_uses_shared_value_with_undo();
     return 0;
 }

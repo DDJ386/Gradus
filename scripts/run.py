@@ -7,7 +7,6 @@ from .runners.utilities import kill_exps, clear_cxl_memory
 
 
 BASE_ARGS = {
-    "partition_num": 16,
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
@@ -41,7 +40,7 @@ BASE_MATRIX = {
     "gradus_hotset_sample_probability": [
         1.0,
     ],
-    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width", "gradus_hotset_size"): [
+    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width", "gradus_hotset_size", "pasha_record_budget"): [
         # (0, 0, 0),
         # (8192, 16384, 65536),
         # (32768, 65536, 262144),
@@ -50,12 +49,12 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 524288),
+        (1048576, 2097152, 524288, 524288),
     ],
     "protocol": [
-        "TwoPLPasha",
+        # "TwoPLPasha",
         # "hot_occ-cold_occ",
-        "hot_occ-cold_2pl",
+        # "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
     ],
@@ -63,7 +62,11 @@ BASE_MATRIX = {
 
 BASE_TPCC_ARGS = {
     **BASE_ARGS,
-    "query_type": "mixed",
+    "partition_num": 24,
+    "time_to_run": 40,
+    "time_to_warmup": 30,
+    "time_to_cooldown": 0,
+    "query_type": "first_two",
     "check_consistency": False,
 }
 
@@ -79,12 +82,12 @@ BASE_YCSB_ARGS = {
 TPCC_MATRIX = {
     **BASE_MATRIX,
     ("neworder_remote_ratio", "payment_remote_ratio"): [
-        (0, 0),
-        (1, 15),
-        (10, 30),
-        (30, 45),
-        (50, 60),
-        (70, 75),
+        # (0, 0),
+        # (1, 15),
+        # (10, 30),
+        # (30, 45),
+        # (50, 60),
+        # (70, 75),
         (90, 90),
     ],
 }
@@ -131,10 +134,10 @@ def run_experiment(runner, config: dict):
 
 
 def main():
-    # for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
-    #     run_experiment(run_tpcc, config)
-    for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
-        run_experiment(run_ycsb, config)
+    for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
+        run_experiment(run_tpcc, config)
+    # for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
+    #     run_experiment(run_ycsb, config)
 
 
 if __name__ == "__main__":

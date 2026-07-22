@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <glog/logging.h>
 #include <memory>
@@ -154,6 +155,12 @@ void test_cold_read_response_for_update_locks_row() {
     CHECK(txn.readSet[0].get_meta() == &table.remote_metadata);
     CHECK(txn.readSet[0].get_tid() == 11);
     CHECK(read_value == cxl_value);
+    CHECK(txn.readSet[0].get_undo_value() != nullptr);
+    CHECK_EQ(*read_value, *cxl_value);
+    *read_value = 99;
+    CHECK_EQ(*cxl_value, 99);
+    std::memcpy(read_value, txn.readSet[0].get_undo_value(), sizeof(*read_value));
+    CHECK_EQ(*cxl_value, 42);
 
     table.remote_metadata.unlock_row();
 }

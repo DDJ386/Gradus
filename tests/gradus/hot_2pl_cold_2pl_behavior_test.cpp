@@ -1,6 +1,7 @@
 #include "core/Context.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
+#include "common/CXL_EBR.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLHot.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLRWKey.h"
@@ -214,6 +215,93 @@ void check_lock_set_skips_prelocked_hot_write_key() {
     hot_metadata.unlock_row();
 }
 
+void check_write_intent_read_uses_shared_value_with_undo() {
+    star::HashPartitioner partitioner(0, 1);
+    TestTransaction txn(partitioner);
+    std::uint64_t key = 7;
+    std::uint64_t* value = nullptr;
+    std::uint64_t shared_value = 42;
+
+    txn.search_for_update(0, 0, key, value);
+    txn.bind_read_value(txn.readSet[0], &shared_value, sizeof(shared_value));
+
+    CHECK(value == &shared_value);
+    CHECK(txn.readSet[0].get_undo_value() != nullptr);
+    CHECK_EQ(*value, shared_value);
+    *value = 99;
+    CHECK_EQ(shared_value, 99);
+    std::memcpy(value, txn.readSet[0].get_undo_value(), sizeof(shared_value));
+    CHECK_EQ(shared_value, 42);
+}
+
+void check_commit_keeps_in_place_value() {
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+
+    star::HashPartitioner partitioner(0, 1);
+    TestDatabase db;
+    {
+        std::unique_lock latch(db.table.metadata);
+        prepare_exclusive_ownership(db.table.metadata);
+        CHECK(db.table.metadata.try_lock_row());
+    }
+
+    star::GradusHot2PLCold2PL<TestDatabase> protocol(db, context, partitioner);
+    TestTransaction txn(partitioner);
+    txn.commit_tid = 10;
+    std::uint64_t key = 7;
+    db.table.value = 99;
+    star::GradusHot2PLCold2PLRWKey write_key;
+    write_key.set_table_id(0);
+    write_key.set_partition_id(0);
+    write_key.set_key(&key);
+    write_key.set_value(&db.table.value);
+    write_key.set_meta(&db.table.metadata);
+    write_key.set_write_lock_bit();
+
+    protocol.commit_cold_write(txn, write_key, &db.table);
+
+    CHECK_EQ(db.table.value, 99);
+    CHECK(!db.table.metadata.is_row_locked());
+}
+
+void check_abort_restores_in_place_write() {
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    star::HashPartitioner partitioner(0, 1);
+    TestDatabase db;
+    {
+        std::unique_lock latch(db.table.metadata);
+        prepare_exclusive_ownership(db.table.metadata);
+    }
+    star::GradusHot2PLCold2PL<TestDatabase> protocol(db, context, partitioner);
+    TestTransaction txn(partitioner);
+    txn.remote_request_handler = [](std::size_t) { return std::size_t{0}; };
+
+    std::uint64_t key = 7;
+    std::uint64_t* value = nullptr;
+    txn.search_for_update(0, 0, key, value);
+    auto& read_key = txn.readSet[0];
+    read_key.set_meta(&db.table.metadata);
+    {
+        std::unique_lock latch(db.table.metadata);
+        CHECK(db.table.metadata.try_lock_row());
+    }
+    read_key.set_write_lock_bit();
+    txn.bind_read_value(read_key, &db.table.value, sizeof(db.table.value));
+    *value = 99;
+    txn.set_abort_source(star::GradusHot2PLCold2PLAbortSource::LOCK_UNKNOWN);
+
+    star::test::MessageBuffersTopology topology(1);
+    auto buffers = topology.make_endpoint(0);
+    protocol.abort(txn, *buffers);
+
+    CHECK_EQ(db.table.value, 42);
+    CHECK(!db.table.metadata.is_row_locked());
+}
+
 } // namespace
 
 int main() {
@@ -222,5 +310,8 @@ int main() {
     check_hot_metadata_row_lock();
     check_rwkey_preserves_sample_and_read_lock_state();
     check_lock_set_skips_prelocked_hot_write_key();
+    check_write_intent_read_uses_shared_value_with_undo();
+    check_commit_keeps_in_place_value();
+    check_abort_restores_in_place_write();
     return 0;
 }

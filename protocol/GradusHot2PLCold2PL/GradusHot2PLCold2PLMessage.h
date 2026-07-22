@@ -514,7 +514,7 @@ class GradusHot2PLCold2PLMessageHandler {
         CHECK(rw_key.get_value_slot() != nullptr)
             << "Cold 2PL read response must bind a value pointer instead of copying.";
         uint64_t read_tid = rmeta.load_tid();
-        rw_key.bind_value(data_ptr);
+        txn->bind_read_value(rw_key, data_ptr, value_size);
         rw_key.set_meta(meta);
         rw_key.set_tid(read_tid);
         if (lock_for_write) {
@@ -1458,7 +1458,7 @@ class GradusHot2PLCold2PLMessageHandler {
             }
             CHECK(readKey.get_value_slot() != nullptr)
                 << "Cold 2PL shared invalidate response must bind a value pointer instead of copying.";
-            readKey.bind_value(value_ptr);
+            txn->bind_read_value(readKey, value_ptr, table.value_size());
             readKey.set_meta(&lmeta);
             readKey.set_tid(tid);
             readKey.set_read_lock_bit();
@@ -1533,7 +1533,7 @@ class GradusHot2PLCold2PLMessageHandler {
                 void* value_ptr = cxl_offset_to_pointer(value_offset);
                 CHECK(rw_key.get_value_slot() != nullptr)
                     << "Cold 2PL invalidate response must bind a value pointer instead of copying.";
-                rw_key.bind_value(value_ptr);
+                txn->bind_read_value(rw_key, value_ptr, table.value_size());
                 rw_key.set_meta(&lmeta);
                 rw_key.set_tid(tid);
             } else {

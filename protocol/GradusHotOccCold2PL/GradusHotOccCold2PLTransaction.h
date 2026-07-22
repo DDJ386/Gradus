@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -512,10 +513,23 @@ class GradusHotOccCold2PLTransaction {
         return deleteSet.size() - 1;
     }
 
+    void bind_read_value(GradusHotOccCold2PLRWKey& read_key, const void* source, std::size_t value_size) {
+        CHECK(source != nullptr);
+        if (read_key.get_write_request_bit()) {
+            void* undo_value = allocate_value_buffer(value_size);
+            std::memcpy(undo_value, source, value_size);
+            read_key.set_undo_value(undo_value);
+        }
+        read_key.bind_value(const_cast<void*>(source));
+    }
+
     void* allocate_value_buffer(std::size_t table_id, std::size_t partition_id) {
         auto* table = get_table(table_id, partition_id);
         CHECK(table != nullptr);
-        const auto value_size = table->value_size();
+        return allocate_value_buffer(table->value_size());
+    }
+
+    void* allocate_value_buffer(std::size_t value_size) {
         auto* value = value_buffer_pool->allocate(value_size);
         allocated_value_buffers.emplace_back(value_size, value);
         return value;

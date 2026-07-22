@@ -115,6 +115,10 @@ class GradusHot2PLCold2PLRWKey {
 
     void* get_value() const { return value; }
 
+    void set_undo_value(void* undo_value) { this->undo_value = undo_value; }
+
+    void* get_undo_value() const { return undo_value; }
+
     void set_value_slot(void** value_slot) { this->value_slot = value_slot; }
 
     void** get_value_slot() const { return value_slot; }
@@ -190,6 +194,7 @@ class GradusHot2PLCold2PLRWKey {
 
     const void* key = nullptr;
     void* value = nullptr;
+    void* undo_value = nullptr;
     void** value_slot = nullptr;
     void* meta = nullptr;
     uint64_t tid = 0;

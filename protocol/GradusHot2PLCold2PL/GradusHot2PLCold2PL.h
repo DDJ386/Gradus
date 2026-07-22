@@ -57,6 +57,16 @@ template <class Database> class GradusHot2PLCold2PL {
         auto& insertSet = txn.insertSet;
         auto& deleteSet = txn.deleteSet;
 
+        for (auto& readKey : readSet) {
+            auto* undo_value = readKey.get_undo_value();
+            if (undo_value == nullptr) {
+                continue;
+            }
+            auto* table = db.find_table(readKey.get_table_id(), readKey.get_partition_id());
+            CHECK(readKey.get_value() != nullptr);
+            std::memcpy(readKey.get_value(), undo_value, table->value_size());
+        }
+
         auto release_hot_write_lock = [](GradusHot2PLCold2PLRWKey& rw_key) {
             auto* hot_entry = rw_key.get_hot_entry();
             if (hot_entry == nullptr) {
@@ -928,11 +938,11 @@ template <class Database> class GradusHot2PLCold2PL {
         CHECK(meta != nullptr);
 
         if (partitioner.has_master_partition(partitionId)) {
-            auto key = writeKey.get_key();
             auto value = writeKey.get_value();
             auto& lmeta = *static_cast<GradusHot2PLCold2PLMetadataLocal*>(meta);
 
             CHECK(lmeta.is_row_locked());
+            CHECK(value != nullptr);
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             GradusHot2PLCold2PLHelper::clwb(value, table->value_size());
@@ -943,11 +953,11 @@ template <class Database> class GradusHot2PLCold2PL {
             lmeta.unlock_row();
             unlock_timer.end();
         } else {
-            auto key = writeKey.get_key();
             auto value = writeKey.get_value();
             auto& rmeta = *static_cast<GradusHot2PLCold2PLMetadataRemote*>(meta);
 
             CHECK(rmeta.is_row_locked());
+            CHECK(value != nullptr);
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             GradusHot2PLCold2PLHelper::clwb(value, table->value_size());

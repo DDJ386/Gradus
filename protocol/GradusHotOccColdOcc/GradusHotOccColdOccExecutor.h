@@ -674,7 +674,6 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
     std::size_t process_request() override {
         std::size_t size = 0;
         if (transaction == nullptr) return 0;
-        ScopedTimer request_timer([this](uint64_t us) { transaction->record_handle_request_time(us); });
         message_buffers.drain_public_buffer(16);
         Message message;
         while (message_buffers.try_receive(message)) {
