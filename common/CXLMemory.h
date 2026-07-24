@@ -57,7 +57,7 @@ class [[deprecated]] CXLMemory {
                                         uint64_t host_id) {
         uint16_t thread_count = threads_num_per_host * hosts_num;
         uint16_t thread_id_global = thread_id + threads_num_per_host * host_id;
-        cxlalloc_init_process("cxl_pod", 1, "shm", default_cxl_mem_size, thread_count, thread_id_global);
+        cxlalloc_init_process("cxl_pod", 2, "shm", default_cxl_mem_size, thread_count, thread_id_global);
         LOG(INFO) << "cxlalloc initialized for thread " << thread_id << " (global ID = " << thread_id_global
                   << ") on host " << host_id;
     }
