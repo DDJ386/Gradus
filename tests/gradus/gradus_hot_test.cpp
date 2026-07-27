@@ -2089,7 +2089,7 @@ void test_sampling_skips_local_index_reads() {
     CHECK_EQ(txn.get_access_count(), 0);
     CHECK_EQ(txn.get_access_with_req_count(), 0);
 
-    executor.sample_committed_transaction(txn);
+    executor.sample_transaction_attempt(txn);
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     star::HashPartitioner partitioner(0, 1);
@@ -2142,7 +2142,7 @@ void test_sampling_skips_unmarked_local_reads() {
     CHECK_EQ(txn.get_access_count(), 1);
     CHECK_EQ(txn.get_access_with_req_count(), 0);
 
-    executor.sample_committed_transaction(txn);
+    executor.sample_transaction_attempt(txn);
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     star::HashPartitioner partitioner(0, 1);
@@ -2195,7 +2195,7 @@ void test_sampling_keeps_hotset_hits_visible() {
     star::GradusHotOccColdOccHotEntry hot_entry(&hot_metadata, reinterpret_cast<void*>(1));
     txn.readSet[0].set_hot_entry(&hot_entry);
 
-    executor.sample_committed_transaction(txn);
+    executor.sample_transaction_attempt(txn);
     std::this_thread::sleep_for(std::chrono::milliseconds(2));
 
     star::HashPartitioner partitioner(0, 1);

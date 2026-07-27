@@ -994,8 +994,6 @@ class GradusHot2PLCold2PLHotRuntime {
                    < static_cast<int64_t>(context.gradus_hotset_window_ms)) {
             return;
         }
-        last_rebuild_time = now;
-
         auto* shared_state = gradus_hot_shared_state;
 
         shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
@@ -1005,6 +1003,7 @@ class GradusHot2PLCold2PLHotRuntime {
         publish_active_sampler_or_reuse_and_rotate(context, *shared_state, old_hotset);
         shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
         if (shared_state->all_hosts_reused_samples()) {
+            last_rebuild_time = std::chrono::steady_clock::now();
             return;
         }
 
@@ -1033,6 +1032,7 @@ class GradusHot2PLCold2PLHotRuntime {
 
         insert_initialized_candidates(*shared_state, target_hotset, plan.inserted);
         publish_rebuild_result(old_hotset, target_hotset, std::move(plan), insert_only);
+        last_rebuild_time = std::chrono::steady_clock::now();
         return;
     }
 

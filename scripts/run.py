@@ -27,7 +27,7 @@ BASE_ARGS = {
     "gradus_hotset_sketch_width": 20480,
     "gradus_hotset_sketch_depth": 8,
     "gradus_hotset_sample_decay_factor": 0.5,
-    "gradus_hotset_reuse_difference_rate": 0.01,
+    "gradus_hotset_reuse_difference_rate": 0.05,
 }
 
 BASE_MATRIX = {
@@ -38,7 +38,8 @@ BASE_MATRIX = {
         (8, 3),
     ],
     "gradus_hotset_sample_probability": [
-        1.0,
+        0.5,
+        # 1.0,
     ],
     ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width", "gradus_hotset_size", "pasha_record_budget"): [
         # (0, 0, 0),
@@ -49,12 +50,12 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 524288, 524288),
+        (1048576, 2097152, 1048576, 1048576),
     ],
     "protocol": [
-        # "TwoPLPasha",
-        # "hot_occ-cold_occ",
-        # "hot_occ-cold_2pl",
+        "TwoPLPasha",
+        "hot_occ-cold_occ",
+        "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
     ],

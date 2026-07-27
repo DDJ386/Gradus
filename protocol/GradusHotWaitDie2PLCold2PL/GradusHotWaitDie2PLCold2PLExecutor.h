@@ -630,9 +630,10 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
 
     void on_worker_loop_start() override { ProfilerRegisterThread(); }
 
-    void on_commit_success(TransactionType& txn, uint64_t) override { sample_committed_transaction(txn); }
-
-    void on_after_transaction_attempt() override { handle_hotset_rebuild_if_needed(); }
+    void on_after_transaction_attempt() override {
+        sample_transaction_attempt(*this->transaction);
+        handle_hotset_rebuild_if_needed();
+    }
 
     void on_cleanup_wait() override { handle_hotset_rebuild_if_needed(); }
 
@@ -686,7 +687,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
         runtime->wait_if_rebuilding(this->id, [this]() { this->process_request(); });
     }
 
-    void sample_committed_transaction(TransactionType& txn) {
+    void sample_transaction_attempt(TransactionType& txn) {
         auto* runtime = static_cast<GradusHotWaitDie2PLCold2PLHotRuntime*>(context.gradus_hot_runtime);
         if (runtime == nullptr || context.gradus_hotset_sample_probability <= 0) {
             return;
