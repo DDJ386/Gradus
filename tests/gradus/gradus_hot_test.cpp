@@ -2,8 +2,8 @@
 #include "common/MessageBuffers.h"
 #include "common/Random.h"
 #include "core/Context.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccExecutor.h"
-#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHelper.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
 #include "tests/MessageBuffersFixture.h"
@@ -73,7 +73,7 @@ static_assert(!HasHotLockAccessors<star::GradusHotOccColdOccRWKey>);
 static_assert(!HasHotMetadataValidateRead<star::GradusHotOccColdOccHotMetadata>);
 static_assert(!HasHotMetadataValidateReadWord<star::GradusHotOccColdOccHotMetadata>);
 static_assert(!HasHotMetadataValidateLockedWrite<star::GradusHotOccColdOccHotMetadata>);
-static_assert(HasNoFenceFlushHelpers<star::GradusHotOccColdOccHelper>);
+static_assert(HasNoFenceFlushHelpers<star::GradusHelper>);
 
 void ensure_cxlalloc_initialized() {
     static std::once_flag once;
@@ -316,7 +316,7 @@ void test_sampler_builds_heap_entries_in_external_sample_buffer() {
     CHECK(hot_b_sample->counter == 1);
 
     for (std::size_t i = 0; i < 2; ++i) {
-        sample_buffer.get()[i].~GradusHotOccColdOccHotSample();
+        sample_buffer.get()[i].~GradusHotSample();
     }
     star::CXLHWccAllocator<star::GradusHotOccColdOccHotSample>::deallocate(sample_buffer, 2);
 }

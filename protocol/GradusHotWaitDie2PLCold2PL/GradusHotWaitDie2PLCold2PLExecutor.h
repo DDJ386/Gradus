@@ -7,7 +7,7 @@
 #include "core/Table.h"
 #include "core/WorkerPartitionSelector.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PL.h"
-#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHelper.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHot.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMessage.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
@@ -341,7 +341,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
         }
 
         if (!hot_meta.has_ownership(this->coordinator_id)) {
-            GradusHotWaitDie2PLCold2PLHelper::clflush(data, value_size);
+            GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
         if (lock_for_write) {

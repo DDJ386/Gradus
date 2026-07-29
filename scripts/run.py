@@ -50,14 +50,13 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 1048576, 1048576),
+        (1048576, 2097152, 262144, 262144),
     ],
     "protocol": [
-        "TwoPLPasha",
         "hot_occ-cold_occ",
         "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
-        # "hot_wait_die_2pl-cold_2pl",
+        "hot_wait_die_2pl-cold_2pl",
     ],
 }
 

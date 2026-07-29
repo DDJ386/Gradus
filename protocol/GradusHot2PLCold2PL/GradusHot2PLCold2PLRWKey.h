@@ -1,11 +1,14 @@
 #pragma once
 
+#include "protocol/Gradus/GradusHotSet.h"
+
 #include <cstdint>
 #include <glog/logging.h>
 
 namespace star {
 
-struct GradusHot2PLCold2PLHotEntry;
+class GradusHot2PLCold2PLHotMetadata;
+using GradusHot2PLCold2PLHotEntry = GradusHotEntry<GradusHot2PLCold2PLHotMetadata>;
 
 class GradusHot2PLCold2PLRWKey {
   public:

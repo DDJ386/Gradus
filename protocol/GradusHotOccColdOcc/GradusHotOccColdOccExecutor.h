@@ -7,7 +7,7 @@
 #include "core/Table.h"
 #include "core/WorkerPartitionSelector.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOcc.h"
-#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHelper.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMessage.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
@@ -333,10 +333,11 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
         }
 
         if (!hot_meta.has_ownership(this->coordinator_id)) {
-            GradusHotOccColdOccHelper::clflush(data, value_size);
+            GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
-        const auto tid = GradusHotOccColdOccHelper::read(hot_meta, value, data, value_size);
+        const auto tid = hot_meta.load_tid();
+        std::memcpy(value, data, value_size);
 
         read_key.set_hot_entry(hot_entry);
         read_key.set_tid(tid);
@@ -458,7 +459,8 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                 return true;
             }
 
-            auto tid = GradusHotOccColdOccHelper::read(lmeta, dest, src, size);
+            const auto tid = lmeta.load_tid();
+            std::memcpy(dest, src, size);
             read_key.set_meta(meta);
             read_key.set_tid(tid);
             return true;
@@ -469,7 +471,8 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
             }
 
             // If this node has the read(or higher) ownership, read it locally
-            auto tid = GradusHotOccColdOccHelper::read(lmeta, dest, src, size);
+            const auto tid = lmeta.load_tid();
+            std::memcpy(dest, src, size);
             txn.readSet[key_offset].set_meta(meta);
             txn.readSet[key_offset].set_tid(tid);
 
@@ -536,12 +539,14 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
             if (!lock_for_write && rmeta.get_ownership() >= GradusHotOccColdOccMetadataRemote::Ownership::SHARED) {
                 // if we have the ownership, and the ownership is at
                 // least SHARED, then read it locally
-                auto tid = GradusHotOccColdOccHelper::read(rmeta, dest, src, size);
+                const auto tid = rmeta.load_tid();
+                std::memcpy(dest, src, size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
                 return true;
             } else if (lock_for_write && rmeta.get_ownership() == GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
-                auto tid = GradusHotOccColdOccHelper::read(rmeta, dest, src, size);
+                const auto tid = rmeta.load_tid();
+                std::memcpy(dest, src, size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 return true;

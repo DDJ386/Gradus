@@ -17,7 +17,7 @@ setup()
 {
     echo "Setting up host environment..."
     sudo python3 $SCRIPT_DIR/uncore_freq.py set --freq 2400 --socket 0
-    sudo python3 $SCRIPT_DIR/uncore_freq.py set --freq 800 --socket 1
+    sudo python3 $SCRIPT_DIR/uncore_freq.py set --freq 0 --socket 1
     sudo python3 $SCRIPT_DIR/uncore_freq.py print
     disable_ht
     disable_ksm

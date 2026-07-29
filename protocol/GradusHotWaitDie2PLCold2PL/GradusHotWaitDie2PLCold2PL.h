@@ -7,7 +7,7 @@
 #include "common/Time.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHelper.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHot.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMessage.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
@@ -899,7 +899,7 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
 
         {
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
-            GradusHotWaitDie2PLCold2PLHelper::clwb(data, table->value_size());
+            GradusHelper::clwb(data, table->value_size());
         }
         {
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
@@ -1045,7 +1045,7 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
         auto [meta, data] = table->search(insertKey.get_key());
         CHECK(meta != nullptr && data != nullptr);
         hot_entry->value = data;
-        GradusHotWaitDie2PLCold2PLHelper::clwb(data, table->value_size());
+        GradusHelper::clwb(data, table->value_size());
         {
             auto& hot_metadata = hot_entry->hot_metadata();
             std::unique_lock hot_latch(hot_metadata);

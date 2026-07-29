@@ -7,7 +7,7 @@
 #include "common/Time.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLHelper.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLHot.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMessage.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
@@ -921,7 +921,7 @@ template <class Database> class GradusHot2PLCold2PL {
 
         {
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
-            GradusHot2PLCold2PLHelper::clwb(data, table->value_size());
+            GradusHelper::clwb(data, table->value_size());
         }
         {
             auto& hot_metadata = hot_entry->hot_metadata();
@@ -1060,7 +1060,7 @@ template <class Database> class GradusHot2PLCold2PL {
         auto [meta, data] = table->search(insertKey.get_key());
         CHECK(meta != nullptr && data != nullptr);
         hot_entry->value = data;
-        GradusHot2PLCold2PLHelper::clwb(data, table->value_size());
+        GradusHelper::clwb(data, table->value_size());
         {
             auto& hot_metadata = hot_entry->hot_metadata();
             hot_metadata.commit_and_unlock_row(true, context.coordinator_id, txn.commit_tid);

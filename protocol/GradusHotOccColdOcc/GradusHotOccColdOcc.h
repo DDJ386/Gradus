@@ -7,7 +7,7 @@
 #include "common/Time.h"
 #include "core/Partitioner.h"
 #include "core/Table.h"
-#include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHelper.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMessage.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
@@ -1034,7 +1034,7 @@ template <class Database> class GradusHotOccColdOcc {
         {
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             std::memcpy(data, writeKey.get_value(), table->value_size());
-            GradusHotOccColdOccHelper::clwb(data, table->value_size());
+            GradusHelper::clwb(data, table->value_size());
         }
         {
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
@@ -1179,7 +1179,7 @@ template <class Database> class GradusHotOccColdOcc {
         auto [meta, data] = table->search(insertKey.get_key());
         CHECK(meta != nullptr && data != nullptr);
         hot_entry->value = data;
-        GradusHotOccColdOccHelper::clwb(data, table->value_size());
+        GradusHelper::clwb(data, table->value_size());
         {
             auto& hot_metadata = hot_entry->hot_metadata();
             hot_metadata.commit_and_unlock_row(true, context.coordinator_id, txn.commit_tid);

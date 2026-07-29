@@ -7,7 +7,7 @@
 #include "core/Table.h"
 #include "core/WorkerPartitionSelector.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PL.h"
-#include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLHelper.h"
+#include "protocol/Gradus/GradusHelper.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLHot.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMessage.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLMetadata.h"
@@ -338,10 +338,11 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
         }
 
         if (!hot_meta.has_ownership(this->coordinator_id)) {
-            GradusHotOccCold2PLHelper::clflush(data, value_size);
+            GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
-        const auto tid = GradusHotOccCold2PLHelper::read(hot_meta, value, data, value_size);
+        const auto tid = hot_meta.load_tid();
+        std::memcpy(value, data, value_size);
 
         read_key.set_hot_entry(hot_entry);
         read_key.set_tid(tid);

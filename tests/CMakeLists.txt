@@ -2,6 +2,14 @@ add_executable(gradus_hot_test gradus/gradus_hot_test.cpp)
 target_link_libraries(gradus_hot_test PRIVATE tigon_build_options)
 add_test(NAME gradus_hot_test COMMAND gradus_hot_test)
 
+add_executable(gradus_hot_runtime_alias_test gradus_hot_runtime_alias_test.cpp)
+target_link_libraries(gradus_hot_runtime_alias_test PRIVATE tigon_build_options)
+add_test(NAME gradus_hot_runtime_alias_test COMMAND gradus_hot_runtime_alias_test)
+
+add_executable(gradus_message_factory_test gradus_message_factory_test.cpp)
+target_link_libraries(gradus_message_factory_test PRIVATE tigon_build_options)
+add_test(NAME gradus_message_factory_test COMMAND gradus_message_factory_test)
+
 add_executable(gradus_preprocess_test gradus_preprocess_test.cpp)
 target_link_libraries(gradus_preprocess_test PRIVATE tigon_build_options)
 add_test(NAME gradus_preprocess_test COMMAND gradus_preprocess_test)

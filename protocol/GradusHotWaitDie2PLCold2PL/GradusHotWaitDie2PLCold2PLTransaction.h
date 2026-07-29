@@ -49,6 +49,9 @@ class GradusHotWaitDie2PLCold2PLTransaction {
     GradusHotWaitDie2PLCold2PLTransaction(std::size_t coordinator_id, std::size_t partition_id, Partitioner& partitioner,
                       std::size_t ith_replica)
         : coordinator_id(coordinator_id), partition_id(partition_id), partitioner(partitioner),
+          commit_tid(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                         std::chrono::steady_clock::now().time_since_epoch())
+                         .count()),
           startTime(std::chrono::steady_clock::now()), ith_replica(ith_replica) {}
 
     virtual ~GradusHotWaitDie2PLCold2PLTransaction() { release_value_buffers(); }
