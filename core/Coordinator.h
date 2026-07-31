@@ -17,6 +17,7 @@
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHot.h"
 #include "protocol/GradusHotOccCold2PL/GradusHotOccCold2PLHot.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
+#include "protocol/Gradus/GradusPromotionRuntime.h"
 
 #include <atomic>
 #include <cstdint>
@@ -71,6 +72,7 @@ class Coordinator {
 
         // init Hotset
         initHotsetRuntime(context);
+        initPromotionRuntime(db, context);
         initHotsetRebuildThread(db, context);
 
         // init logger
@@ -404,6 +406,16 @@ class Coordinator {
             threads[i].join();
         }
 
+        if (gradus_promotion_runtime != nullptr) {
+            gradus_promotion_runtime->shutdown();
+            const auto promotion_stats = gradus_promotion_runtime->stats_snapshot();
+            LOG(INFO) << "Gradus promotion summary: promotion_count=" << promotion_stats.promotion_count
+                      << " promoted_bytes=" << promotion_stats.promoted_bytes
+                      << " demotion_count=" << promotion_stats.demotion_count
+                      << " demoted_bytes=" << promotion_stats.demoted_bytes;
+            context.gradus_promotion_runtime = nullptr;
+        }
+
         // print CXL memory usage
         // cxl_memory.print_stats();
         LOG(INFO) << "CXL HWcc total usage(peak usage): " << (HWcc->peak_usage) / 1024.0 / 1024.0 << " MB"
@@ -559,6 +571,61 @@ class Coordinator {
         }
     }
 
+    template <class MetadataLocal, class Database, class Context>
+    void initPromotionRuntimeFor(Database& db, Context& context) {
+        GradusPromotionValueSizes value_sizes{};
+        const auto table_count = db.get_table_num_per_partition();
+        CHECK(table_count <= value_sizes.size());
+        for (std::size_t table_id = 0; table_id < table_count; ++table_id) {
+            std::size_t value_size = 0;
+            for (std::size_t partition_id = 0; partition_id < context.partition_num; ++partition_id) {
+                auto* table = db.find_table(table_id, partition_id);
+                CHECK(table != nullptr);
+                if (value_size == 0) {
+                    value_size = table->value_size();
+                } else {
+                    CHECK_EQ(value_size, table->value_size())
+                        << "Gradus promotion requires one value size per table_id; table " << table_id
+                        << " differs at partition " << partition_id;
+                }
+            }
+            CHECK_GT(value_size, 0);
+            value_sizes[table_id] = value_size;
+        }
+
+        GradusPromotionConfig config;
+        config.host_id = context.coordinator_id;
+        config.local_memory_bytes = context.gradus_promotion_local_memory_bytes;
+        config.max_slots = context.gradus_promotion_max_slots;
+        config.local_sketch_width = context.gradus_promotion_local_sketch_width;
+        config.local_sketch_depth = context.gradus_promotion_local_sketch_depth;
+        config.remote_sketch_width = context.gradus_promotion_remote_sketch_width;
+        config.remote_sketch_depth = context.gradus_promotion_remote_sketch_depth;
+        config.sketch_decay_interval_ms = context.gradus_promotion_sketch_decay_interval_ms;
+        config.sketch_decay_shift = context.gradus_promotion_sketch_decay_shift;
+        config.clock_scan_limit = context.gradus_promotion_clock_scan_limit;
+
+        gradus_promotion_runtime = std::make_unique<GradusPromotionRuntime<MetadataLocal>>(config, value_sizes);
+        context.gradus_promotion_runtime = gradus_promotion_runtime->runtime();
+        LOG(INFO) << "Gradus promotion runtime in Coordinator " << id << " initialized with "
+                  << config.local_memory_bytes << " local bytes and " << config.max_slots << " CLOCK slots.";
+    }
+
+    template <class Database, class Context> void initPromotionRuntime(Database& db, Context& context) {
+        if (context.gradus_promotion_local_memory_bytes == 0 || context.gradus_promotion_sample_probability <= 0) {
+            return;
+        }
+        if (context.protocol == "hot_occ-cold_occ") {
+            initPromotionRuntimeFor<GradusHotOccColdOccMetadataLocal>(db, context);
+        } else if (context.protocol == "hot_occ-cold_2pl") {
+            initPromotionRuntimeFor<GradusHotOccCold2PLMetadataLocal>(db, context);
+        } else if (context.protocol == "hot_2pl-cold_2pl") {
+            initPromotionRuntimeFor<GradusHot2PLCold2PLMetadataLocal>(db, context);
+        } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
+            initPromotionRuntimeFor<GradusHotWaitDie2PLCold2PLMetadataLocal>(db, context);
+        }
+    }
+
     template <class Database, class Context> void initHotsetRebuildThread(Database& db, Context& context) {
         if (context.gradus_hot_runtime == nullptr) {
             return;
@@ -652,6 +719,7 @@ class Coordinator {
     std::atomic<bool> workerStopFlag, ioStopFlag;
     std::vector<std::shared_ptr<Worker>> workers;
     std::unique_ptr<GradusHotRebuildThreadHandle> gradus_hot_rebuild_thread;
+    std::unique_ptr<GradusPromotionRuntimeHandle> gradus_promotion_runtime;
     void* public_message_storage = nullptr;
     void* private_message_storage = nullptr;
     std::vector<std::vector<MessageBuffer>> public_message_buffers;

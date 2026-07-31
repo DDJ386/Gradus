@@ -8,6 +8,7 @@
 #include "core/WorkerPartitionSelector.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PL.h"
 #include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusPromotionRuntime.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLHot.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMessage.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLMetadata.h"
@@ -66,6 +67,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
         : base_type(coordinator_id, id, db, context, worker_status, n_complete_workers, n_started_workers) {}
 
     void setupHandlers(TransactionType& txn) override {
+        txn.gradus_promotion_runtime = context.gradus_promotion_runtime;
         txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                               const void* key, void* value) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
@@ -411,6 +413,9 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             return true;
         }
 
+        gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(),
+                                  table->tableID());
+
         std::unique_lock lg(lmeta);
         if (lock_for_write ? lmeta.is_row_locked() : lmeta.is_row_write_locked()) {
             txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
@@ -425,6 +430,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             txn.set_abort_source(GradusHot2PLCold2PLAbortSource::OWNERSHIP);
             return false;
         }
+        const bool has_remote_ownership =
+            lmeta.ownership_count() != 1 || !lmeta.has_ownership(this->coordinator_id);
         if (lock_for_write) {
             auto coordinator_id = this->coordinator_id;
             bool has_exclusive_ownership = [&]() -> bool {
@@ -457,6 +464,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                         message_buffers, owner, message_buffers.group_id(), *table, key,
                         GradusHot2PLCold2PLRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
                         message_buffers.worker_id(), key_offset);
+                    gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
+                                                                                  table->tableID());
                     txn.distributed_transaction = true;
                     return true;
                 }
@@ -474,6 +483,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 }
                 CHECK(pending > 0);
                 lmeta.set_pending(pending);
+                gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
+                                                                              table->tableID());
                 txn.distributed_transaction = true;
                 return true;
             }
@@ -486,7 +497,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             CHECK(read_key.get_value_slot() != nullptr)
                 << "Cold 2PL read-for-update/delete must bind a value pointer instead of copying.";
             uint64_t tid = lmeta.load_tid();
-            txn.bind_read_value(read_key, src, size);
+            txn.bind_read_value(read_key, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
             read_key.set_meta(meta);
             read_key.set_tid(tid);
             read_key.set_write_lock_bit();
@@ -506,10 +517,15 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             CHECK(read_key.get_value_slot() != nullptr)
                 << "Cold 2PL read must bind a value pointer instead of copying.";
             uint64_t tid = lmeta.load_tid();
-            txn.bind_read_value(read_key, src, size);
+            txn.bind_read_value(read_key, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
             txn.readSet[key_offset].set_meta(meta);
             txn.readSet[key_offset].set_tid(tid);
             txn.readSet[key_offset].set_read_lock_bit();
+
+            if (has_remote_ownership) {
+                gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
+                                                                              table->tableID());
+            }
 
             return true;
         } else {
@@ -536,6 +552,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 message_buffers, coordinatorID, message_buffers.group_id(), *table, key,
                 GradusHot2PLCold2PLRequestType::READ, &lmeta, message_buffers.host_id(),
                 message_buffers.worker_id(), key_offset);
+            gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
+                                                                          table->tableID());
 
             txn.distributed_transaction = true;
             return true;

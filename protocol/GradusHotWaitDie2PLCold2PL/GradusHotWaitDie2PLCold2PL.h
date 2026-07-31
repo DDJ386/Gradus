@@ -8,6 +8,7 @@
 #include "core/Partitioner.h"
 #include "core/Table.h"
 #include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusPromotionRuntime.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHot.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMessage.h"
 #include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
@@ -928,6 +929,9 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            if (lmeta.get_local_ptr() == value) {
+                lmeta.set_dirty();
+            }
             lmeta.store_tid(txn.commit_tid);
             lmeta.unlock_row();
             unlock_timer.end();
@@ -964,8 +968,12 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             if (meta != nullptr && data != nullptr) {
                 if (partitioner.has_master_partition(table->partitionID())) {
                     auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
-                    lmeta.set_valid(false);
-                    lmeta.store_tid(txn.commit_tid);
+                    {
+                        std::unique_lock latch(lmeta);
+                        lmeta.set_valid(false);
+                        gradus_detach_for_delete(context, lmeta);
+                        lmeta.store_tid(txn.commit_tid);
+                    }
                     table->remove(key);
                     context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataLocal), CXLCCType::SWcc);
                     context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
@@ -999,19 +1007,26 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
         if (partitioner.has_master_partition(partitionId)) {
             auto key = deleteKey.get_key();
             auto meta = deleteKey.get_meta();
-            auto data = deleteKey.get_value();
             CHECK(meta != nullptr);
-            CHECK(data != nullptr);
             auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+            auto [stored_meta, cxl_data] = table->search(key);
+            CHECK(stored_meta == meta);
+            CHECK(cxl_data != nullptr);
+
+            {
+                std::unique_lock latch(lmeta);
+                CHECK(lmeta.is_row_locked());
+                lmeta.set_valid(false);
+                gradus_detach_for_delete(context, lmeta);
+            }
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             table->remove(key);
             context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataLocal), CXLCCType::SWcc);
-            context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
+            context.global_ebr_meta->add_retired_object(cxl_data, table->value_size(), CXLCCType::SWcc);
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-            lmeta.set_valid(false);
             lmeta.store_tid(txn.commit_tid);
             lmeta.unlock_row();
             unlock_timer.end();

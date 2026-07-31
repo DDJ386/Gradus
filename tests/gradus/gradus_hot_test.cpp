@@ -171,7 +171,7 @@ void test_sampler_tracks_top_keys() {
     sampler.record_sample(hot_c, 13);
 
     auto snapshot = sampler_snapshot(sampler);
-    sampler.decay(0);
+    sampler.clear();
     CHECK(snapshot.size() == 2);
     auto* hot_a_sample = find_sample(snapshot, hot_a);
     CHECK(hot_a_sample != nullptr);
@@ -187,7 +187,7 @@ void test_sampler_tracks_top_keys() {
     CHECK(next_snapshot[0].counter == 1);
 }
 
-void test_sampler_decay_scales_entries_and_sketch_counts() {
+void test_sampler_shift_scales_entries_and_sketch_counts() {
     std::vector<star::GradusHotOccColdOccHotSample> sample_buffer(2);
     star::GradusHotOccColdOccHotSampler sampler(sample_buffer.data(), sample_buffer.size(), 16, 2);
 
@@ -200,7 +200,7 @@ void test_sampler_decay_scales_entries_and_sketch_counts() {
     sampler.record_sample(hot_b, 12);
 
     auto snapshot = sampler_snapshot(sampler);
-    sampler.decay(0.8);
+    sampler.decay_by_shift(1);
     CHECK(snapshot.size() == 2);
     auto* hot_a_sample = find_sample(snapshot, hot_a);
     CHECK(hot_a_sample != nullptr);
@@ -211,20 +211,20 @@ void test_sampler_decay_scales_entries_and_sketch_counts() {
     auto* decayed_hot_a_sample = find_sample(decayed_snapshot, hot_a);
     auto* decayed_hot_b_sample = find_sample(decayed_snapshot, hot_b);
     CHECK(decayed_hot_a_sample != nullptr);
-    CHECK(decayed_hot_a_sample->counter == 8);
+    CHECK(decayed_hot_a_sample->counter == 5);
     CHECK(decayed_hot_b_sample != nullptr);
     CHECK(decayed_hot_b_sample->counter == 0);
 
     auto next_counter = sampler.record_sample(hot_a, 11);
-    CHECK(next_counter == 9);
+    CHECK(next_counter == 6);
 
     auto next_snapshot = sampler_snapshot(sampler);
     auto* next_hot_a_sample = find_sample(next_snapshot, hot_a);
     CHECK(next_hot_a_sample != nullptr);
-    CHECK(next_hot_a_sample->counter == 9);
+    CHECK(next_hot_a_sample->counter == 6);
 }
 
-void test_sampler_zero_decay_matches_clear_behavior() {
+void test_sampler_max_shift_zeros_counters() {
     std::vector<star::GradusHotOccColdOccHotSample> sample_buffer(2);
     star::GradusHotOccColdOccHotSampler sampler(sample_buffer.data(), sample_buffer.size(), 16, 2);
 
@@ -234,9 +234,9 @@ void test_sampler_zero_decay_matches_clear_behavior() {
     sampler.record_sample(hot_a, 11);
 
     auto snapshot = sampler_snapshot(sampler);
-    sampler.decay(0);
+    sampler.decay_by_shift(63);
     CHECK(snapshot.size() == 1);
-    CHECK(sampler.size() == 0);
+    CHECK(sampler.size() == 1);
 
     auto next_counter = sampler.record_sample(hot_a, 11);
     CHECK(next_counter == 1);
@@ -244,7 +244,7 @@ void test_sampler_zero_decay_matches_clear_behavior() {
 
 void test_context_defaults_to_gradus_sample_decay() {
     star::Context context;
-    CHECK(context.gradus_hotset_sample_decay_factor == 0.8);
+    CHECK(context.gradus_hotset_sample_decay_shift == 1);
     CHECK(context.gradus_hotset_sample_ring_capacity == 1024);
 }
 
@@ -282,7 +282,7 @@ void test_sampler_clear_resets_sketch_counts() {
     sampler.record_sample(hot_a, 11);
     sampler.record_sample(hot_a, 11);
     sampler.record_sample(hot_a, 11);
-    sampler.decay(0);
+    sampler.clear();
 
     sampler.record_sample(hot_a, 11);
     auto snapshot = sampler_snapshot(sampler);
@@ -1532,7 +1532,7 @@ void test_rebuild_replacement_recycles_removed_candidate_slot() {
     context.gradus_hotset_window_ms = 1;
     context.gradus_hotset_heap_capacity = 2;
     context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
-    context.gradus_hotset_sample_decay_factor = 0;
+    context.gradus_hotset_sample_decay_shift = 63;
 
     star::GradusHotOccColdOccHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
     star::GradusHotOccColdOccHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
@@ -1623,7 +1623,7 @@ void test_replacement_rebuild_does_not_fill_with_removed_candidates() {
     context.gradus_hotset_window_ms = 1;
     context.gradus_hotset_heap_capacity = 3;
     context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
-    context.gradus_hotset_sample_decay_factor = 0;
+    context.gradus_hotset_sample_decay_shift = 63;
 
     star::GradusHotOccColdOccHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
     star::GradusHotOccColdOccHotRuntime runtime(context.worker_num, context.gradus_hotset_heap_capacity, 16, 2,
@@ -1677,7 +1677,7 @@ void test_replacement_rebuild_reuses_unconsumed_removed_slot_later() {
     context.gradus_hotset_window_ms = 1;
     context.gradus_hotset_heap_capacity = 3;
     context.gradus_hotset_size = context.gradus_hotset_heap_capacity * context.coordinator_num;
-    context.gradus_hotset_sample_decay_factor = 0;
+    context.gradus_hotset_sample_decay_shift = 63;
     context.gradus_hotset_reuse_difference_rate = 0.0;
 
     star::GradusHotOccColdOccHotSharedState shared_state(1, context.gradus_hotset_heap_capacity);
@@ -2732,8 +2732,8 @@ void test_intermediate_invalidate_response_uses_payload_origin_without_transacti
 int main() {
     test_transaction_access_counters_reset_per_attempt();
     test_sampler_tracks_top_keys();
-    test_sampler_decay_scales_entries_and_sketch_counts();
-    test_sampler_zero_decay_matches_clear_behavior();
+    test_sampler_shift_scales_entries_and_sketch_counts();
+    test_sampler_max_shift_zeros_counters();
     test_context_defaults_to_gradus_sample_decay();
     test_setup_context_configures_hotset_size_independently_from_heap_capacity();
     test_sampler_clear_resets_sketch_counts();

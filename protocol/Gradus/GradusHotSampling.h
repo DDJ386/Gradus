@@ -33,21 +33,31 @@ class GradusCountMinSketch {
         return min_counter;
     }
 
+    [[nodiscard]] uint64_t estimate(const GradusHotKey& key) const {
+        uint64_t min_counter = std::numeric_limits<uint64_t>::max();
+        for (std::size_t row = 0; row < depth; ++row) {
+            const auto& counter = counters[row * width + bucket(key, row)];
+            min_counter = std::min(min_counter, counter.load(std::memory_order_relaxed));
+        }
+        return min_counter;
+    }
+
     void clear() {
         for (std::size_t i = 0; i < width * depth; ++i) {
             counters[i].store(0, std::memory_order_relaxed);
         }
     }
 
-    void decay(double factor) {
-        CHECK(factor >= 0 && factor <= 1);
-        if (factor == 0) {
-            clear();
+    void decay_by_shift(uint64_t shift) {
+        CHECK_LT(shift, 64);
+        if (shift == 0) {
             return;
         }
         for (std::size_t i = 0; i < width * depth; ++i) {
-            const auto current = counters[i].load(std::memory_order_relaxed);
-            counters[i].store(static_cast<uint64_t>(static_cast<double>(current) * factor), std::memory_order_relaxed);
+            auto current = counters[i].load(std::memory_order_relaxed);
+            while (!counters[i].compare_exchange_weak(current, current >> shift, std::memory_order_relaxed,
+                                                       std::memory_order_relaxed)) {
+            }
         }
     }
 
@@ -230,16 +240,15 @@ class GradusHotSampler {
         sketch.clear();
     }
 
-    void decay(double factor) {
-        CHECK(factor >= 0 && factor <= 1);
-        if (factor == 0) {
-            clear();
+    void decay_by_shift(uint64_t shift) {
+        CHECK_LT(shift, 64);
+        if (shift == 0) {
             return;
         }
         for (std::size_t i = 0; i < entry_count; ++i) {
-            entries[i].counter = static_cast<uint64_t>(static_cast<double>(entries[i].counter) * factor);
+            entries[i].counter >>= shift;
         }
-        sketch.decay(factor);
+        sketch.decay_by_shift(shift);
     }
 
   private:

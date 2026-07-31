@@ -638,6 +638,7 @@ class GradusHotOccColdOccTransaction {
     uint64_t commit_tid{0};
 
     WALLogger* logger = nullptr;
+    void* gradus_promotion_runtime = nullptr;
 
     std::function<bool(std::size_t table_id, std::size_t partition_id, uint32_t key_offset, const void* key,
                        void* value)>

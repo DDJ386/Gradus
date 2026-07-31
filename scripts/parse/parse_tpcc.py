@@ -33,6 +33,16 @@ SUMMARY_TIMING_RE = {
 }
 
 
+def optional_int(match: re.Match[str], group: str) -> int | None:
+    value = match.group(group)
+    return int(value) if value is not None else None
+
+
+def optional_float(match: re.Match[str], group: str) -> float | None:
+    value = match.group(group)
+    return float(value) if value is not None else None
+
+
 @dataclass(frozen=True)
 class TPCCRecord:
     protocol: str
@@ -49,7 +59,17 @@ class TPCCRecord:
     gradus_hotset_size: int | None
     gradus_hotset_sketch_width: int
     gradus_hotset_sketch_depth: int
-    gradus_hotset_sample_decay_factor: float | None
+    gradus_hotset_sample_decay_shift: int | None
+    gradus_promotion_sample_probability: float | None
+    gradus_promotion_local_memory_bytes: int | None
+    gradus_promotion_max_slots: int | None
+    gradus_promotion_local_sketch_width: int | None
+    gradus_promotion_local_sketch_depth: int | None
+    gradus_promotion_remote_sketch_width: int | None
+    gradus_promotion_remote_sketch_depth: int | None
+    gradus_promotion_sketch_decay_interval_ms: int | None
+    gradus_promotion_sketch_decay_shift: int | None
+    gradus_promotion_clock_scan_limit: int | None
     throughput: float
     abort_rate: float
     local_work: float | None
@@ -91,12 +111,24 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
     gradus_hotset_size = int(gradus_hotset_size_group) if gradus_hotset_size_group is not None else None
     gradus_hotset_sketch_width = int(match.group("gradus_hotset_sketch_width"))
     gradus_hotset_sketch_depth = int(match.group("gradus_hotset_sketch_depth"))
-    gradus_hotset_sample_decay_factor_group = match.group("gradus_hotset_sample_decay_factor")
-    gradus_hotset_sample_decay_factor = (
-        float(gradus_hotset_sample_decay_factor_group)
-        if gradus_hotset_sample_decay_factor_group is not None
+    gradus_hotset_sample_decay_shift_group = match.group("gradus_hotset_sample_decay_shift")
+    gradus_hotset_sample_decay_shift = (
+        int(gradus_hotset_sample_decay_shift_group)
+        if gradus_hotset_sample_decay_shift_group is not None
         else None
     )
+    gradus_promotion_sample_probability = optional_float(match, "gradus_promotion_sample_probability")
+    gradus_promotion_local_memory_bytes = optional_int(match, "gradus_promotion_local_memory_bytes")
+    gradus_promotion_max_slots = optional_int(match, "gradus_promotion_max_slots")
+    gradus_promotion_local_sketch_width = optional_int(match, "gradus_promotion_local_sketch_width")
+    gradus_promotion_local_sketch_depth = optional_int(match, "gradus_promotion_local_sketch_depth")
+    gradus_promotion_remote_sketch_width = optional_int(match, "gradus_promotion_remote_sketch_width")
+    gradus_promotion_remote_sketch_depth = optional_int(match, "gradus_promotion_remote_sketch_depth")
+    gradus_promotion_sketch_decay_interval_ms = optional_int(
+        match, "gradus_promotion_sketch_decay_interval_ms"
+    )
+    gradus_promotion_sketch_decay_shift = optional_int(match, "gradus_promotion_sketch_decay_shift")
+    gradus_promotion_clock_scan_limit = optional_int(match, "gradus_promotion_clock_scan_limit")
 
     throughput = None
     abort_rate = None
@@ -171,7 +203,17 @@ def parse_log_file(log_file: Path) -> TPCCRecord | None:
         gradus_hotset_size=gradus_hotset_size,
         gradus_hotset_sketch_width=gradus_hotset_sketch_width,
         gradus_hotset_sketch_depth=gradus_hotset_sketch_depth,
-        gradus_hotset_sample_decay_factor=gradus_hotset_sample_decay_factor,
+        gradus_hotset_sample_decay_shift=gradus_hotset_sample_decay_shift,
+        gradus_promotion_sample_probability=gradus_promotion_sample_probability,
+        gradus_promotion_local_memory_bytes=gradus_promotion_local_memory_bytes,
+        gradus_promotion_max_slots=gradus_promotion_max_slots,
+        gradus_promotion_local_sketch_width=gradus_promotion_local_sketch_width,
+        gradus_promotion_local_sketch_depth=gradus_promotion_local_sketch_depth,
+        gradus_promotion_remote_sketch_width=gradus_promotion_remote_sketch_width,
+        gradus_promotion_remote_sketch_depth=gradus_promotion_remote_sketch_depth,
+        gradus_promotion_sketch_decay_interval_ms=gradus_promotion_sketch_decay_interval_ms,
+        gradus_promotion_sketch_decay_shift=gradus_promotion_sketch_decay_shift,
+        gradus_promotion_clock_scan_limit=gradus_promotion_clock_scan_limit,
         throughput=throughput,
         abort_rate=abort_rate,
         local_work=local_work,

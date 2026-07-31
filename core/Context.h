@@ -114,9 +114,22 @@ class Context {
     uint64_t gradus_hotset_sample_ring_capacity = 1024;
     uint64_t gradus_hotset_sketch_width = 2048;
     uint64_t gradus_hotset_sketch_depth = 4;
-    double gradus_hotset_sample_decay_factor = 0.8;
+    uint64_t gradus_hotset_sample_decay_shift = 1;
     double gradus_hotset_reuse_difference_rate = 0.05;
     void* gradus_hot_runtime = nullptr;
+
+    // Gradus local data promotion
+    double gradus_promotion_sample_probability = 0.0;
+    uint64_t gradus_promotion_local_memory_bytes = 0;
+    uint64_t gradus_promotion_max_slots = 65536;
+    uint64_t gradus_promotion_local_sketch_width = 2048;
+    uint64_t gradus_promotion_local_sketch_depth = 4;
+    uint64_t gradus_promotion_remote_sketch_width = 2048;
+    uint64_t gradus_promotion_remote_sketch_depth = 4;
+    uint64_t gradus_promotion_sketch_decay_interval_ms = 1000;
+    uint64_t gradus_promotion_sketch_decay_shift = 1;
+    uint64_t gradus_promotion_clock_scan_limit = 1024;
+    void* gradus_promotion_runtime = nullptr;
 };
 
 extern void setup_context(Context& context);

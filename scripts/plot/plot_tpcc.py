@@ -350,7 +350,7 @@ def plot_remote_ratio_hotset_throughput(
     hotset_size: int,
     hotset_sketch_width: int,
     hotset_sketch_depth: int,
-    hotset_sample_decay_factor: float,
+    hotset_sample_decay_shift: int,
 ):
     def matches_hotset_config(record: TPCCRecord) -> bool:
         if hotset_window_ms is not None and record.gradus_hotset_window_ms != hotset_window_ms:
@@ -364,8 +364,8 @@ def plot_remote_ratio_hotset_throughput(
         if hotset_sketch_depth is not None and record.gradus_hotset_sketch_depth != hotset_sketch_depth:
             return False
         if (
-            hotset_sample_decay_factor is not None
-            and record.gradus_hotset_sample_decay_factor != hotset_sample_decay_factor
+            hotset_sample_decay_shift is not None
+            and record.gradus_hotset_sample_decay_shift != hotset_sample_decay_shift
         ):
             return False
         return True
@@ -437,7 +437,7 @@ def plot_remote_ratio_hotset_size_throughput(
     hotset_sample_probability: float,
     hotset_window_ms: int,
     hotset_sketch_depth: int,
-    hotset_sample_decay_factor: float,
+    hotset_sample_decay_shift: int,
     hotset_heap_capacities: list[int] | None = None,
 ):
     hotset_heap_capacity_set = set(hotset_heap_capacities) if hotset_heap_capacities is not None else None
@@ -455,7 +455,7 @@ def plot_remote_ratio_hotset_size_throughput(
             return False
         if record.gradus_hotset_sketch_depth != hotset_sketch_depth:
             return False
-        if record.gradus_hotset_sample_decay_factor != hotset_sample_decay_factor:
+        if record.gradus_hotset_sample_decay_shift != hotset_sample_decay_shift:
             return False
         return True
 
@@ -534,6 +534,6 @@ if __name__ == "__main__":
         hotset_sample_probability=0.25,
         hotset_window_ms=5000,
         hotset_sketch_depth=4,
-        hotset_sample_decay_factor=0.5,
+        hotset_sample_decay_shift=1,
         hotset_heap_capacities=[0, 8192, 32768, 131072, 262144, 524288, 1048576],
     )

@@ -7,6 +7,7 @@
 #include "core/Table.h"
 #include "protocol/Gradus/GradusMessageFactory.h"
 #include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusPromotionRuntime.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccRWKey.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccTransaction.h"
@@ -61,14 +62,15 @@ class GradusHotOccColdOccMessageHandler {
         dec.remove_prefix(key_size);
         dec >> key_offset >> write_lock;
 
+        gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(txn->gradus_promotion_runtime, key, key_size,
+                                                                      table_id);
+
         DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
                    << " for transaction " << txn->transaction_id << ", from node: " << source_node_id
                    << ", key: " << table.get_plain_key(key) << ", write_lock: " << write_lock;
 
         auto row = table.search(key);
         auto [meta_ptr, data_ptr] = row;
-        auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta_ptr);
-        void* ldata = static_cast<void*>(data_ptr);
 
         if (meta_ptr == nullptr || data_ptr == nullptr) {
             const auto destination_host = static_cast<HostId>(source_node_id);
@@ -80,6 +82,9 @@ class GradusHotOccColdOccMessageHandler {
             return;
         }
 
+        auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta_ptr);
+        void* ldata = static_cast<void*>(data_ptr);
+
         std::unique_lock lg(lmeta);
         if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
             const auto destination_host = static_cast<HostId>(source_node_id);
@@ -90,6 +95,8 @@ class GradusHotOccColdOccMessageHandler {
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
         }
+
+        gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
 
         uint64_t tid = lmeta.load_tid();
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
@@ -305,6 +312,9 @@ class GradusHotOccColdOccMessageHandler {
         dec.remove_prefix(key_size);
         dec >> key_offset;
 
+        gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(txn->gradus_promotion_runtime, key, key_size,
+                                                                      table_id);
+
         DLOG(INFO) << "Handling write request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
@@ -332,6 +342,7 @@ class GradusHotOccColdOccMessageHandler {
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
         }
+        gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
         if (lmeta.is_shared()) {
             auto ownership = lmeta.get_ownership();
             int pending = 0;
@@ -644,6 +655,9 @@ class GradusHotOccColdOccMessageHandler {
         dec.remove_prefix(key_size);
         dec >> key_offset;
 
+        gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(txn->gradus_promotion_runtime, key, key_size,
+                                                                      table_id);
+
         DLOG(INFO) << "Handling insert request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
@@ -770,6 +784,9 @@ class GradusHotOccColdOccMessageHandler {
         dec.remove_prefix(key_size);
         dec >> key_offset;
 
+        gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(txn->gradus_promotion_runtime, key, key_size,
+                                                                      table_id);
+
         DLOG(INFO) << "Handling delete request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
@@ -793,6 +810,7 @@ class GradusHotOccColdOccMessageHandler {
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
             return;
         }
+        gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
         std::size_t self = txn->coordinator_id;
         if (lmeta.is_shared()) {
             auto ownership = lmeta.get_ownership();
@@ -967,6 +985,7 @@ class GradusHotOccColdOccMessageHandler {
         {
             std::unique_lock lg(lmeta);
             lmeta.set_valid(false);
+            gradus_detach_for_delete(txn->gradus_promotion_runtime, lmeta);
         }
 
         success = table.remove(key);

@@ -2,6 +2,10 @@ add_executable(gradus_hot_test gradus/gradus_hot_test.cpp)
 target_link_libraries(gradus_hot_test PRIVATE tigon_build_options)
 add_test(NAME gradus_hot_test COMMAND gradus_hot_test)
 
+add_executable(gradus_promotion_manager_test gradus_promotion_manager_test.cpp)
+target_link_libraries(gradus_promotion_manager_test PRIVATE tigon_build_options)
+add_test(NAME gradus_promotion_manager_test COMMAND gradus_promotion_manager_test)
+
 add_executable(gradus_hot_runtime_alias_test gradus_hot_runtime_alias_test.cpp)
 target_link_libraries(gradus_hot_runtime_alias_test PRIVATE tigon_build_options)
 add_test(NAME gradus_hot_runtime_alias_test COMMAND gradus_hot_runtime_alias_test)

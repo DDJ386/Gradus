@@ -78,10 +78,23 @@ DEFINE_uint64(gradus_hotset_sample_ring_capacity, 1024,
               "per-worker Gradus hot-key sample ring capacity before overwriting unread samples");
 DEFINE_uint64(gradus_hotset_sketch_width, 2048, "count-min sketch width for Gradus hot-key sampling");
 DEFINE_uint64(gradus_hotset_sketch_depth, 4, "count-min sketch depth for Gradus hot-key sampling");
-DEFINE_double(gradus_hotset_sample_decay_factor, 0.8,
-              "factor for decaying Gradus hot-key samples after each hot-set rebuild");
+DEFINE_uint64(gradus_hotset_sample_decay_shift, 1,
+              "right shift applied to Gradus hot-key samples after each hot-set rebuild");
 DEFINE_double(gradus_hotset_reuse_difference_rate, 0.05,
               "maximum Gradus hot-set sample difference rate that lets a host reuse the previous hotset");
+
+DEFINE_double(gradus_promotion_sample_probability, 0.0, "probability of sampling a CXL Gradus record access");
+DEFINE_uint64(gradus_promotion_local_memory_bytes, 0, "per-host byte budget for promoted Gradus values");
+DEFINE_uint64(gradus_promotion_max_slots, 65536, "maximum Gradus promotion CLOCK slots per host");
+DEFINE_uint64(gradus_promotion_local_sketch_width, 2048, "Gradus promotion local TinyLFU sketch width");
+DEFINE_uint64(gradus_promotion_local_sketch_depth, 4, "Gradus promotion local TinyLFU sketch depth");
+DEFINE_uint64(gradus_promotion_remote_sketch_width, 2048, "Gradus promotion remote-access sketch width");
+DEFINE_uint64(gradus_promotion_remote_sketch_depth, 4, "Gradus promotion remote-access sketch depth");
+DEFINE_uint64(gradus_promotion_sketch_decay_interval_ms, 1000,
+              "Gradus promotion sketch decay interval in milliseconds");
+DEFINE_uint64(gradus_promotion_sketch_decay_shift, 1, "right shift per Gradus promotion sketch decay interval");
+DEFINE_uint64(gradus_promotion_clock_scan_limit, 1024,
+              "maximum Gradus promotion CLOCK slots scanned per admission");
 
 namespace star {
 void setup_context(Context& context) {
@@ -162,7 +175,29 @@ void setup_context(Context& context) {
     context.gradus_hotset_sample_ring_capacity = FLAGS_gradus_hotset_sample_ring_capacity;
     context.gradus_hotset_sketch_width = FLAGS_gradus_hotset_sketch_width;
     context.gradus_hotset_sketch_depth = FLAGS_gradus_hotset_sketch_depth;
-    context.gradus_hotset_sample_decay_factor = FLAGS_gradus_hotset_sample_decay_factor;
+    context.gradus_hotset_sample_decay_shift = FLAGS_gradus_hotset_sample_decay_shift;
     context.gradus_hotset_reuse_difference_rate = FLAGS_gradus_hotset_reuse_difference_rate;
+    context.gradus_promotion_sample_probability = FLAGS_gradus_promotion_sample_probability;
+    context.gradus_promotion_local_memory_bytes = FLAGS_gradus_promotion_local_memory_bytes;
+    context.gradus_promotion_max_slots = FLAGS_gradus_promotion_max_slots;
+    context.gradus_promotion_local_sketch_width = FLAGS_gradus_promotion_local_sketch_width;
+    context.gradus_promotion_local_sketch_depth = FLAGS_gradus_promotion_local_sketch_depth;
+    context.gradus_promotion_remote_sketch_width = FLAGS_gradus_promotion_remote_sketch_width;
+    context.gradus_promotion_remote_sketch_depth = FLAGS_gradus_promotion_remote_sketch_depth;
+    context.gradus_promotion_sketch_decay_interval_ms = FLAGS_gradus_promotion_sketch_decay_interval_ms;
+    context.gradus_promotion_sketch_decay_shift = FLAGS_gradus_promotion_sketch_decay_shift;
+    context.gradus_promotion_clock_scan_limit = FLAGS_gradus_promotion_clock_scan_limit;
+
+    CHECK(context.gradus_promotion_sample_probability >= 0 && context.gradus_promotion_sample_probability <= 1);
+    CHECK_LT(context.gradus_hotset_sample_decay_shift, 64);
+    CHECK_LT(context.gradus_promotion_sketch_decay_shift, 64);
+    if (context.gradus_promotion_local_memory_bytes > 0) {
+        CHECK_GT(context.gradus_promotion_max_slots, 0);
+        CHECK_GT(context.gradus_promotion_local_sketch_width, 0);
+        CHECK_GT(context.gradus_promotion_local_sketch_depth, 0);
+        CHECK_GT(context.gradus_promotion_remote_sketch_width, 0);
+        CHECK_GT(context.gradus_promotion_remote_sketch_depth, 0);
+        CHECK_GT(context.gradus_promotion_clock_scan_limit, 0);
+    }
 }
 }; // namespace star

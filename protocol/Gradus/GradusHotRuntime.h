@@ -9,6 +9,7 @@
 #include "protocol/Gradus/GradusHotSampling.h"
 #include "protocol/Gradus/GradusHotSet.h"
 #include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusPromotionRuntime.h"
 
 #include <glog/logging.h>
 
@@ -262,9 +263,9 @@ template <typename HotMetadata> class GradusHotSharedState {
         return static_cast<double>(hotset_hits) / static_cast<double>(sample_count) >= (1 - reuse_difference_rate);
     }
 
-    std::size_t host_num;
-    std::size_t sample_capacity;
-    std::size_t metadata_capacity;
+    const std::size_t host_num;
+    const std::size_t sample_capacity;
+    const std::size_t metadata_capacity;
     std::atomic<uint64_t> sample_offsets[MAX_HOSTS][SAMPLE_BUFFER_COUNT];
     std::atomic<uint64_t> metadata_offsets[MAX_HOSTS];
     std::atomic<uint64_t> value_offset_offsets[MAX_HOSTS];
@@ -763,6 +764,7 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
             return HotSlotSnapshot{candidate.owner, candidate.slot, false, 0, 0};
         }
         valid = true;
+        gradus_demote_for_publication(context, lmeta);
         value_offset = cxl_pointer_to_offset(data);
         GradusHelper::clwb(data, table->value_size());
         ownership = lmeta.get_ownership();
@@ -945,4 +947,3 @@ template <typename HotRuntime> class GradusHotRebuildThread {
 
 
 } // namespace star
-

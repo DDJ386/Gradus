@@ -8,6 +8,7 @@
 #include "core/WorkerPartitionSelector.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOcc.h"
 #include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusPromotionRuntime.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccHot.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMessage.h"
 #include "protocol/GradusHotOccColdOcc/GradusHotOccColdOccMetadata.h"
@@ -66,6 +67,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
         : base_type(coordinator_id, id, db, context, worker_status, n_complete_workers, n_started_workers) {}
 
     void setupHandlers(TransactionType& txn) override {
+        txn.gradus_promotion_runtime = context.gradus_promotion_runtime;
         txn.readRequestHandler = [this, &txn](std::size_t table_id, std::size_t partition_id, uint32_t key_offset,
                                               const void* key, void* value) -> bool {
             ITable* table = this->db.find_table(table_id, partition_id);
@@ -385,6 +387,11 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
         }
         auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta);
 
+        if (!read_key.get_local_index_read_bit()) {
+            gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(),
+                                      table->tableID());
+        }
+
         std::unique_lock lg(lmeta);
         while (lmeta.is_row_locked()) {
             lg.unlock();
@@ -405,6 +412,8 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
             txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
             return false;
         }
+        const bool has_remote_ownership =
+            lmeta.ownership_count() != 1 || !lmeta.has_ownership(this->coordinator_id);
         const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
         if (lock_for_write) {
             auto coordinator_id = this->coordinator_id;
@@ -438,6 +447,8 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                         message_buffers, owner, message_buffers.group_id(), *table, key,
                         GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
                         message_buffers.worker_id(), key_offset);
+                    gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
+                                                                                  table->tableID());
                     txn.distributed_transaction = true;
                     return true;
                 }
@@ -455,12 +466,14 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                 }
                 CHECK(pending > 0);
                 lmeta.set_pending(pending);
+                gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
+                                                                              table->tableID());
                 txn.distributed_transaction = true;
                 return true;
             }
 
             const auto tid = lmeta.load_tid();
-            std::memcpy(dest, src, size);
+            std::memcpy(dest, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
             read_key.set_meta(meta);
             read_key.set_tid(tid);
             return true;
@@ -472,9 +485,14 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
 
             // If this node has the read(or higher) ownership, read it locally
             const auto tid = lmeta.load_tid();
-            std::memcpy(dest, src, size);
+            std::memcpy(dest, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
             txn.readSet[key_offset].set_meta(meta);
             txn.readSet[key_offset].set_tid(tid);
+
+            if (has_remote_ownership) {
+                gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
+                                                                              table->tableID());
+            }
 
             return true;
         } else {
@@ -501,6 +519,8 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                 message_buffers, coordinatorID, message_buffers.group_id(), *table, key,
                 GradusHotOccColdOccRequestType::READ, &lmeta, message_buffers.host_id(),
                 message_buffers.worker_id(), key_offset);
+            gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
+                                                                          table->tableID());
 
             txn.distributed_transaction = true;
             return true;

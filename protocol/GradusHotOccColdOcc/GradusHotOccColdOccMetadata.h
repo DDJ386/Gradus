@@ -43,7 +43,8 @@ static_assert(sizeof(GradusHotOccColdOccTSWord) == sizeof(std::atomic_uint64_t))
 
 struct GradusHotOccColdOccMetadataLocal {
     GradusHotOccColdOccMetadataLocal(bool is_valid = false)
-        : atomic_word((static_cast<uint32_t>(is_valid) & IS_VALID_MASK) << IS_VALID_OFFSET) {}
+        : atomic_word(((static_cast<uint64_t>(is_valid) & IS_VALID_MASK) << IS_VALID_OFFSET)
+                      | (PROMOTION_SLOT_MASK << PROMOTION_SLOT_OFFSET)) {}
 
     ///////////////////////////////////////////////////////////////////////////////
     // Lock
@@ -123,7 +124,7 @@ struct GradusHotOccColdOccMetadataLocal {
                 // already has max shared latch, cannot acquire shared latch
                 return false;
             }
-            const auto desired = expected + (1U << LATCH_OFFSET);
+            const auto desired = expected + (uint64_t{1} << LATCH_OFFSET);
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
                 return true;
             }
@@ -139,7 +140,7 @@ struct GradusHotOccColdOccMetadataLocal {
         }
     }
 
-    void unlock_shared() { atomic_word.fetch_sub(1U << LATCH_OFFSET, release); }
+    void unlock_shared() { atomic_word.fetch_sub(uint64_t{1} << LATCH_OFFSET, release); }
 
     [[nodiscard]] bool is_exclusive_locked() const {
         return (atomic_word.load(relaxed) & (WRITTER_BIT << LATCH_OFFSET)) != 0;
@@ -159,9 +160,9 @@ struct GradusHotOccColdOccMetadataLocal {
 
     std::size_t get_pending() const { return (atomic_word.load(acquire) >> PENDING_OFFSET) & 0x0f; }
 
-    void inc_pending() { atomic_word.fetch_add(1U << PENDING_OFFSET, acq_rel); }
+    void inc_pending() { atomic_word.fetch_add(uint64_t{1} << PENDING_OFFSET, acq_rel); }
 
-    void dec_pending() { atomic_word.fetch_sub(1U << PENDING_OFFSET, acq_rel); }
+    void dec_pending() { atomic_word.fetch_sub(uint64_t{1} << PENDING_OFFSET, acq_rel); }
 
     void clear_pending() { atomic_word.fetch_and(~(PENDING_MASK << PENDING_OFFSET), acq_rel); }
 
@@ -259,7 +260,7 @@ struct GradusHotOccColdOccMetadataLocal {
 
     [[nodiscard]] bool has_ownership(std::size_t node_id) const {
         assert_read_latched();
-        return get_ownership() & (1U << node_id);
+        return get_ownership() & (uint64_t{1} << node_id);
     }
 
     void set_ownership(std::size_t node_id) {
@@ -270,13 +271,13 @@ struct GradusHotOccColdOccMetadataLocal {
         while (true) {
             assert_valid();
             assert_unlocked();
-            if (expected & (1U << (OWNERSHIP_BITS_OFFSET + node_id))) {
+            if (expected & (uint64_t{1} << (OWNERSHIP_BITS_OFFSET + node_id))) {
                 return;
             }
             CHECK(!((expected & (OWNERSHIP_TYPE_MASK << OWNERSHIP_TYPE_OFFSET)) != 0
                     && std::popcount((expected >> OWNERSHIP_BITS_OFFSET) & OWNERSHIP_BITS_MASK) == 1))
                 << "cannot add a second owner while ownership is exclusive";
-            const auto desired = expected | (1U << (OWNERSHIP_BITS_OFFSET + node_id));
+            const auto desired = expected | (uint64_t{1} << (OWNERSHIP_BITS_OFFSET + node_id));
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
                 return;
             }
@@ -291,10 +292,10 @@ struct GradusHotOccColdOccMetadataLocal {
         while (true) {
             assert_valid();
             assert_unlocked();
-            if ((expected & (1U << (OWNERSHIP_BITS_OFFSET + node_id))) == 0) {
+            if ((expected & (uint64_t{1} << (OWNERSHIP_BITS_OFFSET + node_id))) == 0) {
                 return;
             }
-            const auto desired = expected & ~(1U << (OWNERSHIP_BITS_OFFSET + node_id));
+            const auto desired = expected & ~(uint64_t{1} << (OWNERSHIP_BITS_OFFSET + node_id));
             if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
                 return;
             }
@@ -315,36 +316,113 @@ struct GradusHotOccColdOccMetadataLocal {
         return std::countr_zero(ownership);
     }
 
+    ///////////////////////////////////////////////////////////////////////////////
+    // Promotion
+    ///////////////////////////////////////////////////////////////////////////////
+
+    static constexpr uint32_t INVALID_PROMOTION_SLOT = 0x7fffffff;
+
+    void* get_local_ptr() const { return local_ptr; }
+
+    void publish_local_ptr(void* ptr, uint32_t slot_id) {
+        assert_write_latched();
+        CHECK(ptr != nullptr);
+        CHECK(slot_id != INVALID_PROMOTION_SLOT);
+        CHECK(local_ptr == nullptr);
+
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            CHECK(((expected >> PROMOTION_SLOT_OFFSET) & PROMOTION_SLOT_MASK) == INVALID_PROMOTION_SLOT);
+            auto desired = expected & ~PROMOTION_STATE_MASK;
+            desired |= (static_cast<uint64_t>(slot_id) & PROMOTION_SLOT_MASK) << PROMOTION_SLOT_OFFSET;
+            desired |= REFERENCED_MASK << REFERENCED_OFFSET;
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                local_ptr = ptr;
+                return;
+            }
+        }
+    }
+
+    void* clear_local_ptr() {
+        assert_write_latched();
+        void* ptr = local_ptr;
+        local_ptr = nullptr;
+        atomic_word.fetch_and(~((DIRTY_MASK << DIRTY_OFFSET) | (REFERENCED_MASK << REFERENCED_OFFSET)), acq_rel);
+        return ptr;
+    }
+
+    uint32_t get_promotion_slot() const {
+        return static_cast<uint32_t>((atomic_word.load(acquire) >> PROMOTION_SLOT_OFFSET) & PROMOTION_SLOT_MASK);
+    }
+
+    void clear_promotion_slot(uint32_t expected_slot) {
+        assert_write_latched();
+        CHECK(local_ptr == nullptr);
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            CHECK(((expected >> PROMOTION_SLOT_OFFSET) & PROMOTION_SLOT_MASK) == expected_slot);
+            const auto desired = (expected & ~(PROMOTION_SLOT_MASK << PROMOTION_SLOT_OFFSET))
+                                 | (PROMOTION_SLOT_MASK << PROMOTION_SLOT_OFFSET);
+            if (atomic_word.compare_exchange_strong(expected, desired, acq_rel)) {
+                return;
+            }
+        }
+    }
+
+    bool is_promotion_registered() const { return get_promotion_slot() != INVALID_PROMOTION_SLOT; }
+
+    void set_dirty() { atomic_word.fetch_or(DIRTY_MASK << DIRTY_OFFSET, release); }
+    bool is_dirty() const { return (atomic_word.load(acquire) >> DIRTY_OFFSET) & DIRTY_MASK; }
+
+    void set_referenced() { atomic_word.fetch_or(REFERENCED_MASK << REFERENCED_OFFSET, relaxed); }
+    bool clear_referenced() {
+        return (atomic_word.fetch_and(~(REFERENCED_MASK << REFERENCED_OFFSET), relaxed) >> REFERENCED_OFFSET)
+               & REFERENCED_MASK;
+    }
+
   private:
     static constexpr auto& acquire = std::memory_order_acquire;
     static constexpr auto& release = std::memory_order_release;
     static constexpr auto& acq_rel = std::memory_order_acq_rel;
     static constexpr auto& relaxed = std::memory_order_relaxed;
 
+    // bit 63 - 33: promotion slot id
+    // bit 32 - 32: referenced
+    // bit 31 - 31: dirty
     // bit 30 - 30: lock
     // bit 29 - 22: RWLock-like latch
     // bit 21 - 21: is_valid
     // bit 20 - 17: pending response
     // bit 16 - 16: ownership type (shared or exclusive)
     // bit 15 - 0: ownership of up to 16 nodes
-    std::atomic_uint32_t atomic_word;
+    std::atomic_uint64_t atomic_word;
     GradusHotOccColdOccTSWord ts_word;
+    void* local_ptr{nullptr};
 
-    static constexpr uint32_t LOCK_OFFSET = 30;
-    static constexpr uint32_t LOCK_MASK = 0x01;
-    static constexpr uint32_t LATCH_OFFSET = 22;
-    static constexpr uint32_t LATCH_MASK = 0xff;
-    static constexpr uint32_t IS_VALID_OFFSET = 21;
-    static constexpr uint32_t IS_VALID_MASK = 0x01;
-    static constexpr uint32_t PENDING_OFFSET = 17;
-    static constexpr uint32_t PENDING_MASK = 0x0f;
-    static constexpr uint32_t OWNERSHIP_TYPE_OFFSET = 16;
-    static constexpr uint32_t OWNERSHIP_TYPE_MASK = 0x01;
-    static constexpr uint32_t OWNERSHIP_BITS_OFFSET = 0;
-    static constexpr uint32_t OWNERSHIP_BITS_MASK = 0xffff;
+    static constexpr uint64_t PROMOTION_SLOT_OFFSET = 33;
+    static constexpr uint64_t PROMOTION_SLOT_MASK = 0x7fffffff;
+    static constexpr uint64_t REFERENCED_OFFSET = 32;
+    static constexpr uint64_t REFERENCED_MASK = 0x01;
+    static constexpr uint64_t DIRTY_OFFSET = 31;
+    static constexpr uint64_t DIRTY_MASK = 0x01;
+    static constexpr uint64_t PROMOTION_STATE_MASK = (PROMOTION_SLOT_MASK << PROMOTION_SLOT_OFFSET)
+                                                     | (REFERENCED_MASK << REFERENCED_OFFSET)
+                                                     | (DIRTY_MASK << DIRTY_OFFSET);
+    static constexpr uint64_t LOCK_OFFSET = 30;
+    static constexpr uint64_t LOCK_MASK = 0x01;
+    static constexpr uint64_t LATCH_OFFSET = 22;
+    static constexpr uint64_t LATCH_MASK = 0xff;
+    static constexpr uint64_t IS_VALID_OFFSET = 21;
+    static constexpr uint64_t IS_VALID_MASK = 0x01;
+    static constexpr uint64_t PENDING_OFFSET = 17;
+    static constexpr uint64_t PENDING_MASK = 0x0f;
+    static constexpr uint64_t OWNERSHIP_TYPE_OFFSET = 16;
+    static constexpr uint64_t OWNERSHIP_TYPE_MASK = 0x01;
+    static constexpr uint64_t OWNERSHIP_BITS_OFFSET = 0;
+    static constexpr uint64_t OWNERSHIP_BITS_MASK = 0xffff;
 
-    static constexpr uint32_t WRITTER_BIT = 0x80;
-    static constexpr uint32_t READER_MASK = 0x7f;
+    static constexpr uint64_t WRITTER_BIT = 0x80;
+    static constexpr uint64_t READER_MASK = 0x7f;
 
     static constexpr std::size_t ownership_capacity = 16;
     static_assert(ownership_capacity == std::popcount(OWNERSHIP_BITS_MASK));
@@ -367,6 +445,7 @@ struct GradusHotOccColdOccMetadataLocal {
         CHECK((atomic_word.load(acquire) & (LOCK_MASK << LOCK_OFFSET)) == 0) << "cannot edit ownership of locked metadata";
     }
 };
+static_assert(sizeof(GradusHotOccColdOccMetadataLocal) == 24);
 
 struct GradusHotOccColdOccMetadataRemote {
     enum class Ownership : uint8_t { NONE = 0, SHARED, EXCLUSIVE };

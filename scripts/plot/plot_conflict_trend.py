@@ -67,7 +67,7 @@ def fixed_key(record: Any) -> tuple:
         record.gradus_hotset_sample_probability,
         record.gradus_hotset_window_ms,
         record.gradus_hotset_sketch_depth,
-        record.gradus_hotset_sample_decay_factor,
+        record.gradus_hotset_sample_decay_shift,
     )
 
 

@@ -26,8 +26,18 @@ BASE_ARGS = {
     "gradus_hotset_sample_ring_capacity": 1048576,
     "gradus_hotset_sketch_width": 20480,
     "gradus_hotset_sketch_depth": 8,
-    "gradus_hotset_sample_decay_factor": 0.5,
+    "gradus_hotset_sample_decay_shift": 1,
     "gradus_hotset_reuse_difference_rate": 0.05,
+    "gradus_promotion_sample_probability": 0.0,
+    "gradus_promotion_local_memory_bytes": 0,
+    "gradus_promotion_max_slots": 65536,
+    "gradus_promotion_local_sketch_width": 2048,
+    "gradus_promotion_local_sketch_depth": 4,
+    "gradus_promotion_remote_sketch_width": 2048,
+    "gradus_promotion_remote_sketch_depth": 4,
+    "gradus_promotion_sketch_decay_interval_ms": 1000,
+    "gradus_promotion_sketch_decay_shift": 1,
+    "gradus_promotion_clock_scan_limit": 1024,
 }
 
 BASE_MATRIX = {
