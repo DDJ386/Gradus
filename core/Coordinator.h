@@ -26,33 +26,10 @@
 #include <chrono>
 #include <memory>
 #include <thread>
-#include <utility>
 #include <vector>
 
 namespace star {
 inline bool warmed_up = false;
-
-class GradusHotRebuildThreadHandle {
-  public:
-    virtual ~GradusHotRebuildThreadHandle() = default;
-    virtual void start() = 0;
-    virtual void stop() = 0;
-    virtual void join() = 0;
-    virtual std::thread& native_thread() = 0;
-};
-
-template <class RebuildThread> class GradusHotRebuildThreadAdapter : public GradusHotRebuildThreadHandle {
-  public:
-    template <class... Args> explicit GradusHotRebuildThreadAdapter(Args&&... args) : thread(std::forward<Args>(args)...) {}
-
-    void start() override { thread.start(); }
-    void stop() override { thread.stop(); }
-    void join() override { thread.join(); }
-    std::thread& native_thread() override { return thread.native_thread(); }
-
-  private:
-    RebuildThread thread;
-};
 
 class Coordinator {
   public:
@@ -407,8 +384,8 @@ class Coordinator {
         }
 
         if (gradus_promotion_runtime != nullptr) {
-            gradus_promotion_runtime->shutdown();
             const auto promotion_stats = gradus_promotion_runtime->stats_snapshot();
+            gradus_promotion_runtime->shutdown();
             LOG(INFO) << "Gradus promotion summary: promotion_count=" << promotion_stats.promotion_count
                       << " promoted_bytes=" << promotion_stats.promoted_bytes
                       << " demotion_count=" << promotion_stats.demotion_count

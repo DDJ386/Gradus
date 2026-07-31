@@ -37,6 +37,28 @@
 
 namespace star {
 
+class GradusHotRebuildThreadHandle {
+  public:
+    virtual ~GradusHotRebuildThreadHandle() = default;
+    virtual void start() = 0;
+    virtual void stop() = 0;
+    virtual void join() = 0;
+    virtual std::thread& native_thread() = 0;
+};
+
+template <class RebuildThread> class GradusHotRebuildThreadAdapter : public GradusHotRebuildThreadHandle {
+  public:
+    template <class... Args> explicit GradusHotRebuildThreadAdapter(Args&&... args) : thread(std::forward<Args>(args)...) {}
+
+    void start() override { thread.start(); }
+    void stop() override { thread.stop(); }
+    void join() override { thread.join(); }
+    std::thread& native_thread() override { return thread.native_thread(); }
+
+  private:
+    RebuildThread thread;
+};
+
 template <typename HotMetadata> class GradusHotSharedState {
   public:
     static constexpr std::size_t MAX_HOSTS = 64;
