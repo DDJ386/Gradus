@@ -186,7 +186,8 @@ class TwoPLPashaMessageHandler {
 
         // move the tuple to the shared region if it is not currently there
         // the return value does not matter
-        migration_result res = migration_manager->move_row_in(&table, key, row, false);
+        // Hold a reference until the requester consumes the migration response.
+        migration_result res = migration_manager->move_row_in(&table, key, row, true);
         if (res == migration_result::FAIL_OOM) {
             success = false;
         } else {
@@ -241,13 +242,17 @@ class TwoPLPashaMessageHandler {
         if (migrated_row == nullptr) {
             txn->abort_lock = true;
         } else {
+            // Transfer the migration reservation to the transaction. It is
+            // released by release_migrated_rows() after commit or abort.
+            readKey.set_reference_counted();
+
             // perform execution phase operations
             if (readKey.get_write_lock_request_bit()) {
                 tid = twopl_pasha_global_helper->remote_take_write_lock_and_read(
-                    migrated_row, readKey.get_value(), value_size, true, success);
+                    migrated_row, readKey.get_value(), value_size, false, success);
             } else {
                 tid = twopl_pasha_global_helper->remote_take_read_lock_and_read(
-                    migrated_row, readKey.get_value(), value_size, true, success);
+                    migrated_row, readKey.get_value(), value_size, false, success);
             }
 
             if (success) {
@@ -261,9 +266,6 @@ class TwoPLPashaMessageHandler {
                     readKey.set_write_lock_bit();
                 }
 
-                // mark it as reference counted so that we know if we need to
-                // release it upon commit/abort
-                readKey.set_reference_counted();
             } else {
                 txn->abort_lock = true;
             }
