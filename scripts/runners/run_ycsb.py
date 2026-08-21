@@ -49,8 +49,6 @@ def run_ycsb(
     gradus_promotion_clock_scan_limit: int = 1024,
 ):
     cmd = [
-        "numactl",
-        "--membind=0",
         "./build/bench_ycsb",
         "--logtostderr=1",
         f"--host_num={host_num}",
@@ -137,6 +135,7 @@ def run_ycsb(
         time_to_run,
         extra_timeout=time_to_run + 60,
         debug=debug,
+        worker_num=worker_num,
     )
 
 

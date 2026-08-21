@@ -37,7 +37,7 @@ BASE_ARGS = {
     "gradus_promotion_remote_sketch_depth": 4,
     "gradus_promotion_sketch_decay_interval_ms": 1000,
     "gradus_promotion_sketch_decay_shift": 1,
-    "gradus_promotion_clock_scan_limit": 1024,
+    "gradus_promotion_clock_scan_limit": 16,
 }
 
 BASE_MATRIX = {
@@ -60,13 +60,14 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 262144, 262144),
+        (1048576, 2097152, 16384, 16384),
     ],
     "protocol": [
         "hot_occ-cold_occ",
-        "hot_occ-cold_2pl",
-        "hot_2pl-cold_2pl",
-        "hot_wait_die_2pl-cold_2pl",
+        "TwoPLPasha",
+        # "hot_occ-cold_2pl",
+        # "hot_2pl-cold_2pl",
+        # "hot_wait_die_2pl-cold_2pl",
     ],
 }
 
@@ -82,6 +83,7 @@ BASE_TPCC_ARGS = {
 
 BASE_YCSB_ARGS = {
     **BASE_ARGS,
+    "partition_num": 24,
     "query_type": "rmw",
     "read_only_ratio": 0,
     "cross_ratio": 100,

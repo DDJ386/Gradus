@@ -4,7 +4,37 @@ import subprocess as sp
 import time
 import signal
 import typing
+from pathlib import Path
 from string import Template
+
+
+def _cpulist_contains(cpulist: str, cpu: int) -> bool:
+    for item in cpulist.strip().split(","):
+        if not item:
+            continue
+        bounds = item.split("-", 1)
+        start = int(bounds[0])
+        end = int(bounds[-1])
+        if start <= cpu <= end:
+            return True
+    return False
+
+
+def numa_node_for_host(host: int, worker_num: int) -> int:
+    """Map all worker/rebuild cores reserved by a host to one NUMA node."""
+    first_core = host * (worker_num + 1)
+    last_core = first_core + worker_num
+    node_root = Path("/sys/devices/system/node")
+    matched_nodes = []
+    for node_path in sorted(node_root.glob("node[0-9]*"), key=lambda p: int(p.name[4:])):
+        cpulist = (node_path / "cpulist").read_text().strip()
+        if any(_cpulist_contains(cpulist, core) for core in range(first_core, last_core + 1)):
+            matched_nodes.append(int(node_path.name[4:]))
+    if not matched_nodes:
+        raise ValueError(f"host {host} cores {first_core}-{last_core} are not assigned to a NUMA node")
+    if len(matched_nodes) != 1:
+        raise ValueError(f"host {host} cores {first_core}-{last_core} cross NUMA nodes {matched_nodes}")
+    return matched_nodes[0]
 
 
 def kill_exps():
@@ -34,6 +64,7 @@ def launch_processes(
     time_to_run: int,
     extra_timeout: int = 60,
     debug: bool = False,
+    worker_num: int | None = None,
 ):
     os.makedirs(logfile_dir, exist_ok=True)
 
@@ -41,7 +72,11 @@ def launch_processes(
     files: list[typing.TextIO] = []
 
     for host in range(host_num):
-        full_cmd = cmd_base + [f"--id={host}"]
+        full_cmd = list(cmd_base)
+        if worker_num is not None:
+            membind = numa_node_for_host(host, worker_num)
+            full_cmd = ["numactl", f"--membind={membind}", *full_cmd]
+        full_cmd += [f"--id={host}"]
         logfile = logfile_dir + logfile_name.substitute(host_id=host)
         f = open(logfile, "w")
         p = sp.Popen(full_cmd, stdout=f, stderr=f)
@@ -59,7 +94,7 @@ def launch_processes(
             p.wait(timeout=remaining)
             if p.returncode is not None and p.returncode < 0:
                 print(f"Process with PID {p.pid} exited by signal {-p.returncode}")
-            elif p.returncode > 0:
+            elif p.returncode is not None and p.returncode > 0:
                 print(f"Process with PID {p.pid} exited with code {p.returncode}")
         except sp.TimeoutExpired:
             print(f"Process with PID {p.pid} timed out. Killing it.")
