@@ -29,6 +29,7 @@ enum class GradusMessage : std::uint8_t {
     REMOVE_RESPONSE,
     INVALIDATE_REQUEST,
     INVALIDATE_RESPONSE,
+    READ_RETRY_RESPONSE,
     MESSAGE_NUMBER
 };
 
@@ -58,6 +59,13 @@ class GradusMessageFactory {
                                                                uint32_t key_offset) {
         return send_direct(buffers, destination_host, destination_worker, GradusMessage::READ_RESPONSE, table,
                            [&](Encoder& encoder) { encoder << success << tid << cxl_value_offset << key_offset; });
+    }
+
+    [[nodiscard]] static std::size_t new_read_retry_response_message(
+        MessageBuffers& buffers, HostId destination_host, WorkerId destination_worker, ITable& table,
+        uint32_t key_offset) {
+        return send_direct(buffers, destination_host, destination_worker, GradusMessage::READ_RETRY_RESPONSE, table,
+                           [&](Encoder& encoder) { encoder << key_offset; });
     }
 
     [[nodiscard]] static std::size_t new_write_request_message(MessageBuffers& buffers, HostId destination_host,
