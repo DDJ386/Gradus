@@ -93,7 +93,7 @@ template <class Database> class GradusHotOccColdOcc {
                 if (insertKey.get_write_lock_bit()) {
                     lmeta.unlock_row();
                 }
-                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::SWcc);
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::Local);
                 context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
             } else {
                 auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
@@ -101,7 +101,7 @@ template <class Database> class GradusHotOccColdOcc {
                 CHECK(insertKey.get_write_lock_bit());
                 rmeta.unlock_row();
                 table->remove(key);
-                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataRemote), CXLCCType::SWcc);
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataRemote), CXLCCType::Local);
 
                 auto primary_node_id = partitioner.master_coordinator(partitionId);
                 txn.pendingResponses++;
@@ -1115,13 +1115,13 @@ template <class Database> class GradusHotOccColdOcc {
                         lmeta.store_tid(txn.commit_tid);
                     }
                     table->remove(key);
-                    context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::SWcc);
+                    context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::Local);
                     context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
                 } else {
                     auto& rmeta = *static_cast<GradusHotOccColdOccMetadataRemote*>(meta);
                     rmeta.set_valid(false);
                     table->remove(key);
-                    context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataRemote), CXLCCType::SWcc);
+                    context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataRemote), CXLCCType::Local);
                     std::size_t primary_node_id = partitioner.master_coordinator(table->partitionID());
                     txn.pendingResponses++;
                     txn.distributed_transaction = true;
@@ -1159,7 +1159,7 @@ template <class Database> class GradusHotOccColdOcc {
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             table->remove(key);
-            context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::SWcc);
+            context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::Local);
             context.global_ebr_meta->add_retired_object(cxl_data, table->value_size(), CXLCCType::SWcc);
             write_back_timer.end();
 
@@ -1178,7 +1178,7 @@ template <class Database> class GradusHotOccColdOcc {
             rmeta.set_valid(false);
             rmeta.unlock_row();
             table->remove(key);
-            context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataRemote), CXLCCType::SWcc);
+            context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotOccColdOccMetadataRemote), CXLCCType::Local);
             std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
             txn.pendingResponses++;
             txn.distributed_transaction = true;

@@ -852,16 +852,18 @@ class GradusBTreeOLCTable : public ITable {
     static constexpr uint64_t leaf_page_size = 4096;
     static constexpr uint64_t inner_page_size = 4096;
 
+    // Values remain in CXL memory; row metadata is process-local DRAM.
     template <typename T> using Allocator = CXLSWccAllocator<T>;
+    template <typename T> using MetadataAllocator = std::allocator<T>;
 
     struct ValueStruct {
         MetaDataType* meta;
         ValueType* data;
 
         ValueStruct(bool is_tuple_valid = true) {
-            auto meta_allocator = Allocator<MetaDataType>();
-            meta = std::to_address(std::allocator_traits<Allocator<MetaDataType>>::allocate(meta_allocator, 1));
-            std::allocator_traits<Allocator<MetaDataType>>::construct(meta_allocator, meta, is_tuple_valid);
+            auto meta_allocator = MetadataAllocator<MetaDataType>();
+            meta = std::to_address(std::allocator_traits<MetadataAllocator<MetaDataType>>::allocate(meta_allocator, 1));
+            std::allocator_traits<MetadataAllocator<MetaDataType>>::construct(meta_allocator, meta, is_tuple_valid);
 
             auto data_allocator = Allocator<ValueType>();
             data = std::to_address(std::allocator_traits<Allocator<ValueType>>::allocate(data_allocator, 1));
@@ -869,9 +871,9 @@ class GradusBTreeOLCTable : public ITable {
         }
 
         ValueStruct(ValueType* value_ptr, bool is_tuple_valid = true) : data(value_ptr) {
-            auto meta_allocator = Allocator<MetaDataType>();
-            meta = std::to_address(std::allocator_traits<Allocator<MetaDataType>>::allocate(meta_allocator, 1));
-            std::allocator_traits<Allocator<MetaDataType>>::construct(meta_allocator, meta, is_tuple_valid);
+            auto meta_allocator = MetadataAllocator<MetaDataType>();
+            meta = std::to_address(std::allocator_traits<MetadataAllocator<MetaDataType>>::allocate(meta_allocator, 1));
+            std::allocator_traits<MetadataAllocator<MetaDataType>>::construct(meta_allocator, meta, is_tuple_valid);
         }
 
         ~ValueStruct() {

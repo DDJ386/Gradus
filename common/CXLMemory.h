@@ -250,7 +250,9 @@ inline void* cxl_offset_to_pointer(const uint64_t offset) {
     return cxlalloc_offset_to_pointer(offset);
 }
 
-enum class CXLCCType { HWcc, SWcc };
+// Local objects use the same epoch mechanism as CXL objects, but must be
+// reclaimed with the process allocator instead of cxlalloc_free.
+enum class CXLCCType { HWcc, SWcc, Local };
 
 /**
  * @brief Offset pointer type in CXL memory.

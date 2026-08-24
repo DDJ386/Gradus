@@ -990,7 +990,7 @@ class GradusHotOccColdOccMessageHandler {
 
         success = table.remove(key);
         if (success) {
-            txn->retire_object(meta_ptr, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::SWcc);
+            txn->retire_object(meta_ptr, sizeof(GradusHotOccColdOccMetadataLocal), CXLCCType::Local);
             txn->retire_object(data_ptr, table.value_size(), CXLCCType::SWcc);
         }
 

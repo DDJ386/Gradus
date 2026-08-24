@@ -14,12 +14,6 @@ set(CMAKE_CXX_COMPILER clang++-15)
 set(CMAKE_CXX_STANDARD_REQUIRED True)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-find_program(CCACHE "ccache")
-if(CCACHE)
-    set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE})
-    set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE})
-endif(CCACHE)
-
 add_library(tigon_build_options INTERFACE)
 
 target_include_directories(tigon_build_options INTERFACE
@@ -101,8 +95,5 @@ add_custom_target(
     -sort-includes
     ${ALL_SOURCE_FILES}
 )
-
-add_executable(playground playground.cpp)
-target_link_libraries(playground PRIVATE tigon_build_options)
 
 add_subdirectory(tests)

@@ -1023,7 +1023,7 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
 
         success = table.remove(key);
         if (success) {
-            txn->retire_object(meta_ptr, sizeof(GradusHotWaitDie2PLCold2PLMetadataLocal), CXLCCType::SWcc);
+            txn->retire_object(meta_ptr, sizeof(GradusHotWaitDie2PLCold2PLMetadataLocal), CXLCCType::Local);
             txn->retire_object(data_ptr, table.value_size(), CXLCCType::SWcc);
         }
 

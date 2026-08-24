@@ -98,7 +98,7 @@ class CXL_EBR {
 
         if (cc_type == CXLCCType::HWcc) {
             HWcc->retire_usage(size);
-        } else {
+        } else if (cc_type == CXLCCType::SWcc) {
             SWcc->retire_usage(size);
         }
     }
@@ -171,10 +171,14 @@ class CXL_EBR {
                     auto& obj = retired_object_list_to_reclaim[i];
                     if (obj.cc_type == CXLCCType::HWcc) {
                         HWcc->reclaim_usage(obj.size);
-                    } else {
+                    } else if (obj.cc_type == CXLCCType::SWcc) {
                         SWcc->reclaim_usage(obj.size);
                     }
-                    cxlalloc_free(obj.ptr);
+                    if (obj.cc_type == CXLCCType::Local) {
+                        ::operator delete(obj.ptr);
+                    } else {
+                        cxlalloc_free(obj.ptr);
+                    }
                     gc_size += obj.size;
                 }
 
