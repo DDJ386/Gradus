@@ -108,24 +108,24 @@ class Database {
             auto savingsTableID = smallbank::savings::tableID;
             if (context.protocol == "Sundial") {
                 tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::savings::key,
-                                                  smallbank::savings::value,
-                                                  smallbank::savings::KeyComparator,
-                                                  smallbank::savings::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncSundial>>(savingsTableID,
-                                                                        partitionID));
+                    std::make_unique<CXLDataTableHashMap<997,
+                                                       smallbank::savings::key,
+                                                       smallbank::savings::value,
+                                                       smallbank::savings::KeyComparator,
+                                                       smallbank::savings::ValueComparator,
+                                                       std::atomic<uint64_t>,
+                                                       MetaInitFuncSundial>>(savingsTableID,
+                                                                             partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_savings_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::savings::key,
-                                                  smallbank::savings::value,
-                                                  smallbank::savings::KeyComparator,
-                                                  smallbank::savings::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncTwoPLPasha>>(savingsTableID,
-                                                                           partitionID));
+                    std::make_unique<CXLDataTableHashMap<997,
+                                                       smallbank::savings::key,
+                                                       smallbank::savings::value,
+                                                       smallbank::savings::KeyComparator,
+                                                       smallbank::savings::ValueComparator,
+                                                       std::atomic<uint64_t>,
+                                                       MetaInitFuncTwoPLPasha>>(savingsTableID,
+                                                                                partitionID));
             } else {
                 CHECK(0);
             }
@@ -134,24 +134,24 @@ class Database {
             auto checkingTableID = smallbank::checking::tableID;
             if (context.protocol == "Sundial") {
                 tbl_checking_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::checking::key,
-                                                  smallbank::checking::value,
-                                                  smallbank::checking::KeyComparator,
-                                                  smallbank::checking::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncSundial>>(checkingTableID,
-                                                                        partitionID));
+                    std::make_unique<CXLDataTableHashMap<997,
+                                                       smallbank::checking::key,
+                                                       smallbank::checking::value,
+                                                       smallbank::checking::KeyComparator,
+                                                       smallbank::checking::ValueComparator,
+                                                       std::atomic<uint64_t>,
+                                                       MetaInitFuncSundial>>(checkingTableID,
+                                                                             partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_checking_vec.push_back(
-                    std::make_unique<TableHashMap<997,
-                                                  smallbank::checking::key,
-                                                  smallbank::checking::value,
-                                                  smallbank::checking::KeyComparator,
-                                                  smallbank::checking::ValueComparator,
-                                                  std::atomic<uint64_t>,
-                                                  MetaInitFuncTwoPLPasha>>(checkingTableID,
-                                                                           partitionID));
+                    std::make_unique<CXLDataTableHashMap<997,
+                                                       smallbank::checking::key,
+                                                       smallbank::checking::value,
+                                                       smallbank::checking::KeyComparator,
+                                                       smallbank::checking::ValueComparator,
+                                                       std::atomic<uint64_t>,
+                                                       MetaInitFuncTwoPLPasha>>(checkingTableID,
+                                                                                partitionID));
             } else {
                 CHECK(0);
             }

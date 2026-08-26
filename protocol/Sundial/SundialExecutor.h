@@ -64,6 +64,10 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
                 ITable* table = this->db.find_table(table_id, partition_id);
                 auto value_size = table->value_size();
                 auto row = table->search(key);
+                if (std::get<0>(row) == nullptr || std::get<1>(row) == nullptr) {
+                    txn.abort_lock = true;
+                    return false;
+                }
                 bool success = true;
 
                 std::pair<uint64_t, uint64_t> rwts;
@@ -148,6 +152,10 @@ class SundialExecutor : public Executor<Workload, Sundial<typename Workload::Dat
                             }
                         }
                     } else {
+                        return false;
+                    }
+
+                    if (!SundialHelper::is_tuple_valid(meta_ptr)) {
                         return false;
                     }
 

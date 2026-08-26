@@ -34,6 +34,16 @@ class SundialHelper {
         return meta_ptr;
     }
 
+    static bool is_tuple_valid(void* meta_ptr) {
+        MetaDataType& meta = *static_cast<MetaDataType*>(meta_ptr);
+        SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
+
+        lmeta->lock();
+        bool is_valid = lmeta->is_valid;
+        lmeta->unlock();
+        return is_valid;
+    }
+
     // Returns <rts, wts> of the tuple.
     static std::pair<uint64_t, uint64_t>
     read(const std::tuple<void*, void*>& row, void* dest, std::size_t size) {
@@ -149,12 +159,18 @@ class SundialHelper {
         lmeta->unlock();
     }
 
-    static void mark_tuple_as_valid(const std::tuple<void*, void*>& row) {
+    static void commit_insert(const std::tuple<void*, void*>& row,
+                              const void* value,
+                              std::size_t value_size,
+                              uint64_t commit_ts) {
         MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
-        SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(meta.load());
+        SundialMetadata* lmeta = reinterpret_cast<SundialMetadata*>(get_or_install_meta(meta));
+        void* data_ptr = std::get<1>(row);
 
         lmeta->lock();
         CHECK(lmeta->is_valid == false);
+        std::memcpy(data_ptr, value, value_size);
+        lmeta->wts = lmeta->rts = commit_ts;
         lmeta->is_valid = true;
         lmeta->unlock();
     }

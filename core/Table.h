@@ -295,9 +295,55 @@ class MetaInitFuncNothing {
     uint64_t operator()(bool is_tuple_valid = true) { return 0; }
 };
 
+template <class MetaDataType, class ValueType> class InlineTableRowStorage {
+  public:
+    InlineTableRowStorage() = default;
+    InlineTableRowStorage(uint64_t metadata, const ValueType& value) : metadata_(metadata), value_(value) {}
+
+    MetaDataType& metadata() { return metadata_; }
+    ValueType& value() { return value_; }
+
+  private:
+    MetaDataType metadata_;
+    ValueType value_;
+};
+
+template <class MetaDataType, class ValueType> class CXLDataTableRowStorage {
+  public:
+    CXLDataTableRowStorage() : metadata_() {
+        auto allocator = CXLSWccAllocator<ValueType>();
+        value_ = std::to_address(std::allocator_traits<CXLSWccAllocator<ValueType>>::allocate(allocator, 1));
+        std::allocator_traits<CXLSWccAllocator<ValueType>>::construct(allocator, value_);
+    }
+
+    CXLDataTableRowStorage(uint64_t metadata, const ValueType& value) : metadata_(metadata) {
+        auto allocator = CXLSWccAllocator<ValueType>();
+        value_ = std::to_address(std::allocator_traits<CXLSWccAllocator<ValueType>>::allocate(allocator, 1));
+        std::allocator_traits<CXLSWccAllocator<ValueType>>::construct(allocator, value_, value);
+    }
+
+    CXLDataTableRowStorage(const CXLDataTableRowStorage&) = delete;
+    CXLDataTableRowStorage& operator=(const CXLDataTableRowStorage&) = delete;
+
+    ~CXLDataTableRowStorage() {
+        auto allocator = CXLSWccAllocator<ValueType>();
+        std::allocator_traits<CXLSWccAllocator<ValueType>>::destroy(allocator, value_);
+        std::allocator_traits<CXLSWccAllocator<ValueType>>::deallocate(
+            allocator, typename CXLSWccAllocator<ValueType>::pointer(value_), 1);
+    }
+
+    MetaDataType& metadata() { return metadata_; }
+    ValueType& value() { return *value_; }
+
+  private:
+    MetaDataType metadata_;
+    ValueType* value_;
+};
+
 template <std::size_t N, class KeyType, class ValueType, class KeyComparator, class ValueComparator,
           class MetaDataType = std::atomic<uint64_t>, class MetaInitFunc = MetaInitFuncNothing,
-          template <typename> typename Allocator = std::allocator>
+          template <typename> typename Allocator = std::allocator,
+          template <typename, typename> typename RowStorage = InlineTableRowStorage>
 class TableHashMap : public ITable {
   public:
     virtual ~TableHashMap() override = default;
@@ -320,19 +366,19 @@ class TableHashMap : public ITable {
         const auto& k = *static_cast<const KeyType*>(key);
         CHECK(map_.contains(k) == true);
         auto& v = map_[k];
-        return std::make_tuple(&std::get<0>(v), &std::get<1>(v));
+        return std::make_tuple(&v.metadata(), &v.value());
     }
 
     void* search_value(const void* key) override {
         CHECK(contains(key) == true);
         const auto& k = *static_cast<const KeyType*>(key);
-        return &std::get<1>(map_[k]);
+        return &map_[k].value();
     }
 
     void* search_metadata(const void* key) override {
         CHECK(contains(key) == true);
         const auto& k = *static_cast<const KeyType*>(key);
-        return &std::get<0>(map_[k]);
+        return &map_[k].metadata();
     }
 
     bool contains(const void* key) override {
@@ -388,8 +434,8 @@ class TableHashMap : public ITable {
         const auto& k = *static_cast<const KeyType*>(key);
         const auto& v = *static_cast<const ValueType*>(value);
         auto& row = map_[k];
-        on_update(key, &std::get<1>(row));
-        std::get<1>(row) = v;
+        on_update(key, &row.value());
+        row.value() = v;
     }
 
     bool search_and_update_next_key_info(
@@ -405,7 +451,7 @@ class TableHashMap : public ITable {
         std::size_t size = stringPiece.size();
         const auto& k = *static_cast<const KeyType*>(key);
         auto& row = map_[k];
-        auto& v = std::get<1>(row);
+        auto& v = row.value();
 
         Decoder dec(stringPiece);
         dec >> v;
@@ -435,9 +481,9 @@ class TableHashMap : public ITable {
 
     void move_all_into_cxl(
         std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) override {
-        auto processor = [&](const KeyType& key, std::tuple<MetaDataType, ValueType>& row) {
-            void* meta_ptr = &std::get<0>(row);
-            void* data_ptr = &std::get<1>(row);
+        auto processor = [&](const KeyType& key, RowStorage<MetaDataType, ValueType>& row) {
+            void* meta_ptr = &row.metadata();
+            void* data_ptr = &row.value();
             std::tuple<void*, void*> row_tuple(meta_ptr, data_ptr);
             bool ret = move_in_func(this, &key, row_tuple, false);
         };
@@ -446,7 +492,7 @@ class TableHashMap : public ITable {
     }
 
   private:
-    HashMap<N, KeyType, std::tuple<MetaDataType, ValueType>, Allocator> map_;
+    HashMap<N, KeyType, RowStorage<MetaDataType, ValueType>, Allocator> map_;
     std::size_t tableID_;
     std::size_t partitionID_;
 };
@@ -461,19 +507,22 @@ template <std::size_t N, class KeyType, class ValueType, class KeyComparator, cl
 using CXLHWccTableHashMap =
     TableHashMap<N, KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType, MetaInitFunc, CXLHWccAllocator>;
 
+template <std::size_t N, class KeyType, class ValueType, class KeyComparator, class ValueComparator,
+          class MetaDataType = std::atomic<uint64_t>, class MetaInitFunc = MetaInitFuncNothing>
+using CXLDataTableHashMap = TableHashMap<N, KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType,
+                                       MetaInitFunc, std::allocator, CXLDataTableRowStorage>;
+
 template <class KeyType, class ValueType, class KeyComparator, class ValueComparator,
           class MetaDataType = std::atomic<uint64_t>, class MetaInitFunc = MetaInitFuncNothing,
-          template <typename> typename Allocator = std::allocator>
+          template <typename> typename Allocator = std::allocator,
+          template <typename, typename> typename RowStorage = InlineTableRowStorage>
 class TableBTreeOLC : public ITable {
   public:
     static constexpr uint64_t update_threshold = 1024;
     static constexpr uint64_t leaf_page_size = 4096;
     static constexpr uint64_t inner_page_size = 4096;
 
-    struct ValueStruct {
-        MetaDataType meta; // the value is the pointer to the local metadata
-        ValueType data;
-    };
+    using ValueStruct = RowStorage<MetaDataType, ValueType>;
 
     // std::atomic has implicitly deleted copy-constructor
     // so we need to define a ValueType that supports it
@@ -524,8 +573,8 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            void* meta_ptr = static_cast<void*>(&value.row->meta);
-            return std::make_tuple(meta_ptr, &value.row->data);
+            void* meta_ptr = static_cast<void*>(&value.row->metadata());
+            return std::make_tuple(meta_ptr, &value.row->value());
         } else {
             return std::make_tuple(nullptr, nullptr);
         }
@@ -538,7 +587,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            return &value.row->data;
+            return &value.row->value();
         } else {
             return nullptr;
         }
@@ -551,7 +600,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            return &value.row->meta;
+            return &value.row->metadata();
         } else {
             return nullptr;
         }
@@ -577,8 +626,8 @@ class TableBTreeOLC : public ITable {
             if (KeyComparator()(key, min_k) < 0) {
                 return false;
             }
-            MetaDataType* meta_ptr = &value.row->meta;
-            ValueType* data_ptr = &value.row->data;
+            MetaDataType* meta_ptr = &value.row->metadata();
+            ValueType* data_ptr = &value.row->value();
 
             bool should_end = scan_processor(&key, meta_ptr, data_ptr, is_last_tuple);
 
@@ -601,10 +650,11 @@ class TableBTreeOLC : public ITable {
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
+        auto allocator = Allocator<ValueStruct>();
+        ValueStruct* row = std::to_address(std::allocator_traits<Allocator<ValueStruct>>::allocate(allocator, 1));
         CHECK(row != nullptr);
-        row->meta.store(MetaInitFunc()(is_tuple_valid));
-        row->data = v;
+        std::allocator_traits<Allocator<ValueStruct>>::construct(
+            allocator, row, MetaInitFunc()(is_tuple_valid), v);
 
         // BTreeOLCValue will be moved around and thus only stores pointers to
         // the actual value
@@ -626,8 +676,8 @@ class TableBTreeOLC : public ITable {
         CHECK(is_placeholder == true);
 
         auto processor = [&](const KeyType* key, BTreeOLCValue* value) -> bool {
-            MetaDataType* meta_ptr = &value->row->meta;
-            ValueType* data_ptr = &value->row->data;
+            MetaDataType* meta_ptr = &value->row->metadata();
+            ValueType* data_ptr = &value->row->value();
 
             return next_key_processor(key, meta_ptr, data_ptr);
         };
@@ -635,10 +685,11 @@ class TableBTreeOLC : public ITable {
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
+        auto allocator = Allocator<ValueStruct>();
+        ValueStruct* row = std::to_address(std::allocator_traits<Allocator<ValueStruct>>::allocate(allocator, 1));
         CHECK(row != nullptr);
-        row->meta.store(MetaInitFunc()(is_tuple_valid));
-        row->data = v;
+        std::allocator_traits<Allocator<ValueStruct>>::construct(
+            allocator, row, MetaInitFunc()(is_tuple_valid), v);
 
         // BTreeOLCValue will be moved around and thus only stores pointers to
         // the actual value
@@ -664,10 +715,11 @@ class TableBTreeOLC : public ITable {
         bool is_tuple_valid = !is_placeholder;
 
         // create value that will not be moved around
-        ValueStruct* row = std::to_address(Allocator<ValueStruct>().allocate(1));
+        auto allocator = Allocator<ValueStruct>();
+        ValueStruct* row = std::to_address(std::allocator_traits<Allocator<ValueStruct>>::allocate(allocator, 1));
         CHECK(row != nullptr);
-        row->meta.store(MetaInitFunc()(is_tuple_valid));
-        row->data = v;
+        std::allocator_traits<Allocator<ValueStruct>>::construct(
+            allocator, row, MetaInitFunc()(is_tuple_valid), v);
 
         // BTreeOLCValue will be moved around and thus only stores pointers to
         // the actual value
@@ -680,12 +732,12 @@ class TableBTreeOLC : public ITable {
             void *prev_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta_ptr = &prev_value->row->meta;
-                prev_data = &prev_value->row->data;
+                prev_meta_ptr = &prev_value->row->metadata();
+                prev_data = &prev_value->row->value();
             }
             if (next_value != nullptr) {
-                next_meta_ptr = &next_value->row->meta;
-                next_data = &next_value->row->data;
+                next_meta_ptr = &next_value->row->metadata();
+                next_data = &next_value->row->value();
             }
 
             return processor(prev_key, prev_meta_ptr, prev_data, next_key, next_meta_ptr, next_data);
@@ -719,16 +771,16 @@ class TableBTreeOLC : public ITable {
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta = &prev_value->row->meta;
-                prev_data = &prev_value->row->data;
+                prev_meta = &prev_value->row->metadata();
+                prev_data = &prev_value->row->value();
             }
             if (cur_value != nullptr) {
-                cur_meta = &cur_value->row->meta;
-                cur_data = &cur_value->row->data;
+                cur_meta = &cur_value->row->metadata();
+                cur_data = &cur_value->row->value();
             }
             if (next_value != nullptr) {
-                next_meta = &next_value->row->meta;
-                next_data = &next_value->row->data;
+                next_meta = &next_value->row->metadata();
+                next_data = &next_value->row->value();
             }
 
             return processor(prev_key, prev_meta, prev_data, cur_key, cur_meta, cur_data, next_key, next_meta,
@@ -749,8 +801,8 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, btree_value);
         CHECK(success == true);
 
-        on_update(key, &btree_value.row->data);
-        btree_value.row->data = v;
+        on_update(key, &btree_value.row->value());
+        btree_value.row->value() = v;
     }
 
     bool search_and_update_next_key_info(
@@ -763,16 +815,16 @@ class TableBTreeOLC : public ITable {
             void *prev_meta = nullptr, *cur_meta = nullptr, *next_meta = nullptr;
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
             if (prev_value != nullptr) {
-                prev_meta = &prev_value->row->meta;
-                prev_data = &prev_value->row->data;
+                prev_meta = &prev_value->row->metadata();
+                prev_data = &prev_value->row->value();
             }
             if (cur_value != nullptr) {
-                cur_meta = &cur_value->row->meta;
-                cur_data = &cur_value->row->data;
+                cur_meta = &cur_value->row->metadata();
+                cur_data = &cur_value->row->value();
             }
             if (next_value != nullptr) {
-                next_meta = &next_value->row->meta;
-                next_data = &next_value->row->data;
+                next_meta = &next_value->row->metadata();
+                next_data = &next_value->row->value();
             }
             update_processor(prev_key, prev_meta, prev_data, cur_key, cur_meta, cur_data, next_key, next_meta,
                              next_data);
@@ -790,7 +842,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
         CHECK(success == true);
 
-        auto& v = value.row->data;
+        auto& v = value.row->value();
 
         Decoder dec(stringPiece);
         dec >> v;
@@ -821,8 +873,8 @@ class TableBTreeOLC : public ITable {
     void move_all_into_cxl(
         std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) override {
         auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool) -> bool {
-            void* meta_ptr = &value.row->meta;
-            void* data_ptr = &value.row->data;
+            void* meta_ptr = &value.row->metadata();
+            void* data_ptr = &value.row->value();
             std::tuple<void*, void*> row_tuple(meta_ptr, data_ptr);
             bool ret = move_in_func(this, &key, row_tuple, false);
             return false;
@@ -844,6 +896,12 @@ template <class KeyType, class ValueType, class KeyComparator, class ValueCompar
           class MetaDataType = std::atomic<uint64_t>, class MetaInitFunc = MetaInitFuncNothing>
 using CXLSWccTableBTreeOLC =
     TableBTreeOLC<KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType, MetaInitFunc, CXLSWccAllocator>;
+
+template <class KeyType, class ValueType, class KeyComparator, class ValueComparator,
+          class MetaDataType = std::atomic<uint64_t>, class MetaInitFunc = MetaInitFuncNothing>
+using CXLDataTableBTreeOLC =
+    TableBTreeOLC<KeyType, ValueType, KeyComparator, ValueComparator, MetaDataType, MetaInitFunc, std::allocator,
+                  CXLDataTableRowStorage>;
 
 template <class KeyType, class ValueType, class KeyComparator, class ValueComparator, class MetaDataType>
 class GradusBTreeOLCTable : public ITable {

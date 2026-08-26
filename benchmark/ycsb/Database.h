@@ -128,12 +128,12 @@ class Database {
             };
             if (context.protocol == "Sundial") {
                 tbl_ycsb_vec.push_back(
-                    std::make_unique<TableBTreeOLC<ycsb::key,
-                                                   ycsb::value,
-                                                   ycsb::KeyComparator,
-                                                   ycsb::ValueComparator,
-                                                   std::atomic<uint64_t>,
-                                                   MetaInitFuncSundial>>(ycsbTableID, partitionID));
+                    std::make_unique<CXLDataTableBTreeOLC<ycsb::key,
+                                                         ycsb::value,
+                                                         ycsb::KeyComparator,
+                                                         ycsb::ValueComparator,
+                                                         std::atomic<uint64_t>,
+                                                         MetaInitFuncSundial>>(ycsbTableID, partitionID));
             } else if (context.protocol == "hot_occ-cold_occ") {
                 create_gradus_table.template operator()<GradusHotOccColdOccMetadataLocal,
                                                         GradusHotOccColdOccMetadataRemote>();
@@ -147,12 +147,12 @@ class Database {
                 create_gradus_table.template operator()<GradusHotWaitDie2PLCold2PLMetadataLocal,
                                                         GradusHotWaitDie2PLCold2PLMetadataRemote>();
             } else if (context.protocol == "TwoPLPasha") {
-                tbl_ycsb_vec.push_back(std::make_unique<TableBTreeOLC<ycsb::key,
-                                                                      ycsb::value,
-                                                                      ycsb::KeyComparator,
-                                                                      ycsb::ValueComparator,
-                                                                      std::atomic<uint64_t>,
-                                                                      MetaInitFuncTwoPLPasha>>(
+                tbl_ycsb_vec.push_back(std::make_unique<CXLDataTableBTreeOLC<ycsb::key,
+                                                                           ycsb::value,
+                                                                           ycsb::KeyComparator,
+                                                                           ycsb::ValueComparator,
+                                                                           std::atomic<uint64_t>,
+                                                                           MetaInitFuncTwoPLPasha>>(
                     ycsbTableID, partitionID));
             } else {
                 tbl_ycsb_vec.push_back(std::make_unique<TableHashMap<997,

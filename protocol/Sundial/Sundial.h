@@ -191,7 +191,7 @@ template <class Database> class Sundial {
             if (partitioner.has_master_partition(partitionId)) {
                 auto key = insertKey.get_key();
                 auto row = table->search(key);
-                SundialHelper::mark_tuple_as_valid(row);
+                SundialHelper::commit_insert(row, insertKey.get_value(), table->value_size(), commit_tid);
             } else {
                 // does not support remote insert & delete
                 CHECK(0);

@@ -38,12 +38,51 @@ struct NewOrderQuery {
     NewOrderQueryInfo INFO[MAX_ORDER_LINE_PER_ORDER];
 
     int32_t get_part(int i) {
-        CHECK(0) << "Not supported";
-        return 0;
+        CHECK(i >= 0 && i < number_of_parts());
+        if (i == 0) {
+            return W_ID - 1;
+        }
+
+        int distinct_remote_index = 1;
+        for (int info_index = 0; info_index < O_OL_CNT; ++info_index) {
+            int32_t supply_w_id = INFO[info_index].OL_SUPPLY_W_ID;
+            if (supply_w_id == W_ID) {
+                continue;
+            }
+
+            bool seen = false;
+            for (int previous = 0; previous < info_index; ++previous) {
+                if (INFO[previous].OL_SUPPLY_W_ID == supply_w_id) {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen && distinct_remote_index++ == i) {
+                return supply_w_id - 1;
+            }
+        }
+        CHECK(false) << "Invalid NewOrder partition index " << i;
+        return -1;
     }
+
     int number_of_parts() {
-        CHECK(0) << "Not supported";
-        return 0;
+        int count = 1;
+        for (int info_index = 0; info_index < O_OL_CNT; ++info_index) {
+            int32_t supply_w_id = INFO[info_index].OL_SUPPLY_W_ID;
+            if (supply_w_id == W_ID) {
+                continue;
+            }
+
+            bool seen = false;
+            for (int previous = 0; previous < info_index; ++previous) {
+                if (INFO[previous].OL_SUPPLY_W_ID == supply_w_id) {
+                    seen = true;
+                    break;
+                }
+            }
+            count += !seen;
+        }
+        return count;
     }
 
     NewOrderQuery() = default;
@@ -121,13 +160,10 @@ struct PaymentQuery {
     float H_AMOUNT;
 
     int32_t get_part(int i) {
-        CHECK(0) << "Not supported";
-        return 0;
+        CHECK(i >= 0 && i < number_of_parts());
+        return (i == 0 ? W_ID : C_W_ID) - 1;
     }
-    int number_of_parts() {
-        CHECK(0) << "Not supported";
-        return 0;
-    }
+    int number_of_parts() { return isRemote() ? 2 : 1; }
 
     PaymentQuery() = default;
     PaymentQuery(const Context& context, int32_t W_ID, Random& random) {
@@ -203,13 +239,10 @@ struct OrderStatusQuery {
     int32_t C_W_ID;
 
     int32_t get_part(int i) {
-        CHECK(0);
-        return -1;
+        CHECK(i == 0);
+        return W_ID - 1;
     }
-    int number_of_parts() {
-        CHECK(0);
-        return -1;
-    }
+    int number_of_parts() { return 1; }
 
     OrderStatusQuery() = default;
     OrderStatusQuery(const Context& context, int32_t W_ID, Random& random) {
@@ -258,13 +291,10 @@ struct DeliveryQuery {
     uint64_t sub_query_id;
 
     int32_t get_part(int i) {
-        CHECK(0);
-        return -1;
+        CHECK(i == 0);
+        return W_ID - 1;
     }
-    int number_of_parts() {
-        CHECK(0);
-        return -1;
-    }
+    int number_of_parts() { return 1; }
 
     DeliveryQuery() = default;
     DeliveryQuery(const Context& context, int32_t W_ID, Random& random, uint64_t sub_query_id) {
@@ -294,13 +324,10 @@ struct StockLevelQuery {
     uint64_t threshold;
 
     int32_t get_part(int i) {
-        CHECK(0);
-        return -1;
+        CHECK(i == 0);
+        return W_ID - 1;
     }
-    int number_of_parts() {
-        CHECK(0);
-        return -1;
-    }
+    int number_of_parts() { return 1; }
 
     StockLevelQuery() = default;
     StockLevelQuery(const Context& context, int32_t W_ID, Random& random) {
@@ -327,13 +354,10 @@ struct TestQuery {
     int32_t C_ID;
 
     int32_t get_part(int i) {
-        CHECK(0);
-        return -1;
+        CHECK(i == 0);
+        return W_ID - 1;
     }
-    int number_of_parts() {
-        CHECK(0);
-        return -1;
-    }
+    int number_of_parts() { return 1; }
 
     TestQuery() = default;
     TestQuery(const Context& context, int32_t W_ID, Random& random) {

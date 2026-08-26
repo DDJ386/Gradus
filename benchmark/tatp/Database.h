@@ -108,7 +108,7 @@ class Database {
             auto subscriberTableID = tatp::subscriber::tableID;
             if (context.protocol == "Sundial") {
                 tbl_subscriber_vec.push_back(
-                    std::make_unique<TableHashMap<997,
+                    std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::subscriber::key,
                                                   tatp::subscriber::value,
                                                   tatp::subscriber::KeyComparator,
@@ -118,7 +118,7 @@ class Database {
                                                                         partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_subscriber_vec.push_back(
-                    std::make_unique<TableHashMap<997,
+                    std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::subscriber::key,
                                                   tatp::subscriber::value,
                                                   tatp::subscriber::KeyComparator,
@@ -134,7 +134,7 @@ class Database {
             auto sec_subscriberTableID = tatp::sec_subscriber::tableID;
             if (context.protocol == "Sundial") {
                 tbl_sec_subscriber_vec.push_back(
-                    std::make_unique<TableHashMap<997,
+                    std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::sec_subscriber::key,
                                                   tatp::sec_subscriber::value,
                                                   tatp::sec_subscriber::KeyComparator,
@@ -144,7 +144,7 @@ class Database {
                                                                         partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_sec_subscriber_vec.push_back(
-                    std::make_unique<TableHashMap<997,
+                    std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::sec_subscriber::key,
                                                   tatp::sec_subscriber::value,
                                                   tatp::sec_subscriber::KeyComparator,
@@ -160,7 +160,7 @@ class Database {
             auto accessInfoTableID = tatp::access_info::tableID;
             if (context.protocol == "Sundial") {
                 tbl_access_info_vec.push_back(
-                    std::make_unique<TableHashMap<997,
+                    std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::access_info::key,
                                                   tatp::access_info::value,
                                                   tatp::access_info::KeyComparator,
@@ -170,7 +170,7 @@ class Database {
                                                                         partitionID));
             } else if (context.protocol == "TwoPLPasha") {
                 tbl_access_info_vec.push_back(
-                    std::make_unique<TableHashMap<997,
+                    std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::access_info::key,
                                                   tatp::access_info::value,
                                                   tatp::access_info::KeyComparator,
