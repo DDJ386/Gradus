@@ -150,6 +150,7 @@ class GradusHotWaitDie2PLCold2PLRWKey {
     int get_read_set_pos() { return read_set_pos; }
 
     void set_read_set_pos(int32_t pos) { this->read_set_pos = pos; }
+    uint8_t increment_ownership_retry_count() { if (ownership_retry_count < UINT8_MAX) ownership_retry_count++; return ownership_retry_count; }
 
     // scan
     const void* get_scan_min_key() const { return this->min_key; }
@@ -204,6 +205,7 @@ class GradusHotWaitDie2PLCold2PLRWKey {
     GradusHotWaitDie2PLCold2PLHotEntry* hot_entry = nullptr;
 
     int32_t read_set_pos = -1;
+    uint8_t ownership_retry_count = 0;
 
     // for range scan
     const void* min_key = nullptr;

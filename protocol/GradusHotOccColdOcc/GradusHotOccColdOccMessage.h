@@ -86,13 +86,26 @@ class GradusHotOccColdOccMessageHandler {
         void* ldata = static_cast<void*>(data_ptr);
 
         std::unique_lock lg(lmeta);
-        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+        if (!lmeta.is_valid() || lmeta.is_row_locked()) {
             const auto destination_host = static_cast<HostId>(source_node_id);
             const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
             txn->network_size +=
                 GradusHotOccColdOccMessageFactory::new_read_response_message(buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
             DLOG(INFO) << "Failed to acquire lock for read request for table_id: " << table.tableID()
                        << " from node: " << source_node_id << ", key: " << table.get_plain_key(key);
+            return;
+        }
+
+        if (lmeta.get_pending() != 0) {
+            const auto destination_host = static_cast<HostId>(source_node_id);
+            const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+            if (!write_lock) {
+                txn->network_size += GradusHotOccColdOccMessageFactory::new_read_retry_response_message(
+                    buffers, destination_host, destination_worker, table, key_offset);
+            } else {
+                txn->network_size += GradusHotOccColdOccMessageFactory::new_read_response_message(
+                    buffers, destination_host, destination_worker, table, false, 0, 0, key_offset);
+            }
             return;
         }
 
@@ -287,6 +300,23 @@ class GradusHotOccColdOccMessageHandler {
         std::memcpy(rw_key.get_value(), data_ptr, value_size);
         rw_key.set_meta(meta);
         rw_key.set_tid(read_tid);
+    }
+
+    static void read_retry_response_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
+        const auto source_node_id = input.source_host_id();
+        uint32_t key_offset; Decoder dec(input.payload()); dec >> key_offset;
+        CHECK(txn->pendingResponses > 0); CHECK(key_offset < txn->readSet.size());
+        auto& read_key = txn->readSet[key_offset];
+        CHECK(!read_key.get_write_request_bit() && !read_key.get_delete_request_bit());
+        constexpr uint8_t MAX_OWNERSHIP_RETRIES = 8;
+        const auto retry_count = read_key.increment_ownership_retry_count();
+        if (retry_count > MAX_OWNERSHIP_RETRIES) { txn->pendingResponses--; txn->set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP); return; }
+        const auto capped_retry_count = retry_count < 7 ? retry_count : uint8_t{7};
+        const std::size_t base_pause_count = std::size_t{4} << capped_retry_count;
+        const std::size_t jitter = (txn->transaction_id ^ (uint64_t{key_offset} << 8) ^ retry_count) & (base_pause_count - 1);
+        for (std::size_t i = 0; i < base_pause_count + jitter; ++i) __builtin_ia32_pause();
+        txn->network_size += GradusHotOccColdOccMessageFactory::new_read_request_message(
+            buffers, source_node_id, buffers.group_id(), table, read_key.get_key(), key_offset, false);
     }
 
     static void write_request_handler(const Message& input, MessageBuffers& buffers, ITable& table, Transaction* txn) {
@@ -1234,8 +1264,13 @@ class GradusHotOccColdOccMessageHandler {
                 return;
             }
 
-            if (lmeta.get_ownership() == 0) {
+            const auto remaining_ownership = lmeta.get_ownership();
+            const auto origin_ownership = uint16_t{1} << origin_host_id;
+            if (remaining_ownership == 0) {
                 lmeta.set_ownership(origin_host_id);
+                lmeta.set_exclusive();
+                lmeta.store_tid(tid);
+            } else if (remaining_ownership == origin_ownership) {
                 lmeta.set_exclusive();
                 lmeta.store_tid(tid);
             } else {
@@ -1297,6 +1332,7 @@ class GradusHotOccColdOccMessageHandler {
         v.resize(static_cast<int>(GradusHotOccColdOccMessage::MESSAGE_NUMBER));
         v[static_cast<int>(GradusHotOccColdOccMessage::READ_REQUEST)] = read_request_handler;
         v[static_cast<int>(GradusHotOccColdOccMessage::READ_RESPONSE)] = read_response_handler;
+        v[static_cast<int>(GradusHotOccColdOccMessage::READ_RETRY_RESPONSE)] = read_retry_response_handler;
         v[static_cast<int>(GradusHotOccColdOccMessage::WRITE_REQUEST)] = write_request_handler;
         v[static_cast<int>(GradusHotOccColdOccMessage::WRITE_RESPONSE)] = write_response_handler;
         v[static_cast<int>(GradusHotOccColdOccMessage::SCAN_REQUEST)] = scan_request_handler;
