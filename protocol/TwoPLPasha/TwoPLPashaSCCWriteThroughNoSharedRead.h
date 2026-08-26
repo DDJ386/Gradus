@@ -51,7 +51,9 @@ class TwoPLPashaSCCWriteThroughNoSharedRead : public SCCManager {
         std::size_t host_bit_index = 0;
 
         if (smeta->is_bit_set(cur_host_bit_index) == false) {
-            clflush(scc_data, size);
+            auto* data = static_cast<TwoPLPashaSharedDataSCC*>(scc_data);
+            clflush(data, sizeof(TwoPLPashaSharedDataSCC));
+            clflush(data->data.get(), size - sizeof(TwoPLPashaSharedDataSCC));
 
             // clear all the bits except the current host
             smeta->clear_all_scc_bits();
@@ -79,7 +81,9 @@ class TwoPLPashaSCCWriteThroughNoSharedRead : public SCCManager {
         smeta->clear_all_scc_bits();
         smeta->set_scc_bit(cur_host_id);
 
-        clwb(scc_data, size);
+        auto* data = static_cast<TwoPLPashaSharedDataSCC*>(scc_data);
+        clwb(data, sizeof(TwoPLPashaSharedDataSCC));
+        clwb(data->data.get(), size - sizeof(TwoPLPashaSharedDataSCC));
     }
 };
 

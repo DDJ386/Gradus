@@ -53,7 +53,7 @@ class TwoPLPashaHelper {
                 reinterpret_cast<TwoPLPashaMetadataShared*>(lmeta->migrated_row);
             TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
 
-            void* src = scc_data->data;
+            void* src = scc_data->data.get();
             smeta->lock();
             scc_manager->prepare_read(
                 nullptr, coordinator_id, scc_data, sizeof(TwoPLPashaSharedDataSCC) + size);
@@ -87,7 +87,7 @@ class TwoPLPashaHelper {
             TwoPLPashaMetadataShared* smeta =
                 reinterpret_cast<TwoPLPashaMetadataShared*>(lmeta->migrated_row);
             TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
-            void* data_ptr = scc_data->data;
+            void* data_ptr = scc_data->data.get();
 
             smeta->lock();
             DCHECK(scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == true);
@@ -117,7 +117,7 @@ class TwoPLPashaHelper {
 
             smeta->lock();
             DCHECK(scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == false);
-            scc_manager->do_write(nullptr, coordinator_id, scc_data->data, value, value_size);
+            scc_manager->do_write(nullptr, coordinator_id, scc_data->data.get(), value, value_size);
             smeta->set_is_data_modified_since_moved_in();
             scc_data->set_flag(TwoPLPashaSharedDataSCC::valid_flag_index);
             smeta->unlock();
@@ -128,7 +128,7 @@ class TwoPLPashaHelper {
     void remote_update(char* row, const void* value, std::size_t value_size) {
         TwoPLPashaMetadataShared* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(row);
         TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
-        void* data_ptr = scc_data->data;
+        void* data_ptr = scc_data->data.get();
 
         smeta->lock();
         DCHECK(scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == true);
@@ -219,7 +219,7 @@ class TwoPLPashaHelper {
                 // we update our local cache
                 lmeta->is_valid = scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index);
                 lmeta->tid = scc_data->tid;
-                scc_manager->do_read(nullptr, coordinator_id, data_ptr, scc_data->data, size);
+                scc_manager->do_read(nullptr, coordinator_id, data_ptr, scc_data->data.get(), size);
 
                 // unset the flag
                 smeta->clear_is_data_modified_since_moved_in();
@@ -314,7 +314,7 @@ class TwoPLPashaHelper {
                 lmeta->is_valid = scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index);
                 lmeta->tid = scc_data->tid;
                 scc_manager->do_read(
-                    nullptr, coordinator_id, std::get<1>(row), scc_data->data, size);
+                    nullptr, coordinator_id, std::get<1>(row), scc_data->data.get(), size);
 
                 // unset the flag
                 smeta->clear_is_data_modified_since_moved_in();
@@ -360,7 +360,7 @@ class TwoPLPashaHelper {
         char* row, void* dest, std::size_t size, bool inc_ref_cnt, bool& success) {
         TwoPLPashaMetadataShared* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(row);
         TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
-        void* src = scc_data->data;
+        void* src = scc_data->data.get();
         uint64_t old_value = 0, new_value = 0;
         uint64_t tid = 0;
 
@@ -494,7 +494,7 @@ class TwoPLPashaHelper {
                 // we update our local cache
                 lmeta->is_valid = scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index);
                 lmeta->tid = scc_data->tid;
-                scc_manager->do_read(nullptr, coordinator_id, data_ptr, scc_data->data, size);
+                scc_manager->do_read(nullptr, coordinator_id, data_ptr, scc_data->data.get(), size);
 
                 // unset the flag
                 smeta->clear_is_data_modified_since_moved_in();
@@ -588,7 +588,7 @@ class TwoPLPashaHelper {
                 lmeta->is_valid = scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index);
                 lmeta->tid = scc_data->tid;
                 scc_manager->do_read(
-                    nullptr, coordinator_id, std::get<1>(row), scc_data->data, size);
+                    nullptr, coordinator_id, std::get<1>(row), scc_data->data.get(), size);
 
                 // unset the flag
                 smeta->clear_is_data_modified_since_moved_in();
@@ -633,7 +633,7 @@ class TwoPLPashaHelper {
         char* row, void* dest, std::size_t size, bool inc_ref_cnt, bool& success) {
         TwoPLPashaMetadataShared* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(row);
         TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
-        void* src = scc_data->data;
+        void* src = scc_data->data.get();
         uint64_t old_value = 0, new_value = 0;
         uint64_t tid = 0;
 
@@ -1013,14 +1013,14 @@ class TwoPLPashaHelper {
             if (lmeta->scc_data == nullptr || context.enable_scc == false) {
                 // there is no cached copy in CXL - allocate SCC data
                 scc_data = reinterpret_cast<TwoPLPashaSharedDataSCC*>(
-                    CXLSWccAllocator<char>::allocate(sizeof(TwoPLPashaSharedDataSCC)
-                                                      + table->value_size())
-                        .get());
+                    CXLSWccAllocator<char>::allocate(sizeof(TwoPLPashaSharedDataSCC)).get());
                 if (scc_data == nullptr) {
                     res = migration_result::FAIL_OOM;
                     lmeta->unlock();
                     return res;
                 }
+                new (scc_data) TwoPLPashaSharedDataSCC();
+                scc_data->data = static_cast<char*>(local_data);
 
                 lmeta->scc_data = scc_data;
             } else {
@@ -1059,12 +1059,8 @@ class TwoPLPashaHelper {
             DCHECK(read_lock_num(lmeta->tid) == smeta->get_reader_count());
             DCHECK(is_write_locked(lmeta->tid) == smeta->is_write_locked());
 
-            // copy data
-            if (lmeta->is_data_modified_since_moved_out == true
-                || context.enable_migration_optimization == false) {
-                scc_manager->do_write(
-                    nullptr, coordinator_id, scc_data->data, local_data, table->value_size());
-            }
+            // The row value already resides in CXL; migration only publishes
+            // the shared metadata and does not copy the value.
             lmeta->is_data_modified_since_moved_out =
                 false; // optimization to reduce memcpy when moving data in
             smeta->clear_is_data_modified_since_moved_in(); // optimization to
@@ -1187,9 +1183,7 @@ class TwoPLPashaHelper {
                 if (cur_lmeta->scc_data == nullptr || context.enable_scc == false) {
                     // there is no cached copy in CXL - allocate SCC data
                     cur_scc_data = reinterpret_cast<TwoPLPashaSharedDataSCC*>(
-                        CXLSWccAllocator<char>::allocate(sizeof(TwoPLPashaSharedDataSCC)
-                                                          + table->value_size())
-                            .get());
+                        CXLSWccAllocator<char>::allocate(sizeof(TwoPLPashaSharedDataSCC)).get());
                     if (cur_scc_data == nullptr) {
                         res = migration_result::FAIL_OOM;
                         cur_lmeta->unlock();
@@ -1201,6 +1195,7 @@ class TwoPLPashaHelper {
                     // we have a cached copy in CXL - reuse it
                     cur_scc_data = cur_lmeta->scc_data;
                 }
+                cur_scc_data->data = static_cast<char*>(cur_data);
                 new (cur_smeta) TwoPLPashaMetadataShared(cur_scc_data);
 
                 // init migration policy metadata
@@ -1234,12 +1229,8 @@ class TwoPLPashaHelper {
                 DCHECK(read_lock_num(cur_lmeta->tid) == cur_smeta->get_reader_count());
                 DCHECK(is_write_locked(cur_lmeta->tid) == cur_smeta->is_write_locked());
 
-                // copy data
-                if (cur_lmeta->is_data_modified_since_moved_out == true
-                    || context.enable_migration_optimization == false) {
-                    scc_manager->do_write(
-                        nullptr, coordinator_id, cur_scc_data->data, cur_data, table->value_size());
-                }
+                // The row value already resides in CXL; migration does not
+                // copy it between CXL allocations.
                 cur_lmeta->is_data_modified_since_moved_out =
                     false; // optimization to reduce memcpy when moving data in
                 cur_smeta->clear_is_data_modified_since_moved_in(); // optimization
@@ -1443,12 +1434,8 @@ class TwoPLPashaHelper {
             DCHECK(read_lock_num(lmeta->tid) == smeta->get_reader_count());
             DCHECK(is_write_locked(lmeta->tid) == smeta->is_write_locked());
 
-            // copy data back
-            if (smeta->is_data_modified_since_moved_in() == true
-                || context.enable_migration_optimization == false) {
-                scc_manager->do_read(
-                    nullptr, coordinator_id, local_data, scc_data->data, table->value_size());
-            }
+            // The local table row and the shared row reference the same CXL
+            // value, so moving ownership out requires no value copy.
             lmeta->is_data_modified_since_moved_out = false;
             smeta->clear_is_data_modified_since_moved_in();
 
@@ -1466,9 +1453,9 @@ class TwoPLPashaHelper {
 
             // free the CXL row
             if (context.enable_scc == false) {
-                context.global_ebr_meta->add_retired_object(smeta->get_scc_data(),
-                                                    sizeof(TwoPLPashaSharedDataSCC)
-                                                        + table->value_size(), CXLCCType::SWcc);
+                context.global_ebr_meta->add_retired_object(
+                    smeta->get_scc_data(), sizeof(TwoPLPashaSharedDataSCC), CXLCCType::SWcc);
+                lmeta->scc_data = nullptr;
             }
             context.global_ebr_meta->add_retired_object(
                 smeta, sizeof(TwoPLPashaMetadataShared), CXLCCType::HWcc);
@@ -1576,15 +1563,8 @@ class TwoPLPashaHelper {
                 DCHECK(read_lock_num(cur_lmeta->tid) == cur_smeta->get_reader_count());
                 DCHECK(is_write_locked(cur_lmeta->tid) == cur_smeta->is_write_locked());
 
-                // copy data back
-                if (cur_smeta->is_data_modified_since_moved_in() == true
-                    || context.enable_migration_optimization == false) {
-                    scc_manager->do_read(nullptr,
-                                         coordinator_id,
-                                         cur_data,
-                                         cur_smeta->get_scc_data()->data,
-                                         table->value_size());
-                }
+                // The local table row and the shared row reference the same
+                // CXL value, so moving ownership out requires no value copy.
                 cur_lmeta->is_data_modified_since_moved_out = false;
                 cur_smeta->clear_is_data_modified_since_moved_in();
 
@@ -1597,9 +1577,9 @@ class TwoPLPashaHelper {
 
                 // free the CXL row
                 if (context.enable_scc == false) {
-                    context.global_ebr_meta->add_retired_object(cur_smeta->get_scc_data(),
-                                                        sizeof(TwoPLPashaSharedDataSCC)
-                                                            + table->value_size(), CXLCCType::SWcc);
+                    context.global_ebr_meta->add_retired_object(
+                        cur_smeta->get_scc_data(), sizeof(TwoPLPashaSharedDataSCC), CXLCCType::SWcc);
+                    cur_lmeta->scc_data = nullptr;
                 }
                 context.global_ebr_meta->add_retired_object(
                     cur_smeta, sizeof(TwoPLPashaMetadataShared), CXLCCType::HWcc);

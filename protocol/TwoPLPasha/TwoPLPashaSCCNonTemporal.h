@@ -38,12 +38,16 @@ class TwoPLPashaSCCNonTemporal : public SCCManager {
 
     void
     prepare_read(void* scc_meta, std::size_t cur_host_id, void* scc_data, uint64_t size) override {
-        clflush(scc_data, size);
+        auto* data = static_cast<TwoPLPashaSharedDataSCC*>(scc_data);
+        clflush(data, sizeof(TwoPLPashaSharedDataSCC));
+        clflush(data->data.get(), size - sizeof(TwoPLPashaSharedDataSCC));
     }
 
     void
     finish_write(void* scc_meta, std::size_t cur_host_id, void* scc_data, uint64_t size) override {
-        clwb(scc_data, size);
+        auto* data = static_cast<TwoPLPashaSharedDataSCC*>(scc_data);
+        clwb(data, sizeof(TwoPLPashaSharedDataSCC));
+        clwb(data->data.get(), size - sizeof(TwoPLPashaSharedDataSCC));
     }
 };
 

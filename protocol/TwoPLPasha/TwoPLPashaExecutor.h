@@ -434,7 +434,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                             // acquiring lock succeeds
                             if (locking_next_tuple == false) {
                                 auto* value = txn.allocate_value_buffer(table_id, partition_id);
-                                std::memcpy(value, scc_data->data, table->value_size());
+                                std::memcpy(value, scc_data->data.get(), table->value_size());
                                 scan_results.emplace_back(key, table->key_size(), value);
                                 txn.record_access();
                                 scan_result_meta.push_back(cxl_row);

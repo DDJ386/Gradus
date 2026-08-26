@@ -2,6 +2,8 @@
 
 #include <atomic>
 #include <cstdint>
+#include <boost/interprocess/offset_ptr.hpp>
+
 
 #include "cxlalloc.h"
 #include "protocol/Pasha/MigrationManager.h"
@@ -36,7 +38,9 @@ struct TwoPLPashaSharedDataSCC {
     // TODO: should be moved to HWcc ultimately
     char migration_policy_meta[MigrationManager::migration_policy_meta_size];
 
-    char data[];
+    // Row values are allocated in CXL by the table storage. Migration only
+    // changes ownership metadata, so keep a pointer to that existing value.
+    boost::interprocess::offset_ptr<char> data{nullptr};
 };
 
 struct TwoPLPashaMetadataLocal {

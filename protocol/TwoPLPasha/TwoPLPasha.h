@@ -718,7 +718,7 @@ template <class Database> class TwoPLPasha {
                                 reinterpret_cast<TwoPLPashaMetadataShared*>(cxl_row);
                             auto value_size = table->value_size();
                             twopl_pasha_global_helper->remote_update(
-                                cxl_row, smeta->get_scc_data()->data, value_size);
+                                cxl_row, smeta->get_scc_data()->data.get(), value_size);
                         }
                     }
                 }
