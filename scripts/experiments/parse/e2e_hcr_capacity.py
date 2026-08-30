@@ -29,7 +29,7 @@ def expected_paths(log_dir: Path, *, short: bool, workloads: set[str] | None):
                 "gradus_promotion_local_sketch_depth", "gradus_promotion_remote_sketch_width",
                 "gradus_promotion_remote_sketch_depth", "gradus_promotion_sketch_decay_interval_ms",
                 "gradus_promotion_sketch_decay_shift", "gradus_promotion_clock_scan_limit")})
-            root = log_dir / "tpcc"
+            root = log_dir
         else:
             template = make_ycsb_logfile_name_template(**{key: args[key] for key in (
                 "protocol", "host_num", "partition_num", "worker_num", "query_type", "read_only_ratio",
@@ -41,7 +41,7 @@ def expected_paths(log_dir: Path, *, short: bool, workloads: set[str] | None):
                 "gradus_promotion_local_sketch_depth", "gradus_promotion_remote_sketch_width",
                 "gradus_promotion_remote_sketch_depth", "gradus_promotion_sketch_decay_interval_ms",
                 "gradus_promotion_sketch_decay_shift", "gradus_promotion_clock_scan_limit", "num_key")})
-            root = log_dir / "ycsb"
+            root = log_dir
         for host_id in range(args["host_num"]):
             yield root / template.substitute(host_id=host_id)
 

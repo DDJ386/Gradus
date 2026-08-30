@@ -28,11 +28,11 @@ def expected_paths(log_dir, *, short, workloads):
         if benchmark == "tpcc":
             keys += ["neworder_remote_ratio", "payment_remote_ratio"]
             template = make_tpcc_logfile_name_template(**{key: args[key] for key in keys})
-            root = log_dir / "tpcc"
+            root = log_dir
         else:
             keys += ["read_only_ratio", "read_write_ratio", "cross_ratio", "zipf_theta", "num_key"]
             template = make_ycsb_logfile_name_template(**{key: args[key] for key in keys})
-            root = log_dir / "ycsb"
+            root = log_dir
         for host_id in range(args["host_num"]):
             yield root / template.substitute(host_id=host_id)
 
