@@ -55,7 +55,7 @@ class YCSBRecord:
     read_write_ratio: int
     cross_ratio: int
     zipf_theta: float
-    num_key: int | None
+    num_key: int
     gradus_hotset_sample_probability: float
     gradus_hotset_window_ms: int
     gradus_hotset_heap_capacity: int
@@ -109,8 +109,7 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
     read_write_ratio = int(match.group("read_write_ratio"))
     cross_ratio = int(match.group("cross_ratio"))
     zipf_theta = float(match.group("zipf_theta"))
-    num_key_group = match.group("num_key")
-    num_key = int(num_key_group) if num_key_group is not None else None
+    num_key = int(match.group("num_key"))
     gradus_hotset_sample_probability = float(match.group("gradus_hotset_sample_probability"))
     gradus_hotset_window_ms = int(match.group("gradus_hotset_window_ms"))
     gradus_hotset_heap_capacity = int(match.group("gradus_hotset_heap_capacity"))

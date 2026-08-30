@@ -109,6 +109,7 @@ def run_ycsb(
         read_write_ratio=read_write_ratio,
         cross_ratio=cross_ratio,
         zipf_theta=zipf_theta,
+        num_key=num_key,
         gradus_hotset_sample_probability=gradus_hotset_sample_probability,
         gradus_hotset_window_ms=gradus_hotset_window_ms,
         gradus_hotset_heap_capacity=gradus_hotset_heap_capacity,
