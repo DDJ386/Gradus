@@ -38,16 +38,6 @@ python3 -m scripts.experiments.parse.e2e_hcr_capacity
 python3 -m scripts.experiments.plot.e2e_hcr_capacity
 ```
 
-For the currently requested TPCC plus YCSB 95R/5W subset:
-
-```bash
-python3 -m scripts.experiments.run.e2e_hcr_capacity \
-  --workload tpcc --workload ycsb_r95
-python3 -m scripts.experiments.parse.e2e_hcr_capacity \
-  --workload tpcc --workload ycsb_r95
-python3 -m scripts.experiments.plot.e2e_hcr_capacity
-```
-
 The configuration-level CSV is written to
 `results/parsed/e2e_hcr_capacity/e2e_hcr_capacity.csv`; throughput and abort
 rate are emitted as separate PDFs under `results/figures/e2e_hcr_capacity/`.
@@ -73,16 +63,6 @@ key-count sweeps, all three protocols):
 ```bash
 python3 -m scripts.experiments.run.e2e_working_set
 python3 -m scripts.experiments.parse.e2e_working_set
-python3 -m scripts.experiments.plot.e2e_working_set
-```
-
-For the currently requested TPCC plus YCSB 95R/5W subset:
-
-```bash
-python3 -m scripts.experiments.run.e2e_working_set \
-  --workload tpcc --workload ycsb_r95
-python3 -m scripts.experiments.parse.e2e_working_set \
-  --workload tpcc --workload ycsb_r95
 python3 -m scripts.experiments.plot.e2e_working_set
 ```
 
