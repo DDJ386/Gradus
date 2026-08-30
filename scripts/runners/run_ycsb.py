@@ -47,6 +47,7 @@ def run_ycsb(
     gradus_promotion_sketch_decay_interval_ms: int = 1000,
     gradus_promotion_sketch_decay_shift: int = 1,
     gradus_promotion_clock_scan_limit: int = 16,
+    log_dir: str = "results/logs/ycsb/",
 ):
     cmd = [
         "./build/bench_ycsb",
@@ -96,7 +97,7 @@ def run_ycsb(
     cmd.extend(extra_args or [])
     print("Running ycsb...")
 
-    logfile_dir = "results/logs/ycsb/"
+    logfile_dir = log_dir if log_dir.endswith("/") else f"{log_dir}/"
 
     logfile_name = make_ycsb_logfile_name_template(
         protocol=protocol,
@@ -125,6 +126,7 @@ def run_ycsb(
         gradus_promotion_sketch_decay_interval_ms=gradus_promotion_sketch_decay_interval_ms,
         gradus_promotion_sketch_decay_shift=gradus_promotion_sketch_decay_shift,
         gradus_promotion_clock_scan_limit=gradus_promotion_clock_scan_limit,
+        num_key=num_key,
     )
 
     launch_processes(

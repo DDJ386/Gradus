@@ -21,7 +21,7 @@ static_assert(static_cast<std::uint8_t>(GradusMessage::INVALIDATE_REQUEST)
 static_assert(static_cast<std::uint8_t>(GradusMessage::INVALIDATE_RESPONSE)
               == static_cast<std::uint8_t>(star::ControlMessage::NFIELDS) + 13);
 static_assert(static_cast<std::uint8_t>(GradusMessage::MESSAGE_NUMBER)
-              == static_cast<std::uint8_t>(star::ControlMessage::NFIELDS) + 14);
+              == static_cast<std::uint8_t>(star::ControlMessage::NFIELDS) + 15);
 static_assert(static_cast<std::uint8_t>(GradusRequestType::READ_WRITE) == 4);
 
 static_assert(std::is_same_v<star::GradusHot2PLCold2PLMessage, GradusMessage>);

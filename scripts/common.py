@@ -28,6 +28,7 @@ YCSB_LOG_FILE_RE = re.compile(
     r"^(?P<protocol>.+)_hn(?P<host_num>\d+)_pn(?P<partition_num>\d+)_w(?P<worker_num>\d+)"
     r"_h(?P<host_id>\d+)_(?P<query_type>.+)_ro(?P<read_only_ratio>\d+)"
     r"_rw(?P<read_write_ratio>\d+)_co(?P<cross_ratio>\d+)_z(?P<zipf_theta>\d+(?:\.\d+)?)"
+    r"(?:_k(?P<num_key>\d+))?"
     r"_ghsp(?P<gradus_hotset_sample_probability>\d+(?:\.\d+)?)"
     r"_ghwm(?P<gradus_hotset_window_ms>\d+)"
     r"_ghhc(?P<gradus_hotset_heap_capacity>\d+)"
@@ -122,10 +123,12 @@ def make_ycsb_logfile_name_template(
     gradus_promotion_sketch_decay_interval_ms: int = 1000,
     gradus_promotion_sketch_decay_shift: int = 1,
     gradus_promotion_clock_scan_limit: int = 16,
+    num_key: int | None = None,
 ) -> Template:
     return Template(
         f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
         f"_ro{read_only_ratio}_rw{read_write_ratio}_co{cross_ratio}_z{zipf_theta}"
+        f"{f'_k{num_key}' if num_key is not None else ''}"
         f"_ghsp{gradus_hotset_sample_probability}"
         f"_ghwm{gradus_hotset_window_ms}"
         f"_ghhc{gradus_hotset_heap_capacity}"

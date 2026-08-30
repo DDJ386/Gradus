@@ -47,6 +47,7 @@ def run_tpcc(
     gradus_promotion_sketch_decay_interval_ms: int = 1000,
     gradus_promotion_sketch_decay_shift: int = 1,
     gradus_promotion_clock_scan_limit: int = 16,
+    log_dir: str = "results/logs/tpcc/",
 ):
     cmd = [
         "./build/bench_tpcc",
@@ -94,7 +95,7 @@ def run_tpcc(
     cmd.extend(extra_args or [])
     print("Running tpcc...")
 
-    logfile_dir = "results/logs/tpcc/"
+    logfile_dir = log_dir if log_dir.endswith("/") else f"{log_dir}/"
 
     logfile_name = make_tpcc_logfile_name_template(
         protocol=protocol,
