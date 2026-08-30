@@ -72,7 +72,7 @@ def make_tpcc_logfile_name_template(
     gradus_promotion_remote_sketch_depth: int = 4,
     gradus_promotion_sketch_decay_interval_ms: int = 1000,
     gradus_promotion_sketch_decay_shift: int = 1,
-    gradus_promotion_clock_scan_limit: int = 1024,
+    gradus_promotion_clock_scan_limit: int = 16,
 ) -> Template:
     return Template(
         f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"
@@ -121,7 +121,7 @@ def make_ycsb_logfile_name_template(
     gradus_promotion_remote_sketch_depth: int = 4,
     gradus_promotion_sketch_decay_interval_ms: int = 1000,
     gradus_promotion_sketch_decay_shift: int = 1,
-    gradus_promotion_clock_scan_limit: int = 1024,
+    gradus_promotion_clock_scan_limit: int = 16,
 ) -> Template:
     return Template(
         f"{protocol}_hn{host_num}_pn{partition_num}_w{worker_num}_h${{host_id}}_{query_type}"

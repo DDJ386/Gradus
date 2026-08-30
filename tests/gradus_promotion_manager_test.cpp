@@ -8,7 +8,6 @@
 
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -27,10 +26,6 @@ star::GradusPromotionConfig config(std::size_t budget, std::size_t slots, std::s
     result.host_id = 0;
     result.local_memory_bytes = budget;
     result.max_slots = slots;
-    result.local_sketch_width = 128;
-    result.local_sketch_depth = 4;
-    result.remote_sketch_width = 128;
-    result.remote_sketch_depth = 4;
     result.clock_scan_limit = scan_limit;
     return result;
 }
@@ -62,8 +57,7 @@ template <typename MetadataType> void test_metadata_variant_support() {
     give_sole_shared_ownership(metadata);
     std::array<std::byte, 8> cxl{};
     const auto candidate_key = key(0x1234);
-    manager.record_local_sample(candidate_key);
-    CHECK(manager.try_promote(metadata, cxl.data(), candidate_key, false));
+    CHECK(manager.try_promote(metadata, cxl.data(), candidate_key));
     {
         std::unique_lock latch(metadata);
         const auto slot_id = metadata.get_promotion_slot();
@@ -76,87 +70,14 @@ template <typename MetadataType> void test_metadata_variant_support() {
     }
 }
 
-void test_worker_driven_sketch_decay() {
-    auto manager_config = config(64, 4);
-    manager_config.sketch_decay_interval_ms = 10;
-    Manager manager(manager_config, value_sizes());
-    const auto candidate_key = key(1);
-    const auto start = Manager::Clock::time_point(std::chrono::milliseconds(100));
-
-    manager.record_local_sample(candidate_key, start);
-    manager.record_local_sample(candidate_key, start);
-    for (int i = 0; i < 4; ++i) {
-        manager.record_remote_access(candidate_key, start);
-    }
-    CHECK_EQ(manager.local_frequency(candidate_key), 2);
-    CHECK(!manager.remotely_cold(candidate_key, start));
-
-    CHECK(!manager.remotely_cold(candidate_key, start + std::chrono::milliseconds(10)));
-    CHECK_EQ(manager.local_frequency(candidate_key), 1);
-
-    CHECK(!manager.remotely_cold(candidate_key, start + std::chrono::milliseconds(20)));
-    CHECK_EQ(manager.local_frequency(candidate_key), 0);
-    CHECK(manager.remotely_cold(candidate_key, start + std::chrono::milliseconds(30)));
-}
-
-void test_concurrent_decay_is_claimed_once() {
-    auto manager_config = config(64, 4);
-    manager_config.sketch_decay_interval_ms = 10;
-    Manager manager(manager_config, value_sizes());
-    const auto candidate_key = key(2);
-    const auto start = Manager::Clock::time_point(std::chrono::milliseconds(100));
-
-    for (int i = 0; i < 8; ++i) {
-        manager.record_local_sample(candidate_key, start);
-    }
-
-    std::atomic<int> ready{0};
-    std::atomic<bool> run{false};
-    std::array<std::thread, 8> workers;
-    for (auto& worker : workers) {
-        worker = std::thread([&] {
-            ready.fetch_add(1, std::memory_order_release);
-            while (!run.load(std::memory_order_acquire)) {
-                std::this_thread::yield();
-            }
-            manager.remotely_cold(candidate_key, start + std::chrono::milliseconds(10));
-        });
-    }
-    while (ready.load(std::memory_order_acquire) != static_cast<int>(workers.size())) {
-        std::this_thread::yield();
-    }
-    run.store(true, std::memory_order_release);
-    for (auto& worker : workers) {
-        worker.join();
-    }
-
-    CHECK_EQ(manager.local_frequency(candidate_key), 4);
-}
-
-void test_remote_collisions_reject_conservatively() {
-    auto manager_config = config(64, 4);
-    manager_config.remote_sketch_width = 1;
-    Manager manager(manager_config, value_sizes());
-    manager.record_remote_access(key(10));
-    CHECK(!manager.remotely_cold(key(11)));
-}
-
 void test_promotion_eligibility_and_minimal_stats() {
-    Manager remote_manager(config(64, 4), value_sizes(8));
+    Manager manager(config(64, 4), value_sizes(8));
     std::array<std::byte, 8> cxl{};
     const auto candidate_key = key(20);
-    remote_manager.record_local_sample(candidate_key);
 
     Metadata metadata{true};
     give_sole_shared_ownership(metadata);
-    CHECK(!remote_manager.try_promote(metadata, cxl.data(), candidate_key, true));
-
-    remote_manager.record_remote_access(candidate_key);
-    CHECK(!remote_manager.try_promote(metadata, cxl.data(), candidate_key, false));
-
-    Manager manager(config(64, 4), value_sizes(8));
-    manager.record_local_sample(candidate_key);
-    CHECK(manager.try_promote(metadata, cxl.data(), candidate_key, false));
+    CHECK(manager.try_promote(metadata, cxl.data(), candidate_key));
 
     const auto snapshot = manager.stats_snapshot();
     CHECK_EQ(snapshot.promotion_count, 1);
@@ -178,10 +99,8 @@ void test_publication_demotion_and_quarantine() {
     clean_cxl[0] = std::byte{2};
     const auto dirty_key = key(30, 0);
     const auto clean_key = key(31, 1);
-    manager.record_local_sample(dirty_key);
-    manager.record_local_sample(clean_key);
-    CHECK(manager.try_promote(dirty_metadata, dirty_cxl.data(), dirty_key, false));
-    CHECK(manager.try_promote(clean_metadata, clean_cxl.data(), clean_key, false));
+    CHECK(manager.try_promote(dirty_metadata, dirty_cxl.data(), dirty_key));
+    CHECK(manager.try_promote(clean_metadata, clean_cxl.data(), clean_key));
 
     auto* dirty_local = static_cast<std::byte*>(dirty_metadata.get_local_ptr());
     dirty_local[0] = std::byte{9};
@@ -234,18 +153,12 @@ void test_bounded_clock_multi_victim_admission() {
     const auto first_key = key(40, 0);
     const auto second_key = key(41, 0);
     const auto large_key = key(42, 1);
-    manager.record_local_sample(first_key);
-    manager.record_local_sample(second_key);
-    for (int i = 0; i < 4; ++i) {
-        manager.record_local_sample(large_key);
-    }
-
-    CHECK(manager.try_promote(first, first_cxl.data(), first_key, false));
-    CHECK(manager.try_promote(second, second_cxl.data(), second_key, false));
+    CHECK(manager.try_promote(first, first_cxl.data(), first_key));
+    CHECK(manager.try_promote(second, second_cxl.data(), second_key));
     CHECK_EQ(manager.resident_bytes(), 8);
 
-    CHECK(!manager.try_promote(large, large_cxl.data(), large_key, false));
-    CHECK(manager.try_promote(large, large_cxl.data(), large_key, false));
+    CHECK(!manager.try_promote(large, large_cxl.data(), large_key));
+    CHECK(manager.try_promote(large, large_cxl.data(), large_key));
     CHECK(first.get_local_ptr() == nullptr);
     CHECK(second.get_local_ptr() == nullptr);
     CHECK(large.get_local_ptr() != nullptr);
@@ -274,17 +187,12 @@ void test_scan_failure_rolls_back_claimed_victims() {
     const auto first_key = key(50, 0);
     const auto second_key = key(51, 0);
     const auto candidate_key = key(52, 1);
-    manager.record_local_sample(first_key);
-    manager.record_local_sample(second_key);
-    for (int i = 0; i < 4; ++i) {
-        manager.record_local_sample(candidate_key);
-    }
-    CHECK(manager.try_promote(first, first_cxl.data(), first_key, false));
-    CHECK(manager.try_promote(second, second_cxl.data(), second_key, false));
+    CHECK(manager.try_promote(first, first_cxl.data(), first_key));
+    CHECK(manager.try_promote(second, second_cxl.data(), second_key));
     clear_reference(first);
     clear_reference(second);
 
-    CHECK(!manager.try_promote(candidate, candidate_cxl.data(), candidate_key, false));
+    CHECK(!manager.try_promote(candidate, candidate_cxl.data(), candidate_key));
     CHECK(first.get_local_ptr() != nullptr);
     CHECK(second.get_local_ptr() != nullptr);
     CHECK(candidate.get_local_ptr() == nullptr);
@@ -303,8 +211,7 @@ void test_concurrent_admissions_claim_disjoint_victims() {
     std::array<star::GradusHotKey, 4> resident_keys{key(60, 0), key(61, 0), key(62, 0), key(63, 0)};
     for (std::size_t i = 0; i < residents.size(); ++i) {
         give_sole_shared_ownership(residents[i]);
-        manager.record_local_sample(resident_keys[i]);
-        CHECK(manager.try_promote(residents[i], resident_cxl[i].data(), resident_keys[i], false));
+        CHECK(manager.try_promote(residents[i], resident_cxl[i].data(), resident_keys[i]));
         clear_reference(residents[i]);
     }
 
@@ -316,11 +223,6 @@ void test_concurrent_admissions_claim_disjoint_victims() {
     std::array<std::byte, 8> second_cxl{};
     const auto first_key = key(70, 1);
     const auto second_key = key(71, 1);
-    for (int i = 0; i < 8; ++i) {
-        manager.record_local_sample(first_key);
-        manager.record_local_sample(second_key);
-    }
-
     std::atomic_uint32_t ready{0};
     std::atomic_bool start{false};
     bool first_result = false;
@@ -331,7 +233,7 @@ void test_concurrent_admissions_claim_disjoint_victims() {
         while (!start.load(std::memory_order_acquire)) {
             std::this_thread::yield();
         }
-        result = manager.try_promote(metadata, cxl.data(), candidate_key, false);
+        result = manager.try_promote(metadata, cxl.data(), candidate_key);
     };
     std::thread first_thread(promote, std::ref(first_candidate), std::ref(first_cxl), std::cref(first_key),
                              std::ref(first_result));
@@ -365,8 +267,7 @@ void test_delete_detaches_slot_synchronously() {
     give_sole_shared_ownership(metadata);
     std::array<std::byte, 8> cxl{};
     const auto candidate_key = key(80);
-    manager.record_local_sample(candidate_key);
-    CHECK(manager.try_promote(metadata, cxl.data(), candidate_key, false));
+    CHECK(manager.try_promote(metadata, cxl.data(), candidate_key));
     const auto slot_id = metadata.get_promotion_slot();
 
     {
@@ -397,6 +298,8 @@ void test_runtime_access_publication_and_delete_helpers() {
     const uint64_t raw_key = 90;
 
     star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0);
+    CHECK(metadata.get_local_ptr() == nullptr);
+    star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0);
     CHECK(metadata.get_local_ptr() != nullptr);
     {
         std::unique_lock latch(metadata);
@@ -404,12 +307,13 @@ void test_runtime_access_publication_and_delete_helpers() {
         CHECK(selected == metadata.get_local_ptr());
         selected[0] = std::byte{7};
         metadata.set_dirty();
-        star::gradus_record_remote_access<Metadata>(context, &raw_key, sizeof(raw_key), 0);
         star::gradus_demote_for_publication(context, metadata);
     }
     CHECK(cxl[0] == std::byte{7});
     CHECK(metadata.get_local_ptr() == nullptr);
     CHECK(metadata.is_promotion_registered());
+    CHECK(!metadata.set_referenced());
+    metadata.clear_referenced();
 
     star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0);
     CHECK(metadata.get_local_ptr() == nullptr);
@@ -424,6 +328,11 @@ void test_runtime_access_publication_and_delete_helpers() {
     give_sole_shared_ownership(remote_candidate);
     star::gradus_try_promote_access(context, random, remote_candidate, cxl.data(), &raw_key, sizeof(raw_key), 0);
     CHECK(remote_candidate.get_local_ptr() == nullptr);
+    {
+        std::unique_lock latch(remote_candidate);
+        star::gradus_demote_for_publication(context, remote_candidate);
+    }
+    CHECK(!remote_candidate.set_referenced());
 }
 
 } // namespace
@@ -434,9 +343,6 @@ int main(int argc, char** argv) {
     test_metadata_variant_support<star::GradusHotOccCold2PLMetadataLocal>();
     test_metadata_variant_support<star::GradusHot2PLCold2PLMetadataLocal>();
     test_metadata_variant_support<star::GradusHotWaitDie2PLCold2PLMetadataLocal>();
-    test_worker_driven_sketch_decay();
-    test_concurrent_decay_is_claimed_once();
-    test_remote_collisions_reject_conservatively();
     test_promotion_eligibility_and_minimal_stats();
     test_publication_demotion_and_quarantine();
     test_bounded_clock_multi_victim_admission();

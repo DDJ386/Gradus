@@ -463,8 +463,6 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
                         message_buffers, owner, message_buffers.group_id(), *table, key,
                         GradusHotWaitDie2PLCold2PLRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
                         message_buffers.worker_id(), key_offset);
-                    gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(
-                        context, key, table->key_size(), table->tableID());
                     txn.distributed_transaction = true;
                     return true;
                 }
@@ -482,8 +480,6 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
                 }
                 CHECK(pending > 0);
                 lmeta.set_pending(pending);
-                gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(
-                    context, key, table->key_size(), table->tableID());
                 txn.distributed_transaction = true;
                 return true;
             }
@@ -522,8 +518,6 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
             txn.readSet[key_offset].set_read_lock_bit();
 
             if (lmeta.ownership_count() != 1 || !lmeta.has_ownership(this->coordinator_id)) {
-                gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(
-                    context, key, table->key_size(), table->tableID());
             }
 
             return true;
@@ -551,8 +545,6 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
                 message_buffers, coordinatorID, message_buffers.group_id(), *table, key,
                 GradusHotWaitDie2PLCold2PLRequestType::READ, &lmeta, message_buffers.host_id(),
                 message_buffers.worker_id(), key_offset);
-            gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(
-                context, key, table->key_size(), table->tableID());
 
             txn.distributed_transaction = true;
             return true;

@@ -1,6 +1,5 @@
 #pragma once
 
-#include "protocol/Gradus/GradusHotSampling.h"
 #include "protocol/Gradus/GradusPromotionTypes.h"
 
 #include <glog/logging.h>
@@ -8,7 +7,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -26,13 +24,7 @@ struct GradusPromotionConfig {
     std::size_t host_id{0};
     std::size_t local_memory_bytes{0};
     std::size_t max_slots{0};
-    std::size_t local_sketch_width{2048};
-    std::size_t local_sketch_depth{4};
-    std::size_t remote_sketch_width{2048};
-    std::size_t remote_sketch_depth{4};
-    std::size_t sketch_decay_interval_ms{1000};
-    uint64_t sketch_decay_shift{1};
-    std::size_t clock_scan_limit{1024};
+    std::size_t clock_scan_limit{16};
 };
 
 using GradusPromotionValueSizes = std::array<std::size_t, GradusHotKey::TABLE_ID_LIMIT>;
@@ -66,16 +58,13 @@ class GradusPromotionStats {
 
 template <typename MetadataLocal> class GradusPromotionManager {
   public:
-    using Clock = std::chrono::steady_clock;
     using Slot = GradusPromotionSlot<MetadataLocal>;
     using SlotState = GradusPromotionSlotState;
 
     GradusPromotionManager(const GradusPromotionConfig& config, const GradusPromotionValueSizes& value_sizes)
-        : config(config), local_sketch(config.local_sketch_width, config.local_sketch_depth),
-          remote_sketch(config.remote_sketch_width, config.remote_sketch_depth), slots(config.max_slots),
+        : config(config), slots(config.max_slots),
           slot_states(std::make_unique<std::atomic<SlotState>[]>(config.max_slots)), value_sizes(value_sizes) {
         CHECK(config.host_id < 16);
-        CHECK_LT(config.sketch_decay_shift, 64);
         CHECK(config.clock_scan_limit > 0);
         CHECK(config.local_memory_bytes == 0 || config.max_slots > 0);
 
@@ -86,43 +75,21 @@ template <typename MetadataLocal> class GradusPromotionManager {
 
     bool enabled() const { return config.local_memory_bytes > 0 && !slots.empty(); }
 
-    uint64_t record_local_sample(const GradusHotKey& key, Clock::time_point now = Clock::now()) {
-        maybe_decay_sketches(now);
-        return local_sketch.record(key);
-    }
-
-    uint64_t local_frequency(const GradusHotKey& key) const { return local_sketch.estimate(key); }
-
-    void record_remote_access(const GradusHotKey& key, Clock::time_point now = Clock::now()) {
-        maybe_decay_sketches(now);
-        remote_sketch.record(key);
-    }
-
-    bool remotely_cold(const GradusHotKey& key, Clock::time_point now = Clock::now()) {
-        maybe_decay_sketches(now);
-        return remote_sketch.estimate(key) == 0;
-    }
-
-    bool try_promote(MetadataLocal& metadata, void* cxl_value, const GradusHotKey& key, bool in_hotset) {
-        if (!enabled() || cxl_value == nullptr || in_hotset) {
+    bool try_promote(MetadataLocal& metadata, void* cxl_value, const GradusHotKey& key) {
+        if (!enabled() || cxl_value == nullptr) {
             return false;
         }
         const auto value_size = table_value_size(key.table_id);
         if (value_size > config.local_memory_bytes) {
             return false;
         }
-        const auto candidate_frequency = local_sketch.estimate(key);
-        if (candidate_frequency == 0 || !remotely_cold(key)) {
-            return false;
-        }
-
         std::unique_ptr<void, decltype(&std::free)> local_value(std::malloc(value_size), &std::free);
         if (local_value == nullptr) {
             return false;
         }
 
         std::unique_lock candidate_latch(metadata, std::try_to_lock);
-        if (!candidate_latch.owns_lock() || !eligible_locked(metadata) || !remotely_cold(key)) {
+        if (!candidate_latch.owns_lock() || !eligible_locked(metadata)) {
             return false;
         }
 
@@ -142,7 +109,7 @@ template <typename MetadataLocal> class GradusPromotionManager {
                     candidate_slot = slot_id;
                 }
             } else if (state == SlotState::OCCUPIED) {
-                claim_clock_slot(slot_id, candidate_frequency, value_size, candidate_slot, victim_bytes, victims);
+                claim_clock_slot(slot_id, candidate_slot, victim_bytes, victims);
             }
 
             if ((candidate_slot != INVALID_SLOT || !victims.empty()) && try_transfer_budget(victim_bytes, value_size)) {
@@ -174,6 +141,7 @@ template <typename MetadataLocal> class GradusPromotionManager {
     bool demote_for_publication(MetadataLocal& metadata) {
         void* local_value = metadata.get_local_ptr();
         if (local_value == nullptr) {
+            metadata.clear_referenced();
             return false;
         }
         CHECK(!metadata.is_row_locked());
@@ -277,14 +245,8 @@ template <typename MetadataLocal> class GradusPromotionManager {
                && metadata.ownership_count() == 1 && metadata.has_ownership(config.host_id);
     }
 
-    static bool density_greater(uint64_t candidate_frequency, std::size_t candidate_size, uint64_t victim_frequency,
-                                std::size_t victim_size) {
-        return static_cast<long double>(candidate_frequency) / static_cast<long double>(candidate_size)
-               > static_cast<long double>(victim_frequency) / static_cast<long double>(victim_size);
-    }
-
-    void claim_clock_slot(std::size_t slot_id, uint64_t candidate_frequency, std::size_t candidate_size,
-                          std::size_t& candidate_slot, std::size_t& victim_bytes, std::vector<ClaimedVictim>& victims) {
+    void claim_clock_slot(std::size_t slot_id, std::size_t& candidate_slot, std::size_t& victim_bytes,
+                          std::vector<ClaimedVictim>& victims) {
         auto expected = SlotState::OCCUPIED;
         if (!slot_states[slot_id].compare_exchange_strong(expected, SlotState::EVICTING, std::memory_order_acq_rel,
                                                           std::memory_order_acquire)) {
@@ -317,11 +279,6 @@ template <typename MetadataLocal> class GradusPromotionManager {
         }
 
         const auto value_size = table_value_size(slots[slot_id].key.table_id);
-        if (!density_greater(candidate_frequency, candidate_size, local_sketch.estimate(slots[slot_id].key),
-                             value_size)) {
-            slot_states[slot_id].store(SlotState::OCCUPIED, std::memory_order_release);
-            return;
-        }
         victim_bytes += value_size;
         victims.emplace_back(slot_id, value_size, std::move(latch));
     }
@@ -405,32 +362,6 @@ template <typename MetadataLocal> class GradusPromotionManager {
         return clock_hand.fetch_add(1, std::memory_order_relaxed) % slots.size();
     }
 
-    void maybe_decay_sketches(Clock::time_point now) {
-        if (config.sketch_decay_interval_ms == 0) {
-            return;
-        }
-        const auto now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
-        auto last_ms = last_sketch_decay_ms.load(std::memory_order_acquire);
-        if (last_ms == UNINITIALIZED_DECAY_TIME
-            && last_sketch_decay_ms.compare_exchange_strong(last_ms, now_ms, std::memory_order_release,
-                                                             std::memory_order_acquire)) {
-            return;
-        }
-
-        while (true) {
-            if (now_ms - last_ms < static_cast<int64_t>(config.sketch_decay_interval_ms)) {
-                return;
-            }
-            const auto next_ms = last_ms + static_cast<int64_t>(config.sketch_decay_interval_ms);
-            if (last_sketch_decay_ms.compare_exchange_weak(last_ms, next_ms, std::memory_order_acq_rel,
-                                                            std::memory_order_acquire)) {
-                local_sketch.decay_by_shift(config.sketch_decay_shift);
-                remote_sketch.decay_by_shift(config.sketch_decay_shift);
-                return;
-            }
-        }
-    }
-
     void subtract_local_bytes(std::size_t bytes) {
         const auto previous = current_local_bytes.fetch_sub(bytes, std::memory_order_acq_rel);
         CHECK(previous >= bytes);
@@ -443,10 +374,6 @@ template <typename MetadataLocal> class GradusPromotionManager {
 
   private:
     GradusPromotionConfig config;
-    GradusCountMinSketch local_sketch;
-    GradusCountMinSketch remote_sketch;
-    static constexpr int64_t UNINITIALIZED_DECAY_TIME = std::numeric_limits<int64_t>::min();
-    std::atomic<int64_t> last_sketch_decay_ms{UNINITIALIZED_DECAY_TIME};
     std::vector<Slot> slots;
     std::unique_ptr<std::atomic<SlotState>[]> slot_states;
     GradusPromotionValueSizes value_sizes;

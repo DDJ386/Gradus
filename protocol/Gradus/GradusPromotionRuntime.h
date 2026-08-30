@@ -51,14 +51,14 @@ void gradus_try_promote_access(const Context& context, Random& random, MetadataL
 
     {
         std::unique_lock latch(metadata, std::try_to_lock);
-        if (!latch.owns_lock() || metadata.get_local_ptr() != nullptr || metadata.is_promotion_registered()) {
+        if (!latch.owns_lock() || metadata.get_local_ptr() != nullptr || metadata.is_promotion_registered()
+            || !metadata.set_referenced()) {
             return;
         }
     }
 
     GradusHotKey hot_key(key, key_size, table_id);
-    manager->record_local_sample(hot_key);
-    manager->try_promote(metadata, cxl_value, hot_key, false);
+    manager->try_promote(metadata, cxl_value, hot_key);
 }
 
 template <typename MetadataLocal>
@@ -71,30 +71,14 @@ void* gradus_select_value_locked(MetadataLocal& metadata, void* cxl_value) {
 }
 
 template <typename MetadataLocal, typename Context>
-void gradus_record_remote_access(const Context& context, const void* key, std::size_t key_size, std::size_t table_id) {
-    if (auto* manager = gradus_promotion_manager<MetadataLocal>(context); manager != nullptr) {
-        manager->record_remote_access(GradusHotKey(key, key_size, table_id));
-    }
-}
-
-template <typename MetadataLocal>
-void gradus_record_remote_access(void* runtime, const void* key, std::size_t key_size, std::size_t table_id) {
-    if (auto* manager = gradus_promotion_manager<MetadataLocal>(runtime); manager != nullptr) {
-        manager->record_remote_access(GradusHotKey(key, key_size, table_id));
-    }
-}
-
-template <typename MetadataLocal, typename Context>
 void gradus_demote_for_publication(const Context& context, MetadataLocal& metadata) {
-    if (auto* manager = gradus_promotion_manager<MetadataLocal>(context); manager != nullptr
-        && metadata.get_local_ptr() != nullptr) {
+    if (auto* manager = gradus_promotion_manager<MetadataLocal>(context); manager != nullptr) {
         manager->demote_for_publication(metadata);
     }
 }
 
 template <typename MetadataLocal> void gradus_demote_for_publication(void* runtime, MetadataLocal& metadata) {
-    if (auto* manager = gradus_promotion_manager<MetadataLocal>(runtime); manager != nullptr
-        && metadata.get_local_ptr() != nullptr) {
+    if (auto* manager = gradus_promotion_manager<MetadataLocal>(runtime); manager != nullptr) {
         manager->demote_for_publication(metadata);
     }
 }

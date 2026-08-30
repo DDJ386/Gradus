@@ -464,8 +464,6 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                         message_buffers, owner, message_buffers.group_id(), *table, key,
                         GradusHot2PLCold2PLRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
                         message_buffers.worker_id(), key_offset);
-                    gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
-                                                                                  table->tableID());
                     txn.distributed_transaction = true;
                     return true;
                 }
@@ -483,8 +481,6 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 }
                 CHECK(pending > 0);
                 lmeta.set_pending(pending);
-                gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
-                                                                              table->tableID());
                 txn.distributed_transaction = true;
                 return true;
             }
@@ -523,8 +519,6 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             txn.readSet[key_offset].set_read_lock_bit();
 
             if (has_remote_ownership) {
-                gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
-                                                                              table->tableID());
             }
 
             return true;
@@ -552,8 +546,6 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 message_buffers, coordinatorID, message_buffers.group_id(), *table, key,
                 GradusHot2PLCold2PLRequestType::READ, &lmeta, message_buffers.host_id(),
                 message_buffers.worker_id(), key_offset);
-            gradus_record_remote_access<GradusHot2PLCold2PLMetadataLocal>(context, key, table->key_size(),
-                                                                          table->tableID());
 
             txn.distributed_transaction = true;
             return true;

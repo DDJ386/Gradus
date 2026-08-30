@@ -122,13 +122,7 @@ class Context {
     double gradus_promotion_sample_probability = 0.0;
     uint64_t gradus_promotion_local_memory_bytes = 0;
     uint64_t gradus_promotion_max_slots = 65536;
-    uint64_t gradus_promotion_local_sketch_width = 2048;
-    uint64_t gradus_promotion_local_sketch_depth = 4;
-    uint64_t gradus_promotion_remote_sketch_width = 2048;
-    uint64_t gradus_promotion_remote_sketch_depth = 4;
-    uint64_t gradus_promotion_sketch_decay_interval_ms = 1000;
-    uint64_t gradus_promotion_sketch_decay_shift = 1;
-    uint64_t gradus_promotion_clock_scan_limit = 1024;
+    uint64_t gradus_promotion_clock_scan_limit = 16;
     void* gradus_promotion_runtime = nullptr;
 };
 

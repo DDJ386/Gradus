@@ -371,7 +371,10 @@ struct GradusHotOccCold2PLMetadataLocal {
     void set_dirty() { atomic_word.fetch_or(DIRTY_MASK << DIRTY_OFFSET, release); }
     bool is_dirty() const { return (atomic_word.load(acquire) >> DIRTY_OFFSET) & DIRTY_MASK; }
 
-    void set_referenced() { atomic_word.fetch_or(REFERENCED_MASK << REFERENCED_OFFSET, relaxed); }
+    bool set_referenced() {
+        return (atomic_word.fetch_or(REFERENCED_MASK << REFERENCED_OFFSET, relaxed) >> REFERENCED_OFFSET)
+               & REFERENCED_MASK;
+    }
     bool clear_referenced() {
         return (atomic_word.fetch_and(~(REFERENCED_MASK << REFERENCED_OFFSET), relaxed) >> REFERENCED_OFFSET)
                & REFERENCED_MASK;

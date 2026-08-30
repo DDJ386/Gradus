@@ -46,7 +46,7 @@ def run_tpcc(
     gradus_promotion_remote_sketch_depth: int = 4,
     gradus_promotion_sketch_decay_interval_ms: int = 1000,
     gradus_promotion_sketch_decay_shift: int = 1,
-    gradus_promotion_clock_scan_limit: int = 1024,
+    gradus_promotion_clock_scan_limit: int = 16,
 ):
     cmd = [
         "./build/bench_tpcc",

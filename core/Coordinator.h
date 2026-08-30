@@ -574,12 +574,6 @@ class Coordinator {
         config.host_id = context.coordinator_id;
         config.local_memory_bytes = context.gradus_promotion_local_memory_bytes;
         config.max_slots = context.gradus_promotion_max_slots;
-        config.local_sketch_width = context.gradus_promotion_local_sketch_width;
-        config.local_sketch_depth = context.gradus_promotion_local_sketch_depth;
-        config.remote_sketch_width = context.gradus_promotion_remote_sketch_width;
-        config.remote_sketch_depth = context.gradus_promotion_remote_sketch_depth;
-        config.sketch_decay_interval_ms = context.gradus_promotion_sketch_decay_interval_ms;
-        config.sketch_decay_shift = context.gradus_promotion_sketch_decay_shift;
         config.clock_scan_limit = context.gradus_promotion_clock_scan_limit;
 
         gradus_promotion_runtime = std::make_unique<GradusPromotionRuntime<MetadataLocal>>(config, value_sizes);

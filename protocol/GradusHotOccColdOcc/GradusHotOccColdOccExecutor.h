@@ -447,8 +447,6 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                         message_buffers, owner, message_buffers.group_id(), *table, key,
                         GradusHotOccColdOccRequestType::READ_WRITE, &lmeta, message_buffers.host_id(),
                         message_buffers.worker_id(), key_offset);
-                    gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
-                                                                                  table->tableID());
                     txn.distributed_transaction = true;
                     return true;
                 }
@@ -466,8 +464,6 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                 }
                 CHECK(pending > 0);
                 lmeta.set_pending(pending);
-                gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
-                                                                              table->tableID());
                 txn.distributed_transaction = true;
                 return true;
             }
@@ -490,8 +486,6 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
             txn.readSet[key_offset].set_tid(tid);
 
             if (has_remote_ownership) {
-                gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
-                                                                              table->tableID());
             }
 
             return true;
@@ -519,8 +513,6 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                 message_buffers, coordinatorID, message_buffers.group_id(), *table, key,
                 GradusHotOccColdOccRequestType::READ, &lmeta, message_buffers.host_id(),
                 message_buffers.worker_id(), key_offset);
-            gradus_record_remote_access<GradusHotOccColdOccMetadataLocal>(context, key, table->key_size(),
-                                                                          table->tableID());
 
             txn.distributed_transaction = true;
             return true;

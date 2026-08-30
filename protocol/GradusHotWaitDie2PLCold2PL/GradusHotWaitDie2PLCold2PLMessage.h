@@ -72,9 +72,6 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
         dec.remove_prefix(key_size);
         dec >> key_offset >> write_lock;
 
-        gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(txn->gradus_promotion_runtime, key,
-                                                                             key_size, table_id);
-
         DLOG(INFO) << "Handling read request for table_id: " << table_id << ", partition_id: " << partition_id
                    << " for transaction " << txn->transaction_id << ", from node: " << source_node_id
                    << ", key: " << table.get_plain_key(key) << ", write_lock: " << write_lock;
@@ -364,9 +361,6 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
         const void* key = dec.get_raw_ptr();
         dec.remove_prefix(key_size);
         dec >> key_offset;
-
-        gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(txn->gradus_promotion_runtime, key,
-                                                                             key_size, table_id);
 
         DLOG(INFO) << "Handling write request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
@@ -713,9 +707,6 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
         dec.remove_prefix(key_size);
         dec >> key_offset;
 
-        gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(txn->gradus_promotion_runtime, key,
-                                                                             key_size, table_id);
-
         DLOG(INFO) << "Handling insert request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
                    << ", from node: " << source_node_id << ", key: " << table.get_plain_key(key);
@@ -841,9 +832,6 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
         const void* key = dec.get_raw_ptr();
         dec.remove_prefix(key_size);
         dec >> key_offset;
-
-        gradus_record_remote_access<GradusHotWaitDie2PLCold2PLMetadataLocal>(txn->gradus_promotion_runtime, key,
-                                                                             key_size, table_id);
 
         DLOG(INFO) << "Handling delete request for table_id: " << table.tableID()
                    << ", partition_id: " << table.partitionID() << ", txn_id: " << txn->transaction_id
