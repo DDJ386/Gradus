@@ -1,6 +1,6 @@
 #pragma once
 
-#include "common/parallel_hashmap/phmap.h"
+#include "common/parallel_hashmap/btree.h"
 #include "protocol/Gradus/GradusHotKey.h"
 
 #include <glog/logging.h>
@@ -31,11 +31,7 @@ template <typename Metadata> struct GradusHotEntry {
 
 template <typename Metadata> class GradusHotSet {
   public:
-    explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {
-        if (capacity_hint > 0) {
-            entries.reserve(capacity_hint);
-        }
-    }
+    explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {}
 
     GradusHotEntry<Metadata>* find(const GradusHotKey& key) {
         auto it = entries.find(key);
@@ -66,6 +62,7 @@ template <typename Metadata> class GradusHotSet {
 
   private:
     phmap::flat_hash_map<GradusHotKey, GradusHotEntry<Metadata>, GradusHotKeyHash> entries;
+    // phmap::btree_map<GradusHotKey, GradusHotEntry<Metadata>> entries;
     std::size_t max_size_{0};
     uint32_t table_id_mask{0};
 };
