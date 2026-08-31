@@ -101,7 +101,7 @@ def main():
             and r.get("protocol") in {protocol for _, protocol in PROTOCOLS}
             and r.get("gradus_hotset_size") == WORKING_SET_CAPACITY
             and ((r.get("benchmark") == "tpcc" and r.get("neworder_ratio") == 90 and r.get("payment_ratio") == 90)
-                 or (r.get("benchmark") == "ycsb" and r.get("read_write_ratio") == 95))]
+                 or (r.get("benchmark") == "ycsb" and r.get("workload") in allowed))]
     if args.short:
         expected_sizes = {50000, 600000}
         expected_sizes |= {24, 96}

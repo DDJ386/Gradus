@@ -33,8 +33,8 @@ Run the complete HCR-capacity matrix (TPCC and all four YCSB read/write
 mixes, all capacities and all three protocols):
 
 ```bash
-python3 -m scripts.experiments.run.e2e_hcr_capacity
-python3 -m scripts.experiments.parse.e2e_hcr_capacity
+python3 -m scripts.experiments.run.e2e_hcr_capacity && \
+python3 -m scripts.experiments.parse.e2e_hcr_capacity && \
 python3 -m scripts.experiments.plot.e2e_hcr_capacity
 ```
 
@@ -61,8 +61,8 @@ Run the complete working-set matrix (TPCC partition sweep and all four YCSB
 key-count sweeps, all three protocols):
 
 ```bash
-python3 -m scripts.experiments.run.e2e_working_set
-python3 -m scripts.experiments.parse.e2e_working_set
+python3 -m scripts.experiments.run.e2e_working_set && \
+python3 -m scripts.experiments.parse.e2e_working_set && \
 python3 -m scripts.experiments.plot.e2e_working_set
 ```
 
