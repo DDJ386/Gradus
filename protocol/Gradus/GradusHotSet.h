@@ -1,5 +1,6 @@
 #pragma once
 
+#include "common/CXLMemory.h"
 #include "common/parallel_hashmap/btree.h"
 #include "protocol/Gradus/GradusHotKey.h"
 
@@ -7,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <new>
 
 namespace star {
 
@@ -31,7 +33,26 @@ template <typename Metadata> struct GradusHotEntry {
 
 template <typename Metadata> class GradusHotSet {
   public:
+    using Entry = GradusHotEntry<Metadata>;
+    using Map = phmap::flat_hash_map<GradusHotKey,
+                                     Entry,
+                                     GradusHotKeyHash,
+                                     phmap::EqualTo<GradusHotKey>,
+                                     CXLSWccAllocator<phmap::Pair<const GradusHotKey, Entry>>>;
+
     explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {}
+
+    static GradusHotSet* create(const std::size_t capacity_hint) {
+        auto object = CXLSWccAllocator<GradusHotSet>::allocate(1);
+        return new (object.get()) GradusHotSet(capacity_hint);
+    }
+
+    static void destroy(GradusHotSet* hotset) {
+        if (hotset == nullptr)
+            return;
+        hotset->~GradusHotSet();
+        CXLSWccAllocator<GradusHotSet>::deallocate(CXLOffsetPtr<GradusHotSet>(hotset), 1);
+    }
 
     GradusHotEntry<Metadata>* find(const GradusHotKey& key) {
         auto it = entries.find(key);
@@ -61,8 +82,7 @@ template <typename Metadata> class GradusHotSet {
     [[nodiscard]] std::size_t size() const { return entries.size(); }
 
   private:
-    phmap::flat_hash_map<GradusHotKey, GradusHotEntry<Metadata>, GradusHotKeyHash> entries;
-    // phmap::btree_map<GradusHotKey, GradusHotEntry<Metadata>> entries;
+    Map entries;
     std::size_t max_size_{0};
     uint32_t table_id_mask{0};
 };

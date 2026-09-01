@@ -175,7 +175,7 @@ if __name__ == "__main__":
         pasha_move_out_budget_mode="bytes",
         pasha_record_budget=3072,
         protocol="hot_occ-cold_occ",
-        query_type="mixed",
+        query_type="rmw",
         read_only_ratio=10,
         read_write_ratio=80,
         cross_ratio=30,

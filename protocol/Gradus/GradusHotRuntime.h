@@ -737,10 +737,10 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     template <typename ContextType>
     GradusHotSet<HotMetadata>* build_replacement_hotset_with_retained(const ContextType& context, GradusHotSet<HotMetadata>* old_hotset,
                                                          const std::vector<GradusHotCandidate>& retained) const {
-        auto* new_hotset = new GradusHotSet<HotMetadata>(context.gradus_hotset_size);
+        auto* new_hotset = GradusHotSet<HotMetadata>::create(context.gradus_hotset_size);
         for (const auto& candidate : retained) {
             if (!insert_retained_entry(new_hotset, old_hotset, candidate)) {
-                delete new_hotset;
+                GradusHotSet<HotMetadata>::destroy(new_hotset);
                 CHECK(false) << "failed to insert retained hot candidate";
             }
         }
@@ -879,7 +879,7 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         current_hotset.store(new_hotset, std::memory_order_release);
         blocking.store(false, std::memory_order_release);
         if (old_hotset != nullptr && old_hotset != new_hotset) {
-            delete old_hotset;
+            GradusHotSet<HotMetadata>::destroy(old_hotset);
         }
         cached_hot_candidates = final_candidates_for_cache(std::move(plan), insert_only);
     }

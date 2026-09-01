@@ -1,7 +1,6 @@
 #pragma once
 
 #include "common/AtomicOffsetPtr.h"
-#include "common/CCSet.h"
 #include "common/CXLMemory.h"
 
 #include <boost/interprocess/offset_ptr.hpp>
@@ -38,11 +37,11 @@ class CCHashTable {
         CCNode(uint64_t key) {
             this->key = key;
             next = nullptr;
-            rows.clear();
+            row = nullptr;
         }
 
         uint64_t key;
-        CCSet rows;
+        boost::interprocess::offset_ptr<char> row;
         boost::interprocess::offset_ptr<CCNode> next;
     };
 
@@ -61,9 +60,8 @@ class CCHashTable {
             node = find_node(key);
             // note that we never delete the node
             // so we need to check if it is empty
-            if (node != nullptr && node->rows.empty() == false) {
-                CHECK(node->rows.size() == 1);
-                ret = node->rows.get_element(0);
+            if (node != nullptr) {
+                ret = node->row.get();
             }
             pthread_spin_unlock(&latch);
             return ret;
@@ -78,14 +76,19 @@ class CCHashTable {
             if (node == nullptr) {
                 node = CXLHWccAllocator<CCNode>::allocate(1).get();
                 new (node) CCNode(key);
-                ret = node->rows.insert(row); // insert row into node
-                DCHECK(ret == true);
+                node->row = row;
+                ret = true;
                 node->next = first_node.get(); // insert node into bucket head
                 first_node = node;
             } else {
-                // TODO. should differentiate between unique vs. nonunique
-                // indexes.
-                ret = node->rows.insert(row); // insert can fail if the row already exists
+                // Removed keys leave a tombstone node so the bucket chain stays
+                // stable; a later migration may reuse that key.
+                if (node->row == nullptr) {
+                    node->row = row;
+                    ret = true;
+                } else {
+                    ret = false;
+                }
             }
             pthread_spin_unlock(&latch);
             return ret;
@@ -97,8 +100,10 @@ class CCHashTable {
 
             pthread_spin_lock(&latch);
             node = find_node(key);
-            if (node != nullptr)
-                ret = node->rows.remove(row); // remove row from node
+            if (node != nullptr && (row == nullptr || node->row.get() == row)) {
+                node->row = nullptr;
+                ret = true;
+            }
             // note that we do not delete the node
             // this avoids frequent alloc & free
             pthread_spin_unlock(&latch);

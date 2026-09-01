@@ -734,29 +734,24 @@ class Database {
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
 
-            auto customer_cxl_btreetables = std::to_address(
-                CXLHWccAllocator<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree>{}.allocate(
-                    partitionNum));
+            auto customer_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = &customer_cxl_btreetables[i];
-                new (cxl_table) CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree();
+                auto cxl_table = &customer_cxl_hashtables[i];
+                new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
                 cxl_table_ptrs[customerTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
-                cxl_tbl_vecs[customerTableID][i] = new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(
-                    cxl_table, customerTableID, i, context);
+                cxl_tbl_vecs[customerTableID][i] = new CXLTableHashMap<customer::key>(cxl_table, customerTableID, i, context);
             }
 
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
 
-            auto stock_cxl_btreetables = std::to_address(
-                CXLHWccAllocator<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree>{}.allocate(
-                    partitionNum));
+            auto stock_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>{}.allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = &stock_cxl_btreetables[i];
-                new (cxl_table) CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree();
+                auto cxl_table = &stock_cxl_hashtables[i];
+                new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
                 cxl_table_ptrs[stockTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i, context);
+                    new CXLTableHashMap<stock::key>(cxl_table, stockTableID, i, context);
             }
 
             commit_shared_data_initialization(cxl_data_migration_root_index, cxl_table_ptrs);
@@ -769,19 +764,16 @@ class Database {
             auto customerTableID = customer::tableID;
             cxl_tbl_vecs[customerTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<customer::key, customer::KeyComparator>::CXLBTree*>(
-                    cxl_table_ptrs[customerTableID * partitionNum + i].get());
-                cxl_tbl_vecs[customerTableID][i] = new CXLTableBTreeOLC<customer::key, customer::KeyComparator>(
-                    cxl_table, customerTableID, i, context);
+                auto cxl_table = reinterpret_cast<CCHashTable*>(cxl_table_ptrs[customerTableID * partitionNum + i].get());
+                cxl_tbl_vecs[customerTableID][i] = new CXLTableHashMap<customer::key>(cxl_table, customerTableID, i, context);
             }
 
             auto stockTableID = stock::tableID;
             cxl_tbl_vecs[stockTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = reinterpret_cast<CXLTableBTreeOLC<stock::key, stock::KeyComparator>::CXLBTree*>(
-                    cxl_table_ptrs[stockTableID * partitionNum + i].get());
+                auto cxl_table = reinterpret_cast<CCHashTable*>(cxl_table_ptrs[stockTableID * partitionNum + i].get());
                 cxl_tbl_vecs[stockTableID][i] =
-                    new CXLTableBTreeOLC<stock::key, stock::KeyComparator>(cxl_table, stockTableID, i, context);
+                    new CXLTableHashMap<stock::key>(cxl_table, stockTableID, i, context);
             }
 
             LOG(INFO) << "TPCC retrieves data migration metadata";

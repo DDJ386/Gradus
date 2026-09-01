@@ -259,13 +259,13 @@ class Database {
 
             auto ycsbTableID = ycsb::tableID;
             cxl_tbl_vecs[ycsbTableID].resize(partitionNum);
-            auto ycsb_cxl_btreetables = std::to_address(CXLHWccAllocator<CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree>::allocate(partitionNum));
+            auto ycsb_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>::allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table = &ycsb_cxl_btreetables[i];
-                new (cxl_table) CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree();
+                auto cxl_table = &ycsb_cxl_hashtables[i];
+                new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
                 cxl_table_ptrs[ycsbTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[ycsbTableID][i] =
-                    new CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>(cxl_table, ycsbTableID, i, context);
+                    new CXLTableHashMap<ycsb::key>(cxl_table, ycsbTableID, i, context);
             }
 
             commit_shared_data_initialization(cxl_data_migration_root_index,
@@ -278,11 +278,9 @@ class Database {
             auto ycsbTableID = ycsb::tableID;
             cxl_tbl_vecs[ycsbTableID].resize(partitionNum);
             for (int i = 0; i < partitionNum; i++) {
-                auto cxl_table =
-                    reinterpret_cast<CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>::CXLBTree*>(
-                        cxl_table_ptrs[ycsbTableID * partitionNum + i].get());
+                auto cxl_table = reinterpret_cast<CCHashTable*>(cxl_table_ptrs[ycsbTableID * partitionNum + i].get());
                 cxl_tbl_vecs[ycsbTableID][i] =
-                    new CXLTableBTreeOLC<ycsb::key, ycsb::KeyComparator>(cxl_table, ycsbTableID, i, context);
+                    new CXLTableHashMap<ycsb::key>(cxl_table, ycsbTableID, i, context);
             }
             LOG(INFO) << "YCSB retrieves data migration metadata";
         }
