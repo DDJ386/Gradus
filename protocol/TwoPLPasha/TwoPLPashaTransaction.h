@@ -459,10 +459,7 @@ class TwoPLPashaTransaction {
             std::tuple<void*, void*> cached_local_row;
             char* cached_migrated_row = nullptr;
             bool success = false, remote = false;
-            if (readSet[i].get_value_slot() != nullptr) {
-                readSet[i].bind_value(allocate_value_buffer(readKey.get_table_id(), readKey.get_partition_id()));
-                bind_matching_write_values(readSet[i]);
-            }
+            if (readSet[i].get_value_slot() != nullptr) bind_matching_write_values(readSet[i]);
             auto tid = lock_request_handler(readKey.get_table_id(),
                                             readKey.get_partition_id(),
                                             i,
@@ -647,6 +644,17 @@ class TwoPLPashaTransaction {
         }
     }
 
+    void bind_read_value(TwoPLPashaRWKey& read_key, void* source, std::size_t value_size) {
+        CHECK(source != nullptr);
+        if (read_key.get_write_lock_request_bit()) {
+            void* undo = allocate_value_buffer(value_size);
+            std::memcpy(undo, source, value_size);
+            read_key.set_undo_value(undo);
+        }
+        read_key.bind_value(source);
+        bind_matching_write_values(read_key);
+    }
+
     std::size_t add_to_scan_set(const TwoPLPashaRWKey& key) {
         scanSet.push_back(key);
         return scanSet.size() - 1;
@@ -666,6 +674,13 @@ class TwoPLPashaTransaction {
         auto* table = get_table(table_id, partition_id);
         CHECK(table != nullptr);
         auto buffer = std::make_unique<char[]>(table->value_size());
+        auto* value = buffer.get();
+        valueBufferArena.push_back(std::move(buffer));
+        return value;
+    }
+
+    void* allocate_value_buffer(std::size_t value_size) {
+        auto buffer = std::make_unique<char[]>(value_size);
         auto* value = buffer.get();
         valueBufferArena.push_back(std::move(buffer));
         return value;

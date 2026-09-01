@@ -119,7 +119,6 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                          bool& success,
                          bool& remote) -> uint64_t {
             ITable* table = this->db.find_table(table_id, partition_id);
-
             if (!local_index_read) {
                 txn.record_access();
             }
@@ -129,7 +128,12 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                 remote = false;
                 auto value_bytes = table->value_size();
                 auto row = table->search(key);
-                return twopl_pasha_global_helper->read(row, value, value_bytes);
+                auto tid = twopl_pasha_global_helper->read(row, value, value_bytes);
+                if (txn.readSet[key_offset].get_value_slot() != nullptr) {
+                    txn.bind_read_value(txn.readSet[key_offset], twopl_pasha_global_helper->get_read_source(row),
+                                        value_bytes);
+                }
+                return tid;
             }
 
             if (this->partitioner->has_master_partition(partition_id)) {
@@ -156,6 +160,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                 }
 
                 if (success == true) {
+                    if (txn.readSet[key_offset].get_value_slot() != nullptr) {
+                        txn.bind_read_value(txn.readSet[key_offset], std::get<1>(row), table->value_size());
+                    }
                     return tid;
                 } else {
                     return 0;
@@ -191,6 +198,11 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                     }
 
                     if (success == true) {
+                        if (txn.readSet[key_offset].get_value_slot() != nullptr) {
+                            auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(migrated_row);
+                            txn.bind_read_value(txn.readSet[key_offset], smeta->get_scc_data()->data.get(),
+                                                table->value_size());
+                        }
                         return tid;
                     } else {
                         return 0;

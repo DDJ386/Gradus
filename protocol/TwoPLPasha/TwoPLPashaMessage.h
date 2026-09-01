@@ -256,6 +256,10 @@ class TwoPLPashaMessageHandler {
             }
 
             if (success) {
+                if (readKey.get_value_slot() != nullptr) {
+                    auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(migrated_row);
+                    txn->bind_read_value(readKey, smeta->get_scc_data()->data.get(), value_size);
+                }
                 readKey.set_tid(tid);
                 readKey.set_cached_migrated_row(migrated_row);
                 DCHECK(readKey.get_local_index_read_bit() == 0);

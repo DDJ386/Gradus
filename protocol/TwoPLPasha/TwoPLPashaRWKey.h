@@ -134,6 +134,8 @@ class TwoPLPashaRWKey {
             *value_slot = value;
         }
     }
+    void set_undo_value(void* value) { undo_value = value; }
+    void* get_undo_value() const { return undo_value; }
 
     void set_lock_index(std::uint32_t lock_index) { this->lock_index = lock_index; }
 
@@ -235,6 +237,7 @@ class TwoPLPashaRWKey {
     */
     const void* key = nullptr;
     void* value = nullptr;
+    void* undo_value = nullptr;
     void** value_slot = nullptr;
     uint64_t bitvec = 0;
     uint64_t tid = 0;

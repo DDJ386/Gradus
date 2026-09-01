@@ -121,6 +121,9 @@ template <class Database> class TwoPLPasha {
                 }
 
                 if (readKey.get_write_lock_bit()) {
+                    if (readKey.get_undo_value() != nullptr) {
+                        std::memcpy(readKey.get_value(), readKey.get_undo_value(), table->value_size());
+                    }
                     if (partitioner.has_master_partition(partitionId)) {
                         auto cached_row = readKey.get_cached_local_row();
                         DCHECK(std::get<0>(cached_row) != nullptr
