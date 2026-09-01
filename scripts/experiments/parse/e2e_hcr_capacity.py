@@ -66,7 +66,7 @@ def records(paths):
         if record is not None:
             row = asdict(record)
             ratio = row["read_write_ratio"]
-            row.update(benchmark="ycsb", workload={100: "ycsb_r100", 95: "ycsb_r95", 5: "ycsb_w95", 0: "ycsb_w100"}.get(ratio, f"ycsb_rw{ratio}"))
+            row.update(benchmark="ycsb", workload={100: "ycsb_r100", 95: "ycsb_r95", 50: "ycsb_r50_w50", 0: "ycsb_w100"}.get(ratio, f"ycsb_rw{ratio}"))
             yield row
 
 
@@ -126,7 +126,7 @@ def main() -> None:
     parser.add_argument("--log-dir", type=Path, default=Path(EXPERIMENT_LOG_DIR))
     parser.add_argument("--output-dir", type=Path, default=Path("results/parsed/e2e_hcr_capacity"))
     parser.add_argument("--short", action="store_true", help="expect the reduced short-test matrix")
-    parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_r100", "ycsb_r95", "ycsb_w95", "ycsb_w100"),
+    parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_r100", "ycsb_r95", "ycsb_r50_w50", "ycsb_w100"),
                         help="parse only this workload; repeat the option to select multiple")
     args = parser.parse_args()
     selected_workloads = set(args.workload) if args.workload else None
@@ -136,13 +136,13 @@ def main() -> None:
         if row.get("protocol_label") in {"Sundial", "Tigon", "Gradus"}
         and row.get("hcr_capacity") in {512, 2048, 8192, 32768, 131072, 524288, 2097152, 8388608}
         and ((row.get("benchmark") == "tpcc" and row.get("neworder_ratio") == 90 and row.get("payment_ratio") == 90)
-             or (row.get("benchmark") == "ycsb" and row.get("read_write_ratio") in {100, 95, 5, 0}))
+             or (row.get("benchmark") == "ycsb" and row.get("read_write_ratio") in {100, 95, 50, 0}))
     ]
     if selected_workloads is not None:
         rows = [row for row in rows if row.get("workload") in selected_workloads]
     if args.short:
         rows = [row for row in rows if row.get("hcr_capacity") in {HCR_CAPACITIES[0], HCR_CAPACITIES[-1]}
-                and row.get("workload") in {"tpcc", "ycsb_r95"}]
+                and row.get("workload") in {"tpcc", "ycsb_r50_w50"}]
     write_csv(rows, args.output_dir / "e2e_hcr_capacity_hosts.csv")
     write_csv(aggregate(rows, expected_only=True, workloads=selected_workloads, short=args.short),
               args.output_dir / "e2e_hcr_capacity.csv")

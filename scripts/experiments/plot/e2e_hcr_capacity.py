@@ -13,7 +13,7 @@ import matplotlib.pyplot as plt
 
 CAPACITIES = (512, 2048, 8192, 32768, 131072, 524288, 2097152, 8388608)
 PROTOCOLS = ("Sundial", "Tigon", "Gradus")
-WORKLOADS = ("tpcc", "ycsb_r100", "ycsb_r95", "ycsb_w95", "ycsb_w100")
+WORKLOADS = ("tpcc", "ycsb_r100", "ycsb_r95", "ycsb_r50_w50", "ycsb_w100")
 PROTOCOL_STYLES = {
     "Sundial": {"color": "#009e73", "marker": "^"},
     "Tigon": {"color": "#000000", "marker": "s"},

@@ -52,7 +52,7 @@ def records(paths):
             record = parse_ycsb_log(path)
             if record and record.num_key is not None:
                 row = asdict(record)
-                row.update(benchmark="ycsb", workload={100: "ycsb_r100", 95: "ycsb_r95", 5: "ycsb_w95", 0: "ycsb_w100"}.get(record.read_write_ratio), working_set_size=record.num_key)
+                row.update(benchmark="ycsb", workload={100: "ycsb_r100", 95: "ycsb_r95", 50: "ycsb_r50_w50", 0: "ycsb_w100"}.get(record.read_write_ratio), working_set_size=record.num_key)
                 yield row
         except ValueError:
             pass

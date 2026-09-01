@@ -15,7 +15,7 @@ PROTOCOLS = {
     "Tigon": "TwoPLPasha",
     "Gradus": "hot_2pl-cold_2pl",
 }
-YCSB_WORKLOADS = (("ycsb_r100", 100), ("ycsb_r95", 95), ("ycsb_w95", 5), ("ycsb_w100", 0))
+YCSB_WORKLOADS = (("ycsb_r100", 100), ("ycsb_r95", 95), ("ycsb_r50_w50", 50), ("ycsb_w100", 0))
 EXPERIMENT_LOG_DIR = "results/logs/e2e_hcr_capacity"
 
 
@@ -23,7 +23,7 @@ def base_args(capacity: int, protocol: str) -> dict:
     return {
         "host_num": 8, "worker_num": 3, "partition_num": 24, "log_dir": EXPERIMENT_LOG_DIR,
         "log_path": "", "wal_group_commit_time": 0, "wal_group_commit_size": 0,
-        "time_to_cooldown": 0, "cxl_worker_group_size": 1,
+        "time_to_cooldown": 0, "cxl_worker_group_size": 1 if protocol == "Sundial" else 3,
         "cxl_trans_entry_size": 8192, "cxl_trans_entry_num": 512,
         "hw_cc_budget": 1024 * 1024 * 40, "pasha_move_out_budget_mode": "records",
         "pasha_record_budget": capacity, "protocol": protocol,
@@ -44,7 +44,7 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
     capacities = (HCR_CAPACITIES[0], HCR_CAPACITIES[-1]) if short else HCR_CAPACITIES
     protocols = (("Sundial", PROTOCOLS["Sundial"]), ("Tigon", PROTOCOLS["Tigon"]), ("Gradus", PROTOCOLS["Gradus"]))
     workloads = workloads or {"tpcc", *(name for name, _ in YCSB_WORKLOADS)}
-    candidate_workloads = (("ycsb_r95", 95),) if short else YCSB_WORKLOADS
+    candidate_workloads = (("ycsb_r50_w50", 50),) if short else YCSB_WORKLOADS
     ycsb_workloads = tuple(item for item in candidate_workloads if item[0] in workloads)
     for capacity, (label, protocol), (workload, read_write_ratio) in product(
         capacities, protocols, ycsb_workloads

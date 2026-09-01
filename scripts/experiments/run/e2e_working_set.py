@@ -13,13 +13,14 @@ EXPERIMENT_LOG_DIR = "results/logs/e2e_working_set"
 TPCC_PARTITIONS = (24, 48, 72, 96)
 YCSB_KEYS = (50000, 100000, 200000, 400000, 600000)
 PROTOCOLS = (("Sundial", "Sundial"), ("Tigon", "TwoPLPasha"), ("Gradus", "hot_2pl-cold_2pl"))
-YCSB_WORKLOADS = (("ycsb_r100", 100), ("ycsb_r95", 95), ("ycsb_w95", 5), ("ycsb_w100", 0))
+YCSB_WORKLOADS = (("ycsb_r100", 100), ("ycsb_r95", 95), ("ycsb_r50_w50", 50), ("ycsb_w100", 0))
 
 
 def base_args(protocol: str) -> dict:
     return {
         "host_num": 8, "worker_num": 3, "log_dir": EXPERIMENT_LOG_DIR, "log_path": "", "wal_group_commit_time": 0,
-        "wal_group_commit_size": 0, "time_to_cooldown": 0, "cxl_worker_group_size": 1,
+        "wal_group_commit_size": 0, "time_to_cooldown": 0,
+        "cxl_worker_group_size": 1 if protocol == "Sundial" else 3,
         "cxl_trans_entry_size": 8192, "cxl_trans_entry_num": 512, "hw_cc_budget": 1024 * 1024 * 40,
         "pasha_move_out_budget_mode": "records", "pasha_record_budget": WORKING_SET_CAPACITY,
         "protocol": protocol, "gradus_hotset_sample_probability": 0.5, "gradus_hotset_window_ms": 5000,
@@ -40,7 +41,7 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
     y_run, y_warm = (10, 5) if short else (60, 30)
     t_run, t_warm = (10, 5) if short else (40, 20)
     y_keys = (50000, 600000) if short else YCSB_KEYS
-    y_workloads = (("ycsb_r95", 95),) if short else YCSB_WORKLOADS
+    y_workloads = (("ycsb_r50_w50", 50),) if short else YCSB_WORKLOADS
     tpcc_partitions = (24, 96) if short else TPCC_PARTITIONS
     for key, (label, protocol), (workload, rw) in product(y_keys, PROTOCOLS, y_workloads):
         if workload not in selected:
