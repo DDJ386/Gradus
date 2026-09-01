@@ -918,7 +918,11 @@ class GradusBTreeOLCTable : public ITable {
         MetaDataType* meta;
         ValueType* data;
 
-        ValueStruct(bool is_tuple_valid = true) {
+        // A default-constructed value is used as the destination of B+Tree lookup.
+        // Keep it allocation-free; the stored row is copied into it by the tree.
+        ValueStruct() : meta(nullptr), data(nullptr) {}
+
+        explicit ValueStruct(bool is_tuple_valid) {
             auto meta_allocator = MetadataAllocator<MetaDataType>();
             meta = std::to_address(std::allocator_traits<MetadataAllocator<MetaDataType>>::allocate(meta_allocator, 1));
             std::allocator_traits<MetadataAllocator<MetaDataType>>::construct(meta_allocator, meta, is_tuple_valid);
@@ -947,12 +951,15 @@ class GradusBTreeOLCTable : public ITable {
     // std::atomic has implicitly deleted copy-constructor
     // so we need to define a ValueType that supports it
     struct BTreeOLCValue {
-        ValueStruct* row;
+        ValueStruct row;
+
+        BTreeOLCValue() = default;
+        explicit BTreeOLCValue(bool is_tuple_valid) : row(is_tuple_valid) {}
     };
 
     struct BTreeOLCValueComparator {
         int operator()(const BTreeOLCValue& a, const BTreeOLCValue& b) const {
-            if (a.row == b.row)
+            if (a.row.meta == b.row.meta && a.row.data == b.row.data)
                 return 0;
             else
                 return 1;
@@ -984,7 +991,7 @@ class GradusBTreeOLCTable : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            return std::make_tuple(value.row->meta, value.row->data);
+            return std::make_tuple(value.row.meta, value.row.data);
         } else {
             return std::make_tuple(nullptr, nullptr);
         }
@@ -997,7 +1004,7 @@ class GradusBTreeOLCTable : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            return value.row->data;
+            return value.row.data;
         } else {
             return nullptr;
         }
@@ -1010,7 +1017,7 @@ class GradusBTreeOLCTable : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            return value.row->meta;
+            return value.row.meta;
         } else {
             return nullptr;
         }
@@ -1036,8 +1043,8 @@ class GradusBTreeOLCTable : public ITable {
             if (KeyComparator()(key, min_k) < 0) {
                 return false;
             }
-            MetaDataType* meta_ptr = value.row->meta;
-            ValueType* data_ptr = value.row->data;
+            MetaDataType* meta_ptr = value.row.meta;
+            ValueType* data_ptr = value.row.data;
 
             bool should_end = scan_processor(&key, meta_ptr, data_ptr, is_last_tuple);
 
@@ -1054,10 +1061,8 @@ class GradusBTreeOLCTable : public ITable {
 
     // used by other baselines
     bool insert(const void* key, const void* value, bool is_placeholder = false) override {
-        BTreeOLCValue btree_value;
-
-        btree_value.row = new ValueStruct(!is_placeholder);
-        std::memcpy(btree_value.row->data, value, value_size());
+        BTreeOLCValue btree_value(!is_placeholder);
+        std::memcpy(btree_value.row.data, value, value_size());
 
         // insert BTreeOLCValue to BTreeOLC
         const auto& k = *static_cast<const KeyType*>(key);
@@ -1067,8 +1072,7 @@ class GradusBTreeOLCTable : public ITable {
 
     bool insert_alias(const void* key, void* new_data_ptr, bool is_placeholder = false) override {
         BTreeOLCValue btree_value;
-
-        btree_value.row = new ValueStruct(static_cast<ValueType*>(new_data_ptr), !is_placeholder);
+        btree_value.row = ValueStruct(static_cast<ValueType*>(new_data_ptr), !is_placeholder);
 
         // insert BTreeOLCValue to BTreeOLC
         const auto& k = *static_cast<const KeyType*>(key);
@@ -1085,21 +1089,19 @@ class GradusBTreeOLCTable : public ITable {
         BTreeOLCValue btree_value;
         bool success = btree.lookup(k, btree_value);
         CHECK(success == true);
-        on_update(key, btree_value.row->data);
-        std::memcpy(btree_value.row->data, value, value_size());
+        on_update(key, btree_value.row.data);
+        std::memcpy(btree_value.row.data, value, value_size());
     }
 
     void update_alias(
         const void* key, void* new_data_ptr,
         std::function<void(const void*, void*)> on_update = [](const void*, const void*) {}) override {
         const auto& k = *static_cast<const KeyType*>(key);
-
-        BTreeOLCValue btree_value;
-        bool success = btree.lookup(k, btree_value);
+        bool success = btree.lookupForUpdate(k, [&](const KeyType&, BTreeOLCValue& btree_value) {
+            on_update(key, &btree_value.row);
+            btree_value.row.data = static_cast<ValueType*>(new_data_ptr);
+        });
         CHECK(success == true);
-
-        on_update(key, btree_value.row);
-        btree_value.row->data = static_cast<ValueType*>(new_data_ptr);
     }
 
     bool remove(const void* key) override {
@@ -1119,7 +1121,7 @@ class GradusBTreeOLCTable : public ITable {
         bool success = btree.lookup(k, value);
         CHECK(success == true);
 
-        auto& v = *(static_cast<ValueType*>(value.row->data));
+        auto& v = *(static_cast<ValueType*>(value.row.data));
 
         Decoder dec(stringPiece);
         dec >> v;
