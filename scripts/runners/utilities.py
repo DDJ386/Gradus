@@ -3,6 +3,7 @@ import glob
 import subprocess as sp
 import time
 import signal
+import shutil
 import typing
 from pathlib import Path
 from string import Template
@@ -73,7 +74,7 @@ def launch_processes(
 
     for host in range(host_num):
         full_cmd = list(cmd_base)
-        if worker_num is not None:
+        if worker_num is not None and shutil.which("numactl") is not None:
             membind = numa_node_for_host(host, worker_num)
             full_cmd = ["numactl", f"--membind={membind}", *full_cmd]
         full_cmd += [f"--id={host}"]

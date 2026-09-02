@@ -26,6 +26,8 @@ class CXLTableBase {
 
     virtual bool remove(const void* key, void* row) = 0;
 
+    virtual std::size_t key_size() const = 0;
+
     virtual std::size_t tableID() = 0;
 
     virtual std::size_t partitionID() = 0;
@@ -64,6 +66,8 @@ template <class KeyType> class CXLTableHashMap : public CXLTableBase {
     virtual std::size_t tableID() override { return tableID_; }
 
     virtual std::size_t partitionID() override { return partitionID_; }
+
+    std::size_t key_size() const override { return sizeof(KeyType); }
 
   private:
     CCHashTable* cxl_hashtable_;
@@ -176,6 +180,8 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
     virtual std::size_t tableID() override { return tableID_; }
 
     virtual std::size_t partitionID() override { return partitionID_; }
+
+    std::size_t key_size() const override { return sizeof(KeyType); }
 
   private:
     CXLBTree* cxl_btree_;

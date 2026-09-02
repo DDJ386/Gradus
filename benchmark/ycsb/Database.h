@@ -146,7 +146,7 @@ class Database {
             } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
                 create_gradus_table.template operator()<GradusHotWaitDie2PLCold2PLMetadataLocal,
                                                         GradusHotWaitDie2PLCold2PLMetadataRemote>();
-            } else if (context.protocol == "TwoPLPasha") {
+            } else if (context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") {
                 tbl_ycsb_vec.push_back(std::make_unique<CXLDataTableBTreeOLC<ycsb::key,
                                                                            ycsb::value,
                                                                            ycsb::KeyComparator,

@@ -21,6 +21,7 @@
 
 #include "protocol/TwoPLPasha/TwoPLPasha.h"
 #include "protocol/TwoPLPasha/TwoPLPashaExecutor.h"
+#include "protocol/TwoPLPashaLog/TwoPLPashaLogExecutor.h"
 
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLExecutor.h"
 #include "protocol/GradusHot2PLCold2PL/GradusHot2PLCold2PLTransaction.h"
@@ -65,6 +66,7 @@ class WorkerFactory {
             "Silo",
             "Sundial",
             "TwoPLPasha",
+            "PashaLog",
             "hot_occ-cold_occ",
             "hot_occ-cold_2pl",
             "hot_2pl-cold_2pl",
@@ -142,6 +144,16 @@ class WorkerFactory {
                                                                        manager->n_started_workers));
             }
 
+            workers.push_back(manager);
+        } else if (context.protocol == "PashaLog") {
+            using TransactionType = star::TwoPLPashaLogTransaction;
+            using WorkloadType = typename InferType<Context>::template WorkloadType<TransactionType>;
+            auto manager = std::make_shared<Manager>(coordinator_id, context.worker_num, context, stop_flag);
+            for (auto i = 0u; i < context.worker_num; i++) {
+                workers.push_back(std::make_shared<TwoPLPashaLogExecutor<WorkloadType>>(
+                    coordinator_id, i, db, context, manager->worker_status,
+                    manager->n_completed_workers, manager->n_started_workers));
+            }
             workers.push_back(manager);
         } else if (context.protocol == "hot_occ-cold_occ") {
             using TransactionType = star::GradusHotOccColdOccTransaction;

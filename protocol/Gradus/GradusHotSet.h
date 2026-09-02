@@ -36,9 +36,7 @@ template <typename Metadata> class GradusHotSet {
     using Entry = GradusHotEntry<Metadata>;
     using Map = phmap::flat_hash_map<GradusHotKey,
                                      Entry,
-                                     GradusHotKeyHash,
-                                     phmap::EqualTo<GradusHotKey>,
-                                     CXLSWccAllocator<phmap::Pair<const GradusHotKey, Entry>>>;
+                                     GradusHotKeyHash>;
 
     explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {}
 

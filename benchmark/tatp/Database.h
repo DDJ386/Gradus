@@ -116,7 +116,7 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(subscriberTableID,
                                                                         partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
+            } else if (context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") {
                 tbl_subscriber_vec.push_back(
                     std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::subscriber::key,
@@ -142,7 +142,7 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(sec_subscriberTableID,
                                                                         partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
+            } else if (context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") {
                 tbl_sec_subscriber_vec.push_back(
                     std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::sec_subscriber::key,
@@ -168,7 +168,7 @@ class Database {
                                                   std::atomic<uint64_t>,
                                                   MetaInitFuncSundial>>(accessInfoTableID,
                                                                         partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
+            } else if (context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") {
                 tbl_access_info_vec.push_back(
                     std::make_unique<CXLDataTableHashMap<997,
                                                   tatp::access_info::key,

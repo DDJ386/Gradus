@@ -116,7 +116,7 @@ class Database {
                                                        std::atomic<uint64_t>,
                                                        MetaInitFuncSundial>>(savingsTableID,
                                                                              partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
+            } else if (context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") {
                 tbl_savings_vec.push_back(
                     std::make_unique<CXLDataTableHashMap<997,
                                                        smallbank::savings::key,
@@ -142,7 +142,7 @@ class Database {
                                                        std::atomic<uint64_t>,
                                                        MetaInitFuncSundial>>(checkingTableID,
                                                                              partitionID));
-            } else if (context.protocol == "TwoPLPasha") {
+            } else if (context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") {
                 tbl_checking_vec.push_back(
                     std::make_unique<CXLDataTableHashMap<997,
                                                        smallbank::checking::key,

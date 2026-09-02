@@ -202,7 +202,7 @@ class Database {
                                                      GradusHotWaitDie2PLCold2PLMetadataRemote>("hot_wait_die_2pl-cold_2pl");
         } else if (context.protocol == "Sundial") {
             create_baseline_tables.template operator()<MetaInitFuncSundial>();
-        } else if (context.protocol == "TwoPLPasha") {
+        } else if (context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") {
             create_baseline_tables.template operator()<MetaInitFuncTwoPLPasha>();
         } else {
             CHECK(false) << "protocol " << context.protocol << " not supported in tpcc benchmark.";

@@ -10,10 +10,10 @@ BASE_ARGS = {
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
-    "time_to_run": 30,
+    "time_to_run": 60,
     "time_to_warmup": 20,
     "time_to_cooldown": 0,
-    "cxl_worker_group_size": 1,
+    "cxl_worker_group_size": 3,
     "cxl_trans_entry_size": 8192,
     "cxl_trans_entry_num": 512,
     "hw_cc_budget": 1024 * 1024 * 40,
@@ -46,6 +46,7 @@ BASE_MATRIX = {
         # (4, 4),
         # (8, 2),
         (8, 3),
+        # (8, 7),
     ],
     "gradus_hotset_sample_probability": [
         0.5,
@@ -59,7 +60,7 @@ BASE_MATRIX = {
     #     0.01,
     #     0,
     # ],
-    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width"): [
+    ("gradus_hotset_heap_capacity", "gradus_hotset_sketch_width", "gradus_hotset_size", "pasha_record_budget"): [
         # (0, 0, 0),
         # (8192, 16384, 65536),
         # (32768, 65536, 262144),
@@ -68,12 +69,13 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 16384, 16384),
+        (1048576, 2097152, 8388608, 8388608),
     ],
     "protocol": [
         # "Sundial",
         # "hot_occ-cold_occ",
         "TwoPLPasha",
+        "PashaLog",
         # "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
@@ -126,7 +128,7 @@ YCSB_MATRIX = {
     ],
     "read_write_ratio": [
         # 10,
-        # 50,
+        50,
         95,
     ],
     "num_key": [

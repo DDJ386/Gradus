@@ -148,7 +148,8 @@ void setup_context(Context& context) {
     context.pasha_per_host_record_budget = 0;
     CHECK(context.pasha_move_out_budget_mode == "bytes" || context.pasha_move_out_budget_mode == "records")
         << "Pasha move-out budget mode must be bytes or records";
-    if (context.protocol == "TwoPLPasha" && context.pasha_move_out_budget_mode == "records") {
+    if ((context.protocol == "TwoPLPasha" || context.protocol == "PashaLog") &&
+        context.pasha_move_out_budget_mode == "records") {
         CHECK_GT(context.coordinator_num, 0) << "Pasha record mode requires at least one host";
         CHECK_GT(context.pasha_record_budget, 0) << "Pasha record budget must be positive";
         CHECK_EQ(context.pasha_record_budget % context.coordinator_num, 0)
