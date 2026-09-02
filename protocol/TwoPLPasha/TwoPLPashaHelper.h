@@ -59,7 +59,6 @@ class TwoPLPashaHelper {
         DCHECK(lmeta->is_valid == true);
         if (lmeta->is_migrated == false) {
             void* src = std::get<1>(row);
-            if (dest != nullptr) std::memcpy(dest, src, size);
             tid_ = lmeta->tid;
         } else {
             TwoPLPashaMetadataShared* smeta =
@@ -359,7 +358,6 @@ class TwoPLPashaHelper {
             success = true;
 
             // read the data from the local copy
-            if (dest != nullptr) memcpy(dest, src, size);
 
             smeta->unlock();
         }
@@ -405,7 +403,6 @@ class TwoPLPashaHelper {
         success = true;
 
         // read the data
-        if (dest != nullptr) scc_manager->do_read(nullptr, coordinator_id, dest, src, size);
 
         // increase reference counting only if we get the lock
         if (inc_ref_cnt == true) {
@@ -574,7 +571,6 @@ class TwoPLPashaHelper {
             success = true;
 
             // read the data
-            if (dest != nullptr) std::memcpy(dest, src, size);
         } else {
             TwoPLPashaMetadataShared* smeta =
                 reinterpret_cast<TwoPLPashaMetadataShared*>(lmeta->migrated_row);
@@ -632,7 +628,6 @@ class TwoPLPashaHelper {
             success = true;
 
             // read the data from the local copy
-            if (dest != nullptr) memcpy(dest, src, size);
 
             smeta->unlock();
         }
@@ -677,7 +672,6 @@ class TwoPLPashaHelper {
         success = true;
 
         // read the data
-        if (dest != nullptr) scc_manager->do_read(nullptr, coordinator_id, dest, src, size);
 
         // increase reference counting only if we get the lock
         if (inc_ref_cnt == true) {

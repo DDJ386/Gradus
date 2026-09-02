@@ -179,13 +179,15 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
                 }
 
                 // I am not the owner of the data
-                char* migrated_row =
-                    twopl_pasha_log_global_helper->get_migrated_row(table_id, partition_id, key, true);
+                TwoPLPashaSharedDataSCC* cached_scc_data = nullptr;
+                char* migrated_row = twopl_pasha_log_global_helper->get_migrated_row(
+                    table_id, partition_id, key, true, &cached_scc_data);
                 if (migrated_row != nullptr) {
                     remote = false;
 
                     // cache migrated row pointer
                     cached_migrated_row = migrated_row;
+                    txn.readSet[key_offset].set_cached_scc_data(cached_scc_data);
 
                     uint64_t tid = 0;
 
@@ -203,8 +205,7 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
 
                     if (success == true) {
                         if (txn.readSet[key_offset].get_value_slot() != nullptr) {
-                            auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(migrated_row);
-                            txn.bind_read_value(txn.readSet[key_offset], smeta->get_scc_data()->data.get(),
+                            txn.bind_read_value(txn.readSet[key_offset], cached_scc_data->data.get(),
                                                 table->value_size());
                         }
                         return tid;
@@ -325,9 +326,9 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
                         if (lock_success == true) {
                             // acquiring lock succeeds
                             if (locking_next_tuple == false) {
-                                auto* value = txn.allocate_value_buffer(table_id, partition_id);
-                                std::memcpy(value, data_ptr, table->value_size());
-                                scan_results.emplace_back(key, table->key_size(), value);
+                                // auto* value = txn.allocate_value_buffer(table_id, partition_id);
+                                // std::memcpy(value, data_ptr, table->value_size());
+                                scan_results.emplace_back(key, table->key_size(), data_ptr);
                                 txn.record_access();
                                 scan_result_meta.push_back(meta_ptr);
                                 // continue scan
@@ -449,9 +450,9 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
                         if (lock_success == true) {
                             // acquiring lock succeeds
                             if (locking_next_tuple == false) {
-                                auto* value = txn.allocate_value_buffer(table_id, partition_id);
-                                std::memcpy(value, scc_data->data.get(), table->value_size());
-                                scan_results.emplace_back(key, table->key_size(), value);
+                                // auto* value = txn.allocate_value_buffer(table_id, partition_id);
+                                // std::memcpy(value, scc_data->data.get(), table->value_size());
+                                scan_results.emplace_back(key, table->key_size(), scc_data->data.get());
                                 txn.record_access();
                                 scan_result_meta.push_back(cxl_row);
                                 // continue scan
@@ -642,9 +643,9 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
                             return false;
                         }
 
-                        auto* value = txn.allocate_value_buffer(table_id, partition_id);
-                        std::memcpy(value, data_ptr, table->value_size());
-                        scan_results.emplace_back(key, table->key_size(), value);
+                        // auto* value = txn.allocate_value_buffer(table_id, partition_id);
+                        // std::memcpy(value, data_ptr, table->value_size());
+                        scan_results.emplace_back(key, table->key_size(), data_ptr);
                         txn.record_access();
                         scan_result_meta.push_back(meta_ptr);
 

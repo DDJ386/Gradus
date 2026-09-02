@@ -218,6 +218,8 @@ class TwoPLPashaLogRWKey {
     void set_cached_migrated_row(char* cached_migrated_row) {
         this->cached_migrated_row = cached_migrated_row;
     }
+    void* get_cached_scc_data() const { return cached_scc_data; }
+    void set_cached_scc_data(void* value) { cached_scc_data = value; }
 
   private:
     /*
@@ -269,6 +271,7 @@ class TwoPLPashaLogRWKey {
     // local cache to avoid extra index search
     std::tuple<void*, void*> cached_local_row;
     char* cached_migrated_row = nullptr;
+    void* cached_scc_data = nullptr;
 
   public:
     static constexpr uint64_t TABLE_ID_MASK = 0x1f;

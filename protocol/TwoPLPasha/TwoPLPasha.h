@@ -347,6 +347,7 @@ template <class Database> class TwoPLPasha {
             abort(txn, buffers);
             return false;
         }
+        txn.bind_write_values_from_read_set();
 
         uint64_t cur_global_epoch = txn.get_logger()->get_global_epoch();
 

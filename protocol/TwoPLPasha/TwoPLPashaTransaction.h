@@ -459,7 +459,6 @@ class TwoPLPashaTransaction {
             std::tuple<void*, void*> cached_local_row;
             char* cached_migrated_row = nullptr;
             bool success = false, remote = false;
-            if (readSet[i].get_value_slot() != nullptr) bind_matching_write_values(readSet[i]);
             auto tid = lock_request_handler(readKey.get_table_id(),
                                             readKey.get_partition_id(),
                                             i,
@@ -652,7 +651,16 @@ class TwoPLPashaTransaction {
             read_key.set_undo_value(undo);
         }
         read_key.bind_value(source);
-        bind_matching_write_values(read_key);
+    }
+
+    void bind_write_values_from_read_set() {
+        for (auto& write_key : writeSet) {
+            const auto pos = write_key.get_read_set_pos();
+            if (pos != -1 && write_key.get_value() == nullptr) {
+                CHECK(static_cast<std::size_t>(pos) < readSet.size());
+                write_key.set_value(readSet[pos].get_value());
+            }
+        }
     }
 
     std::size_t add_to_scan_set(const TwoPLPashaRWKey& key) {

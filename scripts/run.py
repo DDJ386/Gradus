@@ -13,7 +13,7 @@ BASE_ARGS = {
     "time_to_run": 60,
     "time_to_warmup": 20,
     "time_to_cooldown": 0,
-    "cxl_worker_group_size": 3,
+    "cxl_worker_group_size": 1,
     "cxl_trans_entry_size": 8192,
     "cxl_trans_entry_num": 512,
     "hw_cc_budget": 1024 * 1024 * 40,
@@ -74,7 +74,7 @@ BASE_MATRIX = {
     "protocol": [
         # "Sundial",
         # "hot_occ-cold_occ",
-        "TwoPLPasha",
+        # "TwoPLPasha",
         "PashaLog",
         # "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
@@ -88,7 +88,7 @@ BASE_TPCC_ARGS = {
     "time_to_run": 40,
     "time_to_warmup": 30,
     "time_to_cooldown": 0,
-    "query_type": "first_two",
+    "query_type": "mixed",
     "check_consistency": False,
 }
 
@@ -129,7 +129,7 @@ YCSB_MATRIX = {
     "read_write_ratio": [
         # 10,
         50,
-        95,
+        # 95,
     ],
     "num_key": [
         # 50000,
@@ -164,10 +164,10 @@ def run_experiment(runner, config: dict):
 
 
 def main():
-    # for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
-    #     run_experiment(run_tpcc, config)
-    for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
-        run_experiment(run_ycsb, config)
+    for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
+        run_experiment(run_tpcc, config)
+    # for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
+    #     run_experiment(run_ycsb, config)
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ namespace star {
 class TwoPLPashaLogHelper {
   public:
     using MetaDataType = std::atomic<uint64_t>;
+    struct MigratedRowRef { TwoPLPashaMetadataShared* metadata{nullptr}; TwoPLPashaSharedDataSCC* scc_data{nullptr}; };
 
     TwoPLPashaLogHelper(std::size_t coordinator_id,
                      Context context,
@@ -44,7 +45,6 @@ class TwoPLPashaLogHelper {
     void replay_shared_log() {
         if (shared_log == nullptr)
             return;
-        std::lock_guard<std::mutex> guard(local_index_mutex);
         replay_two_pl_pasha_log(shared_log, log_cursor, [this](const TwoPLPashaLogEntry& entry) {
             if (entry.table_id >= cxl_tbl_vecs.size() || entry.partition_id >= cxl_tbl_vecs[entry.table_id].size())
                 return;
@@ -54,7 +54,7 @@ class TwoPLPashaLogHelper {
                                std::string(payload, entry.key_size)};
             key_sizes[entry.table_id] = entry.key_size;
             if (entry.operation == static_cast<uint8_t>(TwoPLPashaLogEntry::Operation::Insert))
-                local_index[std::move(local_key)] = metadata;
+                { auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(metadata); local_index[std::move(local_key)] = {smeta, smeta ? smeta->get_scc_data() : nullptr}; }
             else
                 local_index.erase(local_key);
         });
@@ -84,7 +84,6 @@ class TwoPLPashaLogHelper {
         DCHECK(lmeta->is_valid == true);
         if (lmeta->is_migrated == false) {
             void* src = std::get<1>(row);
-            if (dest != nullptr) std::memcpy(dest, src, size);
             tid_ = lmeta->tid;
         } else {
             TwoPLPashaMetadataShared* smeta =
@@ -325,7 +324,6 @@ class TwoPLPashaLogHelper {
             success = true;
 
             // read the data
-            if (dest != nullptr) std::memcpy(dest, src, size);
         } else {
             TwoPLPashaMetadataShared* smeta =
                 reinterpret_cast<TwoPLPashaMetadataShared*>(lmeta->migrated_row);
@@ -384,7 +382,6 @@ class TwoPLPashaLogHelper {
             success = true;
 
             // read the data from the local copy
-            if (dest != nullptr) memcpy(dest, src, size);
 
             smeta->unlock();
         }
@@ -430,7 +427,6 @@ class TwoPLPashaLogHelper {
         success = true;
 
         // read the data
-        if (dest != nullptr) scc_manager->do_read(nullptr, coordinator_id, dest, src, size);
 
         // increase reference counting only if we get the lock
         if (inc_ref_cnt == true) {
@@ -599,7 +595,6 @@ class TwoPLPashaLogHelper {
             success = true;
 
             // read the data
-            if (dest != nullptr) std::memcpy(dest, src, size);
         } else {
             TwoPLPashaMetadataShared* smeta =
                 reinterpret_cast<TwoPLPashaMetadataShared*>(lmeta->migrated_row);
@@ -657,7 +652,6 @@ class TwoPLPashaLogHelper {
             success = true;
 
             // read the data from the local copy
-            if (dest != nullptr) memcpy(dest, src, size);
 
             smeta->unlock();
         }
@@ -702,7 +696,6 @@ class TwoPLPashaLogHelper {
         success = true;
 
         // read the data
-        if (dest != nullptr) scc_manager->do_read(nullptr, coordinator_id, dest, src, size);
 
         // increase reference counting only if we get the lock
         if (inc_ref_cnt == true) {
@@ -961,8 +954,7 @@ class TwoPLPashaLogHelper {
                                std::string(reinterpret_cast<const char*>(key), sizeof(uint64_t))};
             std::lock_guard<std::mutex> guard(local_index_mutex);
             auto it = local_index.find(local_key);
-            char* migrated_row = it == local_index.end() ? nullptr : reinterpret_cast<char*>(it->second);
-            DCHECK(migrated_row != nullptr);
+            DCHECK(it != local_index.end() && it->second.metadata != nullptr);
         }
         lmeta->unlock();
     }
@@ -971,28 +963,24 @@ class TwoPLPashaLogHelper {
     char* get_migrated_row(std::size_t table_id,
                            std::size_t partition_id,
                            const void* key,
-                           bool inc_ref_cnt) {
+                           bool inc_ref_cnt, TwoPLPashaSharedDataSCC** cached_scc_data = nullptr) {
         replay_shared_log();
         // Pasha key types in the supported workloads are fixed-width and at
         // most 256 bytes; the log replay records the exact width.  Lookups
         // use the common 8-byte key representation used by the YCSB path.
-        const std::size_t key_size = cxl_tbl_vecs[table_id][partition_id]->key_size();
+        auto ks = key_sizes.find(table_id); if (ks == key_sizes.end()) return nullptr;
+        const std::size_t key_size = ks->second;
         LocalKey local_key{table_id, partition_id, std::string(reinterpret_cast<const char*>(key), key_size)};
         auto local_it = local_index.find(local_key);
-        char* migrated_row = local_it == local_index.end() ? nullptr : reinterpret_cast<char*>(local_it->second);
-        // During the publication window a request may race the producer's
-        // log append. Keep the operation live by consulting the immutable
-        // shared metadata table once; subsequent accesses are served locally.
-        if (migrated_row == nullptr) {
-            auto* shared_table = cxl_tbl_vecs[table_id][partition_id];
-            migrated_row = reinterpret_cast<char*>(shared_table->search(key));
-        }
+        MigratedRowRef ref = local_it == local_index.end() ? MigratedRowRef{} : local_it->second;
+        char* migrated_row = reinterpret_cast<char*>(ref.metadata);
+        if (cached_scc_data != nullptr) *cached_scc_data = ref.scc_data;
         void* migration_policy_meta = nullptr;
 
         if (migrated_row != nullptr) {
             TwoPLPashaMetadataShared* smeta =
                 reinterpret_cast<TwoPLPashaMetadataShared*>(migrated_row);
-            TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
+            TwoPLPashaSharedDataSCC* scc_data = ref.scc_data;
 
             smeta->lock();
             if (scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == true) {
@@ -1020,11 +1008,10 @@ class TwoPLPashaLogHelper {
         LocalKey local_key{table_id, partition_id, std::string(reinterpret_cast<const char*>(key), key_size)};
         std::lock_guard<std::mutex> guard(local_index_mutex);
         auto it = local_index.find(local_key);
-        char* migrated_row = it == local_index.end() ? nullptr : reinterpret_cast<char*>(it->second);
-        DCHECK(migrated_row != nullptr);
+        DCHECK(it != local_index.end() && it->second.metadata != nullptr);
 
-        TwoPLPashaMetadataShared* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(migrated_row);
-        TwoPLPashaSharedDataSCC* scc_data = smeta->get_scc_data();
+        auto* smeta = it->second.metadata;
+        auto* scc_data = it->second.scc_data;
 
         smeta->lock();
         DCHECK(scc_data->ref_cnt > 0);
@@ -1972,7 +1959,7 @@ class TwoPLPashaLogHelper {
             return h;
         }
     };
-    phmap::flat_hash_map<LocalKey, void*, LocalKeyHash> local_index;
+    phmap::parallel_flat_hash_map_m<LocalKey, MigratedRowRef, LocalKeyHash> local_index;
     phmap::flat_hash_map<std::size_t, std::size_t> key_sizes;
     std::mutex local_index_mutex;
 

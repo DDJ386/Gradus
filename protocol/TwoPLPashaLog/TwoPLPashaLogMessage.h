@@ -237,8 +237,9 @@ class TwoPLPashaLogMessageHandler {
         uint64_t tid = 0;
 
         // search cxl table and get the data
+        TwoPLPashaSharedDataSCC* cached_scc_data = nullptr;
         char* migrated_row = twopl_pasha_log_global_helper->get_migrated_row(
-            table_id, partition_id, readKey.get_key(), false);
+            table_id, partition_id, readKey.get_key(), false, &cached_scc_data);
         if (migrated_row == nullptr) {
             txn->abort_lock = true;
         } else {
@@ -257,11 +258,11 @@ class TwoPLPashaLogMessageHandler {
 
             if (success) {
                 if (readKey.get_value_slot() != nullptr) {
-                    auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(migrated_row);
-                    txn->bind_read_value(readKey, smeta->get_scc_data()->data.get(), value_size);
+                    txn->bind_read_value(readKey, cached_scc_data->data.get(), value_size);
                 }
                 readKey.set_tid(tid);
                 readKey.set_cached_migrated_row(migrated_row);
+                readKey.set_cached_scc_data(cached_scc_data);
                 DCHECK(readKey.get_local_index_read_bit() == 0);
                 if (readKey.get_read_lock_request_bit()) {
                     readKey.set_read_lock_bit();
