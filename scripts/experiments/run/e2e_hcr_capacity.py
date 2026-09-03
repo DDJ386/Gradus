@@ -12,7 +12,7 @@ from scripts.runners.utilities import clear_cxl_memory, kill_exps
 HCR_CAPACITIES = (512, 2048, 8192, 32768, 131072, 524288, 2097152, 8388608)
 PROTOCOLS = {
     "Sundial": "Sundial",
-    "Tigon": "TwoPLPasha",
+    "Tigon": "PashaLog",
     "Gradus": "hot_2pl-cold_2pl",
 }
 YCSB_WORKLOADS = (("ycsb_r100", 100), ("ycsb_r95", 95), ("ycsb_r50_w50", 50), ("ycsb_w100", 0))

@@ -13,7 +13,7 @@ from scripts.experiments.run.e2e_hcr_capacity import EXPERIMENT_LOG_DIR, HCR_CAP
 from scripts.common import make_tpcc_logfile_name_template, make_ycsb_logfile_name_template
 
 
-PROTOCOL_LABELS = {"Sundial": "Sundial", "TwoPLPasha": "Tigon", "hot_2pl-cold_2pl": "Gradus"}
+PROTOCOL_LABELS = {"Sundial": "Sundial", "PashaLog": "Tigon", "hot_2pl-cold_2pl": "Gradus"}
 
 
 def expected_paths(log_dir: Path, *, short: bool, workloads: set[str] | None):

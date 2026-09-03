@@ -13,7 +13,7 @@ BASE_ARGS = {
     "time_to_run": 60,
     "time_to_warmup": 20,
     "time_to_cooldown": 0,
-    "cxl_worker_group_size": 1,
+    "cxl_worker_group_size": 3,
     "cxl_trans_entry_size": 8192,
     "cxl_trans_entry_num": 512,
     "hw_cc_budget": 1024 * 1024 * 40,
@@ -85,7 +85,7 @@ BASE_MATRIX = {
 BASE_TPCC_ARGS = {
     **BASE_ARGS,
     "partition_num": 24,
-    "time_to_run": 40,
+    "time_to_run": 60,
     "time_to_warmup": 30,
     "time_to_cooldown": 0,
     "query_type": "mixed",

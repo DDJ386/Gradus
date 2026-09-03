@@ -12,7 +12,7 @@ WORKING_SET_CAPACITY = 2097152
 EXPERIMENT_LOG_DIR = "results/logs/e2e_working_set"
 TPCC_PARTITIONS = (24, 48, 72, 96)
 YCSB_KEYS = (50000, 100000, 200000, 400000, 600000)
-PROTOCOLS = (("Sundial", "Sundial"), ("Tigon", "TwoPLPasha"), ("Gradus", "hot_2pl-cold_2pl"))
+PROTOCOLS = (("Sundial", "Sundial"), ("Tigon", "PashaLog"), ("Gradus", "hot_2pl-cold_2pl"))
 YCSB_WORKLOADS = (("ycsb_r100", 100), ("ycsb_r95", 95), ("ycsb_r50_w50", 50), ("ycsb_w100", 0))
 
 
