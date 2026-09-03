@@ -45,6 +45,7 @@ class TwoPLPashaLogHelper {
     void replay_shared_log() {
         if (shared_log == nullptr)
             return;
+        std::lock_guard<std::mutex> guard(local_index_mutex);
         replay_two_pl_pasha_log(shared_log, log_cursor, [this](const TwoPLPashaLogEntry& entry) {
             if (entry.table_id >= cxl_tbl_vecs.size() || entry.partition_id >= cxl_tbl_vecs[entry.table_id].size())
                 return;
@@ -52,11 +53,13 @@ class TwoPLPashaLogHelper {
             const auto* payload = reinterpret_cast<const char*>(cxl_offset_to_pointer(entry.payload_offset));
             LocalKey local_key{entry.table_id, entry.partition_id,
                                std::string(payload, entry.key_size)};
-            key_sizes[entry.table_id] = entry.key_size;
-            if (entry.operation == static_cast<uint8_t>(TwoPLPashaLogEntry::Operation::Insert))
-                { auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(metadata); local_index[std::move(local_key)] = {smeta, smeta ? smeta->get_scc_data() : nullptr}; }
-            else
+            if (entry.operation == static_cast<uint8_t>(TwoPLPashaLogEntry::Operation::Insert)) {
+                auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(metadata);
+                local_index.insert_or_assign(
+                    std::move(local_key), MigratedRowRef{smeta, smeta ? smeta->get_scc_data() : nullptr});
+            } else {
                 local_index.erase(local_key);
+            }
         });
     }
 
@@ -966,13 +969,18 @@ class TwoPLPashaLogHelper {
                            bool inc_ref_cnt, TwoPLPashaSharedDataSCC** cached_scc_data = nullptr) {
         replay_shared_log();
         // Pasha key types in the supported workloads are fixed-width and at
-        // most 256 bytes; the log replay records the exact width.  Lookups
-        // use the common 8-byte key representation used by the YCSB path.
-        auto ks = key_sizes.find(table_id); if (ks == key_sizes.end()) return nullptr;
-        const std::size_t key_size = ks->second;
-        LocalKey local_key{table_id, partition_id, std::string(reinterpret_cast<const char*>(key), key_size)};
-        auto local_it = local_index.find(local_key);
-        MigratedRowRef ref = local_it == local_index.end() ? MigratedRowRef{} : local_it->second;
+        // most 256 bytes. Use the table schema so TPCC composite keys retain
+        // their full width.
+        const std::size_t key_size = cxl_tbl_vecs[table_id][partition_id]->key_size();
+        LocalKey local_key{table_id, partition_id,
+                           std::string(reinterpret_cast<const char*>(key), key_size)};
+        MigratedRowRef ref;
+        {
+            std::lock_guard<std::mutex> guard(local_index_mutex);
+            auto it = local_index.find(local_key);
+            if (it != local_index.end())
+                ref = it->second;
+        }
         char* migrated_row = reinterpret_cast<char*>(ref.metadata);
         if (cached_scc_data != nullptr) *cached_scc_data = ref.scc_data;
         void* migration_policy_meta = nullptr;
@@ -1012,7 +1020,6 @@ class TwoPLPashaLogHelper {
 
         auto* smeta = it->second.metadata;
         auto* scc_data = it->second.scc_data;
-
         smeta->lock();
         DCHECK(scc_data->ref_cnt > 0);
         scc_data->ref_cnt--;
@@ -1960,7 +1967,6 @@ class TwoPLPashaLogHelper {
         }
     };
     phmap::parallel_flat_hash_map_m<LocalKey, MigratedRowRef, LocalKeyHash> local_index;
-    phmap::flat_hash_map<std::size_t, std::size_t> key_sizes;
     std::mutex local_index_mutex;
 
     std::atomic<uint64_t> init_finished;
