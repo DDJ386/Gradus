@@ -1014,12 +1014,18 @@ class TwoPLPashaLogHelper {
         replay_shared_log();
         const std::size_t key_size = cxl_tbl_vecs[table_id][partition_id]->key_size();
         LocalKey local_key{table_id, partition_id, std::string(reinterpret_cast<const char*>(key), key_size)};
-        std::lock_guard<std::mutex> guard(local_index_mutex);
-        auto it = local_index.find(local_key);
-        DCHECK(it != local_index.end() && it->second.metadata != nullptr);
-
-        auto* smeta = it->second.metadata;
-        auto* scc_data = it->second.scc_data;
+        TwoPLPashaMetadataShared* smeta = nullptr;
+        TwoPLPashaSharedDataSCC* scc_data = nullptr;
+        {
+            // Do not hold the index mutex while taking the row latch. Migration
+            // publishes log entries while holding the row latch and then
+            // replays them under local_index_mutex.
+            std::lock_guard<std::mutex> guard(local_index_mutex);
+            auto it = local_index.find(local_key);
+            DCHECK(it != local_index.end() && it->second.metadata != nullptr);
+            smeta = it->second.metadata;
+            scc_data = it->second.scc_data;
+        }
         smeta->lock();
         DCHECK(scc_data->ref_cnt > 0);
         scc_data->ref_cnt--;

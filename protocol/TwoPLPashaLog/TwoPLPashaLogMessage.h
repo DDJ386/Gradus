@@ -317,7 +317,6 @@ class TwoPLPashaLogMessageHandler {
 
         // do a scan to find all the tuples within the range plus the next tuple
         std::vector<RowRef> scan_results;
-        std::vector<std::unique_ptr<char[]>> scan_value_buffers;
         std::vector<void*> scan_result_meta;
         auto scan_processor = [&](const void* key,
                                   void* meta_ptr,
@@ -347,10 +346,7 @@ class TwoPLPashaLogMessageHandler {
 
             // record the current row in scan_results
             // we do not care about the return value of move_row_in
-            auto value = std::make_unique<char[]>(table.value_size());
-            std::memcpy(value.get(), data_ptr, table.value_size());
-            scan_results.emplace_back(key, table.key_size(), value.get());
-            scan_value_buffers.push_back(std::move(value));
+            scan_results.emplace_back(key, table.key_size(), data_ptr);
             scan_result_meta.push_back(meta_ptr);
 
             if (migrating_next_key == true) {

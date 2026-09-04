@@ -529,19 +529,22 @@ class TableBTreeOLC : public ITable {
     struct BTreeOLCValue {
         BTreeOLCValue() = default;
 
-        BTreeOLCValue(const BTreeOLCValue& value) { this->row = value.row; }
+        BTreeOLCValue(const BTreeOLCValue& value)
+            : metadata(value.metadata), data(value.data) {}
 
         BTreeOLCValue& operator=(const BTreeOLCValue& value) {
-            this->row = value.row;
+            this->metadata = value.metadata;
+            this->data = value.data;
             return *this;
         }
 
-        ValueStruct* row{nullptr};
+        MetaDataType* metadata{nullptr};
+        ValueType* data{nullptr};
     };
 
     struct BTreeOLCValueComparator {
         int operator()(const BTreeOLCValue& a, const BTreeOLCValue& b) const {
-            if (a.row == b.row)
+            if (a.metadata == b.metadata && a.data == b.data)
                 return 0;
             else
                 return 1;
@@ -573,8 +576,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            void* meta_ptr = static_cast<void*>(&value.row->metadata());
-            return std::make_tuple(meta_ptr, &value.row->value());
+            return std::make_tuple(static_cast<void*>(value.metadata), static_cast<void*>(value.data));
         } else {
             return std::make_tuple(nullptr, nullptr);
         }
@@ -587,7 +589,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            return &value.row->value();
+            return value.data;
         } else {
             return nullptr;
         }
@@ -600,7 +602,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
 
         if (success == true) {
-            return &value.row->metadata();
+            return value.metadata;
         } else {
             return nullptr;
         }
@@ -626,8 +628,8 @@ class TableBTreeOLC : public ITable {
             if (KeyComparator()(key, min_k) < 0) {
                 return false;
             }
-            MetaDataType* meta_ptr = &value.row->metadata();
-            ValueType* data_ptr = &value.row->value();
+            MetaDataType* meta_ptr = value.metadata;
+            ValueType* data_ptr = value.data;
 
             bool should_end = scan_processor(&key, meta_ptr, data_ptr, is_last_tuple);
 
@@ -659,7 +661,8 @@ class TableBTreeOLC : public ITable {
         // BTreeOLCValue will be moved around and thus only stores pointers to
         // the actual value
         BTreeOLCValue btree_value;
-        btree_value.row = row;
+        btree_value.metadata = &row->metadata();
+        btree_value.data = &row->value();
 
         // insert BTreeOLCValue to BTreeOLC
         bool success = btree.insert(k, btree_value);
@@ -676,8 +679,8 @@ class TableBTreeOLC : public ITable {
         CHECK(is_placeholder == true);
 
         auto processor = [&](const KeyType* key, BTreeOLCValue* value) -> bool {
-            MetaDataType* meta_ptr = &value->row->metadata();
-            ValueType* data_ptr = &value->row->value();
+            MetaDataType* meta_ptr = value->metadata;
+            ValueType* data_ptr = value->data;
 
             return next_key_processor(key, meta_ptr, data_ptr);
         };
@@ -694,7 +697,8 @@ class TableBTreeOLC : public ITable {
         // BTreeOLCValue will be moved around and thus only stores pointers to
         // the actual value
         BTreeOLCValue btree_value;
-        btree_value.row = row;
+        btree_value.metadata = &row->metadata();
+        btree_value.data = &row->value();
 
         // insert BTreeOLCValue to BTreeOLC
         bool success = btree.insert_lock_next_key(k, btree_value, processor);
@@ -724,7 +728,8 @@ class TableBTreeOLC : public ITable {
         // BTreeOLCValue will be moved around and thus only stores pointers to
         // the actual value
         BTreeOLCValue btree_value;
-        btree_value.row = row;
+        btree_value.metadata = &row->metadata();
+        btree_value.data = &row->value();
 
         auto adjacent_tuples_processor = [&](const KeyType* prev_key, BTreeOLCValue* prev_value,
                                              const KeyType* next_key, BTreeOLCValue* next_value) -> bool {
@@ -732,12 +737,12 @@ class TableBTreeOLC : public ITable {
             void *prev_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta_ptr = &prev_value->row->metadata();
-                prev_data = &prev_value->row->value();
+                prev_meta_ptr = prev_value->metadata;
+                prev_data = prev_value->data;
             }
             if (next_value != nullptr) {
-                next_meta_ptr = &next_value->row->metadata();
-                next_data = &next_value->row->value();
+                next_meta_ptr = next_value->metadata;
+                next_data = next_value->data;
             }
 
             return processor(prev_key, prev_meta_ptr, prev_data, next_key, next_meta_ptr, next_data);
@@ -771,16 +776,16 @@ class TableBTreeOLC : public ITable {
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
 
             if (prev_value != nullptr) {
-                prev_meta = &prev_value->row->metadata();
-                prev_data = &prev_value->row->value();
+                prev_meta = prev_value->metadata;
+                prev_data = prev_value->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = &cur_value->row->metadata();
-                cur_data = &cur_value->row->value();
+                cur_meta = cur_value->metadata;
+                cur_data = cur_value->data;
             }
             if (next_value != nullptr) {
-                next_meta = &next_value->row->metadata();
-                next_data = &next_value->row->value();
+                next_meta = next_value->metadata;
+                next_data = next_value->data;
             }
 
             return processor(prev_key, prev_meta, prev_data, cur_key, cur_meta, cur_data, next_key, next_meta,
@@ -801,8 +806,8 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, btree_value);
         CHECK(success == true);
 
-        on_update(key, &btree_value.row->value());
-        btree_value.row->value() = v;
+        on_update(key, btree_value.data);
+        *btree_value.data = v;
     }
 
     bool search_and_update_next_key_info(
@@ -815,16 +820,16 @@ class TableBTreeOLC : public ITable {
             void *prev_meta = nullptr, *cur_meta = nullptr, *next_meta = nullptr;
             void *prev_data = nullptr, *cur_data = nullptr, *next_data = nullptr;
             if (prev_value != nullptr) {
-                prev_meta = &prev_value->row->metadata();
-                prev_data = &prev_value->row->value();
+                prev_meta = prev_value->metadata;
+                prev_data = prev_value->data;
             }
             if (cur_value != nullptr) {
-                cur_meta = &cur_value->row->metadata();
-                cur_data = &cur_value->row->value();
+                cur_meta = cur_value->metadata;
+                cur_data = cur_value->data;
             }
             if (next_value != nullptr) {
-                next_meta = &next_value->row->metadata();
-                next_data = &next_value->row->value();
+                next_meta = next_value->metadata;
+                next_data = next_value->data;
             }
             update_processor(prev_key, prev_meta, prev_data, cur_key, cur_meta, cur_data, next_key, next_meta,
                              next_data);
@@ -842,7 +847,7 @@ class TableBTreeOLC : public ITable {
         bool success = btree.lookup(k, value);
         CHECK(success == true);
 
-        auto& v = value.row->value();
+        auto& v = *value.data;
 
         Decoder dec(stringPiece);
         dec >> v;
@@ -873,8 +878,8 @@ class TableBTreeOLC : public ITable {
     void move_all_into_cxl(
         std::function<bool(ITable*, const void*, std::tuple<void*, void*>&, bool)> move_in_func) override {
         auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool) -> bool {
-            void* meta_ptr = &value.row->metadata();
-            void* data_ptr = &value.row->value();
+            void* meta_ptr = value.metadata;
+            void* data_ptr = value.data;
             std::tuple<void*, void*> row_tuple(meta_ptr, data_ptr);
             bool ret = move_in_func(this, &key, row_tuple, false);
             return false;

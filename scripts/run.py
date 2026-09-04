@@ -49,6 +49,7 @@ BASE_MATRIX = {
         # (8, 7),
     ],
     "gradus_hotset_sample_probability": [
+        0.0,
         0.5,
         # 1.0,
     ],
@@ -69,13 +70,13 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 8388608, 8388608),
+        (1048576, 2097152, 2097152, 2097152),
     ],
     "protocol": [
         # "Sundial",
         # "hot_occ-cold_occ",
         # "TwoPLPasha",
-        "PashaLog",
+        # "PashaLog",
         # "hot_occ-cold_2pl",
         "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
@@ -85,7 +86,7 @@ BASE_MATRIX = {
 BASE_TPCC_ARGS = {
     **BASE_ARGS,
     "partition_num": 24,
-    "time_to_run": 60,
+    "time_to_run": 45,
     "time_to_warmup": 30,
     "time_to_cooldown": 0,
     "query_type": "mixed",
@@ -128,8 +129,8 @@ YCSB_MATRIX = {
     ],
     "read_write_ratio": [
         # 10,
-        50,
-        # 95,
+        # 50,
+        95,
     ],
     "num_key": [
         # 50000,
@@ -164,10 +165,10 @@ def run_experiment(runner, config: dict):
 
 
 def main():
-    for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
-        run_experiment(run_tpcc, config)
-    # for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
-    #     run_experiment(run_ycsb, config)
+    # for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
+    #     run_experiment(run_tpcc, config)
+    for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
+        run_experiment(run_ycsb, config)
 
 
 if __name__ == "__main__":
