@@ -44,14 +44,6 @@ class Coordinator {
         // init CXL message buffers
         initMessageBuffers(context);
 
-        // Record the allocator high-water marks after message queue setup.  The
-        // final usage log emitted by start() can be compared with this baseline
-        // to isolate protocol allocations from the fixed message-buffer cost.
-        LOG(INFO) << "CXL HWcc usage after message queue initialization (peak usage): "
-                  << HWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB"
-                  << " SWcc usage after message queue initialization (peak usage): "
-                  << SWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB";
-
         // init CXL EBR
         initCXLEBR(context);
 
@@ -71,6 +63,13 @@ class Coordinator {
     ~Coordinator() = default;
 
     void start() {
+        // Record the allocator high-water marks after message queue setup.  The
+        // final usage log emitted by start() can be compared with this baseline
+        // to isolate protocol allocations from the fixed message-buffer cost.
+        LOG(INFO) << "CXL HWcc usage after message queue initialization (peak usage): "
+                  << HWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB"
+                  << " SWcc usage after message queue initialization (peak usage): "
+                  << SWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB";
         std::vector<std::thread> logger_threads;
         if (context.log_path != "" && context.wal_group_commit_time != 0
             && context.lotus_checkpoint != static_cast<int>(LotusCheckpointScheme::COW_ON_CHECKPOINT_ON_LOGGING_OFF)) {
@@ -280,6 +279,10 @@ class Coordinator {
                       << ", access: " << n_access << ", access_with_req: " << n_access_with_req << " ("
                       << access_with_req_rate << "%)"
                       << ", data_move_in: " << n_data_move_in << ", data_move_out: " << n_data_move_out;
+            LOG(INFO) << "CXL HWcc usage after message queue initialization (peak usage): "
+                  << HWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB"
+                  << " SWcc usage after message queue initialization (peak usage): "
+                  << SWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB";
             count++;
             if (count > warmup && count <= timeToRun - cooldown) {
                 warmed_up = true;

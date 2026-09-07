@@ -16,6 +16,22 @@ python3 -m scripts.experiments.parse.e2e_hcr_capacity
 python3 -m scripts.experiments.plot.e2e_hcr_capacity
 ```
 
+### Pasha HWcc Capacity
+
+This experiment compares `TwoPLPasha` (Pasha) and `PashaLog` at equal HWcc
+capacity, using byte-based move-out budgets. It runs TPCC and YCSB 50R/50W at
+Zipf 0.7 and 0.99 over 5, 10, 20, 40, 80, 120, 160, and 200 MiB.
+
+```bash
+python3 -m scripts.experiments.run.pasha_hwcc_capacity && \
+python3 -m scripts.experiments.parse.pasha_hwcc_capacity && \
+python3 -m scripts.experiments.plot.pasha_hwcc_capacity
+```
+
+Use `--short` for the 5/200 MiB endpoints and `--repeat-count N` for repeated
+runs. Logs, CSV files, and figures are isolated under the corresponding
+`pasha_hwcc_capacity` result directories.
+
 The modules must reuse the existing benchmark runners and parser/plot helpers
 where their input and metric contracts match. They must not silently invent
 missing workload, topology, metric, or output naming choices.
