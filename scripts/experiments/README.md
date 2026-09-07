@@ -23,7 +23,7 @@ missing workload, topology, metric, or output naming choices.
 ## Formal End-to-End Experiments
 
 The commands below run the formal matrices, not the short validation modes.
-The run stage uses the configured formal durations (YCSB: 60 seconds with 30
+The run stage uses the configured formal durations (YCSB: 60 seconds with 50
 seconds warmup; TPCC: 40 seconds with 20 seconds warmup). `--workload` may be
 repeated to select a subset; omit it to run all workloads in the matrix.
 
@@ -70,3 +70,74 @@ The configuration-level CSV is written to
 `results/parsed/e2e_working_set/e2e_working_set.csv`; throughput and abort
 rate are emitted as separate PDFs under `results/figures/e2e_working_set/`.
 Run logs are isolated under `results/logs/e2e_working_set/`.
+
+## Ablation Experiment
+
+The ablation matrix compares ownership alone, ownership with the hotset,
+ownership with the hotset and promotion, the complete design with message
+anycast, and Sundial. Gradus variants use `hot_2pl-cold_2pl`, a 2,097,152-record
+hotset, and the end-to-end topology. Promotion samples at 0.05 and has a 1 GiB
+per-host local-memory budget. The YCSB matrix covers 95R/5W and 50R/50W at
+Zipf 0.7 and 0.99; TPCC uses the end-to-end 90/90 remote-ratio configuration.
+
+Run, parse, and plot one complete repetition with:
+
+```bash
+python3 -m scripts.experiments.run.ablation && \
+python3 -m scripts.experiments.parse.ablation && \
+python3 -m scripts.experiments.plot.ablation
+```
+
+Logs are isolated by repetition and ablation variant under
+`results/logs/ablation/`. Parsing writes `ablation_hosts.csv`,
+`ablation_runs.csv`, and the across-repetition `ablation.csv` under
+`results/parsed/ablation/`. A single grouped throughput bar chart is written to
+`results/figures/ablation/ablation_throughput.pdf`. Each workload is one group;
+bars are ordered Sundial, ownership, hotset, promotion, and anycast.
+
+Use the same `--repeat-count N` for the run and parse stages when collecting
+multiple repetitions. `--workload` may be repeated to select individual
+workloads. A reduced validation matrix keeps all five variants but only runs
+TPCC and YCSB 50R/50W at Zipf 0.99:
+
+```bash
+python3 -m scripts.experiments.run.ablation --short
+python3 -m scripts.experiments.parse.ablation --short
+python3 -m scripts.experiments.plot.ablation
+```
+
+## Parameter Sensitivity
+
+The parameter-sensitivity matrix uses Gradus with message anycast on TPCC and
+four YCSB workloads: 100R, 95R/5W, 50R/50W, and 100W. YCSB uses Zipf 0.99.
+It varies one parameter at a time while keeping the other parameters at the
+complete-system defaults. The four sweeps cover hotset size, hotset sampling
+probability, per-host promotion memory, and promotion sampling probability.
+Formal TPCC runs use 40 seconds with 20 seconds warmup; formal YCSB runs use
+60 seconds with 50 seconds warmup.
+
+Run and process one complete repetition with:
+
+```bash
+python3 -m scripts.experiments.run.parameter_sensitivity && \
+python3 -m scripts.experiments.parse.parameter_sensitivity && \
+python3 -m scripts.experiments.plot.parameter_sensitivity
+```
+
+Logs are isolated by repetition, workload, and sweep under
+`results/logs/parameter_sensitivity/`. Parsing writes host-level, run-level,
+and across-repetition CSV files under
+`results/parsed/parameter_sensitivity/`. Throughput and abort-rate figures for
+each workload and sweep are written under
+`results/figures/parameter_sensitivity/`.
+
+Use the same `--repeat-count N`, `--sweep`, and `--workload` selections for run
+and parse. Both selection options may be repeated. For example, append
+`--workload tpcc --workload ycsb_r95` to run only those workloads. A reduced
+validation matrix runs only the two endpoints of every selected sweep:
+
+```bash
+python3 -m scripts.experiments.run.parameter_sensitivity --short
+python3 -m scripts.experiments.parse.parameter_sensitivity --short
+python3 -m scripts.experiments.plot.parameter_sensitivity
+```

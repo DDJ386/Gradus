@@ -13,8 +13,8 @@ BASE_ARGS = {
     "time_to_run": 60,
     "time_to_warmup": 20,
     "time_to_cooldown": 0,
-    "cxl_worker_group_size": 3,
-    "cxl_trans_entry_size": 8192,
+    "cxl_worker_group_size": 1,
+    "cxl_trans_entry_size": 128,
     "cxl_trans_entry_num": 512,
     "hw_cc_budget": 1024 * 1024 * 40,
     "pasha_move_out_budget_mode": "records",
@@ -49,7 +49,7 @@ BASE_MATRIX = {
         # (8, 7),
     ],
     "gradus_hotset_sample_probability": [
-        0.0,
+        # 0.0,
         0.5,
         # 1.0,
     ],
@@ -75,10 +75,10 @@ BASE_MATRIX = {
     "protocol": [
         # "Sundial",
         # "hot_occ-cold_occ",
-        # "TwoPLPasha",
-        # "PashaLog",
+        "TwoPLPasha",
+        "PashaLog",
         # "hot_occ-cold_2pl",
-        "hot_2pl-cold_2pl",
+        # "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
     ],
 }
@@ -129,8 +129,8 @@ YCSB_MATRIX = {
     ],
     "read_write_ratio": [
         # 10,
-        # 50,
-        95,
+        50,
+        # 95,
     ],
     "num_key": [
         # 50000,

@@ -1,0 +1,115 @@
+"""Generate the grouped throughput bar chart for the Gradus ablation."""
+
+import argparse
+import csv
+import os
+from pathlib import Path
+
+os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
+
+import matplotlib.pyplot as plt
+
+from scripts.experiments.run.ablation import VARIANTS
+from scripts.plot.common import THROUGHPUT_FORMATTER
+
+
+VARIANT_STYLES = {
+    "ownership": {"color": "#4c78a8", "hatch": ""},
+    "hotset": {"color": "#f58518", "hatch": "//"},
+    "promotion": {"color": "#54a24b", "hatch": ".."},
+    "anycast": {"color": "#e45756", "hatch": "xx"},
+    "sundial": {"color": "#79706e", "hatch": "\\\\"},
+}
+WORKLOAD_ORDER = (
+    "tpcc",
+    "ycsb_r95_z0.7",
+    "ycsb_r95_z0.99",
+    "ycsb_r50_w50_z0.7",
+    "ycsb_r50_w50_z0.99",
+)
+WORKLOAD_LABELS = {
+    "tpcc": "TPCC",
+    "ycsb_r95_z0.7": "95R/5W\nZipf 0.7",
+    "ycsb_r95_z0.99": "95R/5W\nZipf 0.99",
+    "ycsb_r50_w50_z0.7": "50R/50W\nZipf 0.7",
+    "ycsb_r50_w50_z0.99": "50R/50W\nZipf 0.99",
+}
+
+
+def load(path: Path) -> list[dict]:
+    with path.open(newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def plot(rows: list[dict], output_dir: Path) -> None:
+    rows = [row for row in rows if row.get("complete", "True").lower() == "true"]
+    variant_order = ["sundial", *(variant.slug for variant in VARIANTS if variant.slug != "sundial")]
+    variant_labels = {variant.slug: variant.label for variant in VARIANTS}
+    complete_keys = {(row["workload"], row["variant_slug"]) for row in rows}
+    workloads = [
+        workload
+        for workload in WORKLOAD_ORDER
+        if all((workload, variant_slug) in complete_keys for variant_slug in variant_order)
+    ]
+    output_dir.mkdir(parents=True, exist_ok=True)
+    if not workloads:
+        return
+
+    by_key = {(row["workload"], row["variant_slug"]): row for row in rows}
+    width = 0.16
+    group_centers = list(range(len(workloads)))
+    fig, ax = plt.subplots(figsize=(10.0, 4.2), constrained_layout=True)
+    for variant_index, variant_slug in enumerate(variant_order):
+        x_values = [
+            center + (variant_index - (len(variant_order) - 1) / 2) * width
+            for center in group_centers
+        ]
+        values = []
+        errors = []
+        for workload in workloads:
+            row = by_key.get((workload, variant_slug))
+            values.append(float(row["throughput"]) if row is not None else 0.0)
+            errors.append(float(row.get("throughput_repeat_stddev") or 0) if row is not None else 0.0)
+        style = VARIANT_STYLES[variant_slug]
+        ax.bar(
+            x_values,
+            values,
+            width=width,
+            yerr=errors,
+            capsize=2,
+            label=variant_labels[variant_slug],
+            color=style["color"],
+            hatch=style["hatch"],
+            edgecolor="black",
+            linewidth=0.7,
+        )
+
+    ax.set_xticks(group_centers, [WORKLOAD_LABELS[workload] for workload in workloads])
+    ax.set_ylabel("Throughput (commits/s)")
+    ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
+    ax.grid(axis="y")
+    ax.set_axisbelow(True)
+    ax.legend(ncols=len(variant_order), loc="upper center", bbox_to_anchor=(0.5, 1.16))
+    fig.savefig(output_dir / "ablation_throughput.pdf", bbox_inches="tight")
+    plt.close(fig)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--input",
+        type=Path,
+        default=Path("results/parsed/ablation/ablation.csv"),
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=Path("results/figures/ablation"),
+    )
+    args = parser.parse_args()
+    plot(load(args.input), args.output_dir)
+    print(f"wrote figures to {args.output_dir}")
+
+
+if __name__ == "__main__":
+    main()

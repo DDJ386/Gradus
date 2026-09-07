@@ -52,7 +52,7 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
         args = base_args(capacity, protocol)
         args.update(query_type="rmw", read_only_ratio=0, read_write_ratio=read_write_ratio,
                     cross_ratio=100, zipf_theta=0.99, num_key=100000,
-                    time_to_run=10 if short else 60, time_to_warmup=5 if short else 30,
+                    time_to_run=10 if short else 60, time_to_warmup=5 if short else 50,
                     workload=workload, protocol_label=label,
                     hcr_capacity=capacity)
         yield "ycsb", args

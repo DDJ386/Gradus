@@ -78,5 +78,5 @@ ownership + hotset + promotion + message anycast
 Sundial
 
 ### 参数敏感性测试
-hotset：size、sample 概率、偏斜性
+hotset：size、sample 概率
 promotion：size、sample 概率

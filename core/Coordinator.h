@@ -44,6 +44,14 @@ class Coordinator {
         // init CXL message buffers
         initMessageBuffers(context);
 
+        // Record the allocator high-water marks after message queue setup.  The
+        // final usage log emitted by start() can be compared with this baseline
+        // to isolate protocol allocations from the fixed message-buffer cost.
+        LOG(INFO) << "CXL HWcc usage after message queue initialization (peak usage): "
+                  << HWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB"
+                  << " SWcc usage after message queue initialization (peak usage): "
+                  << SWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB";
+
         // init CXL EBR
         initCXLEBR(context);
 

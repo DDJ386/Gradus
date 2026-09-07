@@ -38,7 +38,7 @@ def base_args(protocol: str) -> dict:
 
 def configurations(*, short: bool = False, workloads: set[str] | None = None):
     selected = workloads or {"tpcc", *(name for name, _ in YCSB_WORKLOADS)}
-    y_run, y_warm = (10, 5) if short else (60, 30)
+    y_run, y_warm = (10, 5) if short else (60, 50)
     t_run, t_warm = (10, 5) if short else (40, 20)
     y_keys = (50000, 600000) if short else YCSB_KEYS
     y_workloads = (("ycsb_r50_w50", 50),) if short else YCSB_WORKLOADS
