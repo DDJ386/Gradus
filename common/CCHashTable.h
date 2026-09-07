@@ -95,17 +95,30 @@ class CCHashTable {
         }
 
         bool remove(uint64_t key, char* row) {
-            CCNode* node = nullptr;
             bool ret = false;
 
             pthread_spin_lock(&latch);
-            node = find_node(key);
-            if (node != nullptr && (row == nullptr || node->row.get() == row)) {
-                node->row = nullptr;
-                ret = true;
+            CCNode* prev = nullptr;
+            CCNode* node = first_node.get();
+            while (node != nullptr) {
+                if (node->key == key) {
+                    if (row == nullptr || node->row.get() == row) {
+                        // Bucket accesses are serialized by this latch. Search
+                        // returns only the row pointer, never a CCNode pointer,
+                        // so the index node can be unlinked and reclaimed here.
+                        if (prev == nullptr) {
+                            first_node = node->next;
+                        } else {
+                            prev->next = node->next;
+                        }
+                        CXLHWccAllocator<CCNode>::deallocate(node);
+                        ret = true;
+                    }
+                    break;
+                }
+                prev = node;
+                node = node->next.get();
             }
-            // note that we do not delete the node
-            // this avoids frequent alloc & free
             pthread_spin_unlock(&latch);
             return ret;
         }

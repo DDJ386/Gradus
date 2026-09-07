@@ -279,10 +279,6 @@ class Coordinator {
                       << ", access: " << n_access << ", access_with_req: " << n_access_with_req << " ("
                       << access_with_req_rate << "%)"
                       << ", data_move_in: " << n_data_move_in << ", data_move_out: " << n_data_move_out;
-            LOG(INFO) << "CXL HWcc usage after message queue initialization (peak usage): "
-                  << HWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB"
-                  << " SWcc usage after message queue initialization (peak usage): "
-                  << SWcc->peak_usage.load() / 1024.0 / 1024.0 << " MB";
             count++;
             if (count > warmup && count <= timeToRun - cooldown) {
                 warmed_up = true;
