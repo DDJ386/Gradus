@@ -21,18 +21,20 @@ VARIANT_STYLES = {
     "sundial": {"color": "#79706e", "hatch": "\\\\"},
 }
 WORKLOAD_ORDER = (
-    "tpcc",
-    "ycsb_r95_z0.7",
-    "ycsb_r95_z0.99",
-    "ycsb_r50_w50_z0.7",
-    "ycsb_r50_w50_z0.99",
+    "tpcc_small_hcr",
+    "tpcc_large_hcr",
+    "ycsb_r50_small_hcr",
+    "ycsb_r50_large_hcr",
+    "ycsb_r95_small_hcr",
+    "ycsb_r95_large_hcr",
 )
 WORKLOAD_LABELS = {
-    "tpcc": "TPCC",
-    "ycsb_r95_z0.7": "95R/5W\nZipf 0.7",
-    "ycsb_r95_z0.99": "95R/5W\nZipf 0.99",
-    "ycsb_r50_w50_z0.7": "50R/50W\nZipf 0.7",
-    "ycsb_r50_w50_z0.99": "50R/50W\nZipf 0.99",
+    "tpcc_small_hcr": "TPCC\nSmall HCR",
+    "tpcc_large_hcr": "TPCC\nLarge HCR",
+    "ycsb_r50_small_hcr": "YCSB 50R/50W\nSmall HCR",
+    "ycsb_r50_large_hcr": "YCSB 50R/50W\nLarge HCR",
+    "ycsb_r95_small_hcr": "YCSB 95R/5W\nSmall HCR",
+    "ycsb_r95_large_hcr": "YCSB 95R/5W\nLarge HCR",
 }
 
 
@@ -58,7 +60,7 @@ def plot(rows: list[dict], output_dir: Path) -> None:
     by_key = {(row["workload"], row["variant_slug"]): row for row in rows}
     width = 0.16
     group_centers = list(range(len(workloads)))
-    fig, ax = plt.subplots(figsize=(10.0, 4.2), constrained_layout=True)
+    fig, ax = plt.subplots(figsize=(12.0, 4.2), constrained_layout=True)
     for variant_index, variant_slug in enumerate(variant_order):
         x_values = [
             center + (variant_index - (len(variant_order) - 1) / 2) * width

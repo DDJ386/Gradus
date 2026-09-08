@@ -10,6 +10,7 @@ from pathlib import Path
 from scripts.common import make_tpcc_logfile_name_template, make_ycsb_logfile_name_template
 from scripts.experiments.run.ablation import (
     EXPERIMENT_LOG_DIR,
+    TPCC_WORKLOADS,
     VARIANTS,
     YCSB_WORKLOADS,
     configurations,
@@ -131,6 +132,7 @@ def aggregate_runs(rows: list[dict], expected) -> list[dict]:
             "repeat": repeat,
             "read_write_ratio": args.get("read_write_ratio"),
             "zipf_theta": args.get("zipf_theta"),
+            "hcr_size": args["gradus_hotset_size"],
             "observed_host_count": len(group),
             "expected_host_count": args["host_num"],
             "complete": len(group) == args["host_num"],
@@ -164,6 +166,7 @@ def aggregate_repeats(run_rows: list[dict], repeat_count: int) -> list[dict]:
             "variant_label": group[0]["variant_label"],
             "read_write_ratio": group[0]["read_write_ratio"],
             "zipf_theta": group[0]["zipf_theta"],
+            "hcr_size": group[0]["hcr_size"],
             "observed_repeat_count": len(complete_runs),
             "expected_repeat_count": repeat_count,
             "complete": len(complete_runs) == repeat_count,
@@ -195,7 +198,7 @@ def main() -> None:
     parser.add_argument(
         "--workload",
         action="append",
-        choices=("tpcc", *(name for name, _, _ in YCSB_WORKLOADS)),
+        choices=(*(name for name, _ in TPCC_WORKLOADS), *(name for name, _, _ in YCSB_WORKLOADS)),
         help="parse only this workload; repeat the option to select multiple",
     )
     args = parser.parse_args()

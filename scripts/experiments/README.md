@@ -91,10 +91,11 @@ Run logs are isolated under `results/logs/e2e_working_set/`.
 
 The ablation matrix compares ownership alone, ownership with the hotset,
 ownership with the hotset and promotion, the complete design with message
-anycast, and Sundial. Gradus variants use `hot_2pl-cold_2pl`, a 2,097,152-record
-hotset, and the end-to-end topology. Promotion samples at 0.05 and has a 1 GiB
-per-host local-memory budget. The YCSB matrix covers 95R/5W and 50R/50W at
-Zipf 0.7 and 0.99; TPCC uses the end-to-end 90/90 remote-ratio configuration.
+anycast, and Sundial. Gradus variants use `hot_2pl-cold_2pl` and the end-to-end
+topology. Promotion samples at 0.05 and has a 1 GiB per-host local-memory
+budget. The matrix covers TPCC, YCSB 50R/50W, and YCSB 95R/5W, each with small
+(512-record) and large (8,388,608-record) HCR capacities. All YCSB workloads
+use Zipf 0.99; TPCC uses the end-to-end 90/90 remote-ratio configuration.
 
 Run, parse, and plot one complete repetition with:
 
@@ -114,7 +115,7 @@ bars are ordered Sundial, ownership, hotset, promotion, and anycast.
 Use the same `--repeat-count N` for the run and parse stages when collecting
 multiple repetitions. `--workload` may be repeated to select individual
 workloads. A reduced validation matrix keeps all five variants but only runs
-TPCC and YCSB 50R/50W at Zipf 0.99:
+TPCC large HCR and YCSB 50R/50W large HCR at Zipf 0.99:
 
 ```bash
 python3 -m scripts.experiments.run.ablation --short

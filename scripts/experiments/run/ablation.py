@@ -11,14 +11,16 @@ from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
 
 EXPERIMENT_LOG_DIR = "results/logs/ablation"
-HOTSET_SIZE = 2097152
+SMALL_HCR_SIZE = 512
+LARGE_HCR_SIZE = 8388608
 PROMOTION_LOCAL_MEMORY_BYTES = 1024**3
 YCSB_WORKLOADS = (
-    ("ycsb_r95_z0.7", 95, 0.7),
-    ("ycsb_r95_z0.99", 95, 0.99),
-    ("ycsb_r50_w50_z0.7", 50, 0.7),
-    ("ycsb_r50_w50_z0.99", 50, 0.99),
+    ("ycsb_r50_small_hcr", 50, SMALL_HCR_SIZE),
+    ("ycsb_r50_large_hcr", 50, LARGE_HCR_SIZE),
+    ("ycsb_r95_small_hcr", 95, SMALL_HCR_SIZE),
+    ("ycsb_r95_large_hcr", 95, LARGE_HCR_SIZE),
 )
+TPCC_WORKLOADS = (("tpcc_small_hcr", SMALL_HCR_SIZE), ("tpcc_large_hcr", LARGE_HCR_SIZE))
 
 
 @dataclass(frozen=True)
@@ -57,7 +59,7 @@ VARIANTS = (
 )
 
 
-def base_args(variant: Variant) -> dict:
+def base_args(variant: Variant, hcr_size: int) -> dict:
     return {
         "host_num": 8,
         "worker_num": 3,
@@ -72,12 +74,12 @@ def base_args(variant: Variant) -> dict:
         # Required by the shared runner, but not an ablation dimension.
         "hw_cc_budget": 1024 * 1024 * 40,
         "pasha_move_out_budget_mode": "records",
-        "pasha_record_budget": HOTSET_SIZE,
+        "pasha_record_budget": hcr_size,
         "protocol": variant.protocol,
         "gradus_hotset_sample_probability": variant.hotset_sample_probability,
         "gradus_hotset_window_ms": 5000,
         "gradus_hotset_heap_capacity": 1048576,
-        "gradus_hotset_size": HOTSET_SIZE,
+        "gradus_hotset_size": hcr_size,
         "gradus_hotset_sample_ring_capacity": 1048576,
         "gradus_hotset_sketch_width": 2097152,
         "gradus_hotset_sketch_depth": 8,
@@ -98,25 +100,26 @@ def base_args(variant: Variant) -> dict:
 
 
 def configurations(*, short: bool = False, workloads: set[str] | None = None):
-    selected = workloads or {"tpcc", *(name for name, _, _ in YCSB_WORKLOADS)}
+    selected = workloads or {*(name for name, _ in TPCC_WORKLOADS), *(name for name, _, _ in YCSB_WORKLOADS)}
     ycsb_workloads = (
-        (("ycsb_r50_w50_z0.99", 50, 0.99),)
+        (("ycsb_r50_large_hcr", 50, LARGE_HCR_SIZE),)
         if short
         else YCSB_WORKLOADS
     )
+    tpcc_workloads = (("tpcc_large_hcr", LARGE_HCR_SIZE),) if short else TPCC_WORKLOADS
     y_run, y_warm = (10, 5) if short else (60, 50)
     t_run, t_warm = (10, 5) if short else (40, 20)
 
-    for variant, (workload, read_write_ratio, zipf_theta) in product(VARIANTS, ycsb_workloads):
+    for variant, (workload, read_write_ratio, hcr_size) in product(VARIANTS, ycsb_workloads):
         if workload not in selected:
             continue
-        args = base_args(variant)
+        args = base_args(variant, hcr_size)
         args.update(
             query_type="rmw",
             read_only_ratio=0,
             read_write_ratio=read_write_ratio,
             cross_ratio=100,
-            zipf_theta=zipf_theta,
+            zipf_theta=0.99,
             num_key=100000,
             time_to_run=y_run,
             time_to_warmup=y_warm,
@@ -126,9 +129,11 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
         )
         yield "ycsb", args
 
-    if "tpcc" in selected:
+    for workload, hcr_size in tpcc_workloads:
+        if workload not in selected:
+            continue
         for variant in VARIANTS:
-            args = base_args(variant)
+            args = base_args(variant, hcr_size)
             args.update(
                 query_type="mixed",
                 neworder_remote_ratio=90,
@@ -136,7 +141,7 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
                 check_consistency=False,
                 time_to_run=t_run,
                 time_to_warmup=t_warm,
-                workload="tpcc",
+                workload=workload,
                 variant_slug=variant.slug,
                 variant_label=variant.label,
             )
@@ -176,12 +181,12 @@ def main() -> None:
     parser.add_argument(
         "--short",
         action="store_true",
-        help="run TPCC and YCSB 50R/50W at Zipf 0.99 for 10s/5s",
+        help="run the large-HCR TPCC and YCSB 50R/50W cases for 10s/5s",
     )
     parser.add_argument(
         "--workload",
         action="append",
-        choices=("tpcc", *(name for name, _, _ in YCSB_WORKLOADS)),
+        choices=(*(name for name, _ in TPCC_WORKLOADS), *(name for name, _, _ in YCSB_WORKLOADS)),
         help="run only this workload; repeat the option to select multiple",
     )
     args = parser.parse_args()
