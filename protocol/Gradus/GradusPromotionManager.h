@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -47,8 +48,18 @@ class GradusPromotionStats {
         };
     }
 
+    void record_promotion(std::size_t bytes) {
+        promotion_count.fetch_add(1, std::memory_order_relaxed);
+        promoted_bytes.fetch_add(bytes, std::memory_order_relaxed);
+    }
+
+    void record_demotion(std::size_t bytes) {
+        demotion_count.fetch_add(1, std::memory_order_relaxed);
+        demoted_bytes.fetch_add(bytes, std::memory_order_relaxed);
+    }
+
   private:
-    template <typename MetadataLocal> friend class GradusPromotionManager;
+    template <typename MetadataLocal, typename MetadataRemote> friend class GradusPromotionManager;
 
     std::atomic_uint64_t promotion_count{0};
     std::atomic_uint64_t promoted_bytes{0};
@@ -56,9 +67,9 @@ class GradusPromotionStats {
     std::atomic_uint64_t demoted_bytes{0};
 };
 
-template <typename MetadataLocal> class GradusPromotionManager {
+template <typename MetadataLocal, typename MetadataRemote> class GradusPromotionManager {
   public:
-    using Slot = GradusPromotionSlot<MetadataLocal>;
+    using Slot = GradusPromotionSlot;
     using SlotState = GradusPromotionSlotState;
 
     GradusPromotionManager(const GradusPromotionConfig& config, const GradusPromotionValueSizes& value_sizes)
@@ -75,7 +86,14 @@ template <typename MetadataLocal> class GradusPromotionManager {
 
     bool enabled() const { return config.local_memory_bytes > 0 && !slots.empty(); }
 
-    bool try_promote(MetadataLocal& metadata, void* cxl_value, const GradusHotKey& key) {
+    template <typename Metadata> bool try_promote(Metadata& metadata, void* cxl_value, const GradusHotKey& key) {
+        std::unique_lock latch(metadata, std::try_to_lock);
+        if (!latch.owns_lock()) return false;
+        return try_promote_locked(metadata, cxl_value, key);
+    }
+
+    template <typename Metadata> bool try_promote_locked(Metadata& metadata, void* cxl_value, const GradusHotKey& key) {
+        static_assert(std::is_same_v<Metadata, MetadataLocal> || std::is_same_v<Metadata, MetadataRemote>);
         if (!enabled() || cxl_value == nullptr) {
             return false;
         }
@@ -88,8 +106,7 @@ template <typename MetadataLocal> class GradusPromotionManager {
             return false;
         }
 
-        std::unique_lock candidate_latch(metadata, std::try_to_lock);
-        if (!candidate_latch.owns_lock() || !eligible_locked(metadata)) {
+        if (!eligible_locked(metadata)) {
             return false;
         }
 
@@ -130,15 +147,14 @@ template <typename MetadataLocal> class GradusPromotionManager {
         demote_claimed_victims(candidate_slot, victims);
 
         std::memcpy(local_value.get(), cxl_value, value_size);
-        slots[candidate_slot] = Slot{&metadata, cxl_value, key};
+        slots[candidate_slot] = Slot{&metadata, cxl_value, key, source_for<Metadata>()};
         metadata.publish_local_ptr(local_value.release(), static_cast<uint32_t>(candidate_slot));
         slot_states[candidate_slot].store(SlotState::OCCUPIED, std::memory_order_release);
-        stats.promotion_count.fetch_add(1, std::memory_order_relaxed);
-        stats.promoted_bytes.fetch_add(value_size, std::memory_order_relaxed);
+        stats.record_promotion(value_size);
         return true;
     }
 
-    bool demote_for_publication(MetadataLocal& metadata) {
+    template <typename Metadata> bool demote_for_publication(Metadata& metadata) {
         void* local_value = metadata.get_local_ptr();
         if (local_value == nullptr) {
             metadata.clear_referenced();
@@ -161,7 +177,27 @@ template <typename MetadataLocal> class GradusPromotionManager {
         return true;
     }
 
-    void detach_for_delete(MetadataLocal& metadata) {
+    template <typename Metadata> bool sync_for_shared_ownership(Metadata& metadata) {
+        void* local_value = metadata.get_local_ptr();
+        if (local_value == nullptr) {
+            metadata.clear_referenced();
+            return false;
+        }
+        CHECK(!metadata.is_row_locked());
+        CHECK(metadata.is_promotion_registered());
+        const auto slot_id = static_cast<std::size_t>(metadata.get_promotion_slot());
+        CHECK(slot_id < slots.size());
+        auto& slot = slots[slot_id];
+        CHECK(slot.metadata == &metadata);
+        const auto value_size = table_value_size(slot.key.table_id);
+        if (metadata.is_dirty()) {
+            std::memcpy(slot.cxl_value, local_value, value_size);
+            metadata.clear_dirty();
+        }
+        return true;
+    }
+
+    template <typename Metadata> void detach_for_delete(Metadata& metadata) {
         if (!metadata.is_promotion_registered()) {
             CHECK(metadata.get_local_ptr() == nullptr);
             return;
@@ -194,12 +230,11 @@ template <typename MetadataLocal> class GradusPromotionManager {
             }
             auto& slot = slots[slot_id];
             CHECK(slot.metadata != nullptr);
-            std::unique_lock latch(*slot.metadata);
-            CHECK(slot.metadata->get_promotion_slot() == slot_id)
-                << " slot_id=" << slot_id << " metadata_slot=" << slot.metadata->get_promotion_slot()
-                << " local_ptr=" << slot.metadata->get_local_ptr() << " valid=" << slot.metadata->is_valid();
-            demote_for_publication(*slot.metadata);
-            slot.metadata->clear_promotion_slot(static_cast<uint32_t>(slot_id));
+            lock_slot(slot);
+            CHECK(slot_promotion_slot(slot) == slot_id);
+            demote_slot_value(slot);
+            clear_slot_registration(slot, static_cast<uint32_t>(slot_id));
+            unlock_slot(slot);
             slot.clear();
             slot_states[slot_id].store(SlotState::FREE, std::memory_order_release);
         }
@@ -208,6 +243,46 @@ template <typename MetadataLocal> class GradusPromotionManager {
     GradusPromotionStatsSnapshot stats_snapshot() const { return stats.snapshot(); }
 
     std::size_t resident_bytes() const { return current_local_bytes.load(std::memory_order_acquire); }
+
+    bool try_reserve_hot_bytes(std::size_t bytes) {
+        if (!enabled() || bytes == 0 || bytes > config.local_memory_bytes) return false;
+        auto current = current_local_bytes.load(std::memory_order_acquire);
+        while (current <= config.local_memory_bytes - bytes) {
+            if (current_local_bytes.compare_exchange_weak(current, current + bytes, std::memory_order_acq_rel,
+                                                          std::memory_order_acquire)) return true;
+        }
+
+        std::vector<ClaimedVictim> victims;
+        victims.reserve(std::min(config.clock_scan_limit, slots.size()));
+        std::size_t victim_bytes = 0;
+        std::size_t unused_candidate_slot = INVALID_SLOT;
+        const auto scan_limit = std::min(config.clock_scan_limit, slots.size());
+        for (std::size_t scanned = 0; scanned < scan_limit; ++scanned) {
+            const auto slot_id = next_clock_slot();
+            if (slot_states[slot_id].load(std::memory_order_acquire) == SlotState::OCCUPIED) {
+                claim_clock_slot(slot_id, unused_candidate_slot, victim_bytes, victims, false);
+            }
+            if (!victims.empty() && try_transfer_budget(victim_bytes, bytes)) {
+                demote_claimed_victims(INVALID_SLOT, victims);
+                return true;
+            }
+        }
+        rollback_claims(INVALID_SLOT, victims);
+        return false;
+    }
+
+    void release_hot_bytes(std::size_t bytes) { subtract_local_bytes(bytes); }
+
+    void record_hot_promotion(std::size_t value_size) {
+        CHECK_GT(value_size, 0U);
+        stats.record_promotion(value_size);
+    }
+
+    void demote_hot_value(std::size_t value_size) {
+        CHECK_GT(value_size, 0U);
+        subtract_local_bytes(value_size);
+        stats.record_demotion(value_size);
+    }
 
     std::size_t occupied_slots() const {
         std::size_t result = 0;
@@ -228,59 +303,112 @@ template <typename MetadataLocal> class GradusPromotionManager {
     struct ClaimedVictim {
         std::size_t slot_id;
         std::size_t value_size;
-        std::unique_lock<MetadataLocal> latch;
-
-        ClaimedVictim(std::size_t slot_id, std::size_t value_size, std::unique_lock<MetadataLocal>&& latch)
-            : slot_id(slot_id), value_size(value_size), latch(std::move(latch)) {}
-
-        ClaimedVictim(ClaimedVictim&&) = default;
-        ClaimedVictim& operator=(ClaimedVictim&&) = default;
-        ClaimedVictim(const ClaimedVictim&) = delete;
-        ClaimedVictim& operator=(const ClaimedVictim&) = delete;
     };
 
-    bool eligible_locked(MetadataLocal& metadata) const {
-        return metadata.is_valid() && !metadata.is_row_locked() && metadata.get_pending() == 0
-               && metadata.get_local_ptr() == nullptr && !metadata.is_promotion_registered()
-               && metadata.ownership_count() == 1 && metadata.has_ownership(config.host_id);
+    template <typename Metadata> static constexpr GradusPromotionSource source_for() {
+        return std::is_same_v<Metadata, MetadataLocal> ? GradusPromotionSource::LOCAL : GradusPromotionSource::REMOTE;
+    }
+
+    template <typename Metadata> bool eligible_locked(Metadata& metadata) const {
+        if constexpr (std::is_same_v<Metadata, MetadataLocal>) {
+            return metadata.is_valid() && !metadata.is_row_locked() && metadata.get_pending() == 0
+                   && metadata.get_local_ptr() == nullptr && !metadata.is_promotion_registered()
+                   && metadata.ownership_count() > 0 && metadata.has_ownership(config.host_id);
+        } else {
+            return metadata.is_valid() && !metadata.is_row_locked() && metadata.get_local_ptr() == nullptr
+                   && !metadata.is_promotion_registered()
+                   && static_cast<uint8_t>(metadata.get_ownership()) != 0;
+        }
+    }
+
+    template <typename Fn> decltype(auto) visit_slot(Slot& slot, Fn&& fn) {
+        CHECK(slot.metadata != nullptr);
+        if (slot.source == GradusPromotionSource::LOCAL) {
+            return fn(*static_cast<MetadataLocal*>(slot.metadata));
+        }
+        return fn(*static_cast<MetadataRemote*>(slot.metadata));
+    }
+
+    bool try_lock_slot(Slot& slot) { return visit_slot(slot, [](auto& metadata) { return metadata.try_lock(); }); }
+    void lock_slot(Slot& slot) { visit_slot(slot, [](auto& metadata) { metadata.lock(); }); }
+    void unlock_slot(Slot& slot) { visit_slot(slot, [](auto& metadata) { metadata.unlock(); }); }
+    void* slot_local_ptr(Slot& slot) { return visit_slot(slot, [](auto& metadata) { return metadata.get_local_ptr(); }); }
+    uint32_t slot_promotion_slot(Slot& slot) {
+        return visit_slot(slot, [](auto& metadata) { return metadata.get_promotion_slot(); });
+    }
+    bool clear_slot_referenced(Slot& slot) {
+        return visit_slot(slot, [](auto& metadata) { return metadata.clear_referenced(); });
+    }
+    bool slot_dirty(Slot& slot) { return visit_slot(slot, [](auto& metadata) { return metadata.is_dirty(); }); }
+    void* clear_slot_local_ptr(Slot& slot) {
+        return visit_slot(slot, [](auto& metadata) { return metadata.clear_local_ptr(); });
+    }
+    void clear_slot_registration(Slot& slot, uint32_t slot_id) {
+        visit_slot(slot, [slot_id](auto& metadata) { metadata.clear_promotion_slot(slot_id); });
+    }
+    bool slot_evictable_locked(Slot& slot) {
+        return visit_slot(slot, [this](auto& metadata) {
+            using Metadata = std::remove_reference_t<decltype(metadata)>;
+            if constexpr (std::is_same_v<Metadata, MetadataLocal>) {
+                return metadata.is_valid() && !metadata.is_row_locked() && metadata.get_pending() == 0
+                       && metadata.ownership_count() > 0 && metadata.has_ownership(config.host_id);
+            } else {
+                return metadata.is_valid() && !metadata.is_row_locked()
+                       && static_cast<uint8_t>(metadata.get_ownership()) != 0;
+            }
+        });
+    }
+    void demote_slot_value(Slot& slot) {
+        const auto value_size = table_value_size(slot.key.table_id);
+        void* local_value = slot_local_ptr(slot);
+        if (local_value == nullptr) return;
+        if (slot_dirty(slot)) std::memcpy(slot.cxl_value, local_value, value_size);
+        CHECK(clear_slot_local_ptr(slot) == local_value);
+        subtract_local_bytes(value_size);
+        std::free(local_value);
+        record_demotion(value_size);
     }
 
     void claim_clock_slot(std::size_t slot_id, std::size_t& candidate_slot, std::size_t& victim_bytes,
-                          std::vector<ClaimedVictim>& victims) {
+                          std::vector<ClaimedVictim>& victims, bool reserve_reclaimed_slot = true) {
         auto expected = SlotState::OCCUPIED;
         if (!slot_states[slot_id].compare_exchange_strong(expected, SlotState::EVICTING, std::memory_order_acq_rel,
                                                           std::memory_order_acquire)) {
             return;
         }
 
-        auto* metadata = slots[slot_id].metadata;
-        CHECK(metadata != nullptr);
-
-        std::unique_lock latch(*metadata, std::try_to_lock);
-        if (!latch.owns_lock()) {
+        auto& slot = slots[slot_id];
+        CHECK(slot.metadata != nullptr);
+        if (!try_lock_slot(slot)) {
             slot_states[slot_id].store(SlotState::OCCUPIED, std::memory_order_release);
             return;
         }
-        CHECK(metadata->get_promotion_slot() == slot_id);
-        if (metadata->get_local_ptr() == nullptr) {
-            metadata->clear_promotion_slot(static_cast<uint32_t>(slot_id));
-            slots[slot_id].clear();
-            reserve_or_free_slot(slot_id, candidate_slot);
+        CHECK(slot_promotion_slot(slot) == slot_id);
+        if (slot_local_ptr(slot) == nullptr) {
+            clear_slot_registration(slot, static_cast<uint32_t>(slot_id));
+            unlock_slot(slot);
+            slot.clear();
+            if (reserve_reclaimed_slot) {
+                reserve_or_free_slot(slot_id, candidate_slot);
+            } else {
+                slot_states[slot_id].store(SlotState::FREE, std::memory_order_release);
+            }
             return;
         }
-        if (metadata->clear_referenced()) {
+        if (clear_slot_referenced(slot)) {
+            unlock_slot(slot);
             slot_states[slot_id].store(SlotState::OCCUPIED, std::memory_order_release);
             return;
         }
-        if (!metadata->is_valid() || metadata->is_row_locked() || metadata->get_pending() != 0
-            || metadata->ownership_count() != 1 || !metadata->has_ownership(config.host_id)) {
+        if (!slot_evictable_locked(slot)) {
+            unlock_slot(slot);
             slot_states[slot_id].store(SlotState::OCCUPIED, std::memory_order_release);
             return;
         }
 
         const auto value_size = table_value_size(slots[slot_id].key.table_id);
         victim_bytes += value_size;
-        victims.emplace_back(slot_id, value_size, std::move(latch));
+        victims.push_back({slot_id, value_size});
     }
 
     void reserve_or_free_slot(std::size_t slot_id, std::size_t& candidate_slot) {
@@ -311,7 +439,7 @@ template <typename MetadataLocal> class GradusPromotionManager {
     void rollback_claims(std::size_t candidate_slot, std::vector<ClaimedVictim>& victims) {
         for (auto& victim : victims) {
             slot_states[victim.slot_id].store(SlotState::OCCUPIED, std::memory_order_release);
-            victim.latch.unlock();
+            unlock_slot(slots[victim.slot_id]);
         }
         if (candidate_slot != INVALID_SLOT) {
             slots[candidate_slot].clear();
@@ -322,19 +450,19 @@ template <typename MetadataLocal> class GradusPromotionManager {
     void demote_claimed_victims(std::size_t candidate_slot, std::vector<ClaimedVictim>& victims) {
         for (auto& victim : victims) {
             auto& slot = slots[victim.slot_id];
-            void* local_value = slot.metadata->get_local_ptr();
+            void* local_value = slot_local_ptr(slot);
             CHECK(local_value != nullptr);
-            if (slot.metadata->is_dirty()) {
+            if (slot_dirty(slot)) {
                 std::memcpy(slot.cxl_value, local_value, victim.value_size);
             }
-            CHECK(slot.metadata->clear_local_ptr() == local_value);
-            slot.metadata->clear_promotion_slot(static_cast<uint32_t>(victim.slot_id));
+            CHECK(clear_slot_local_ptr(slot) == local_value);
+            clear_slot_registration(slot, static_cast<uint32_t>(victim.slot_id));
             std::free(local_value);
             record_demotion(victim.value_size);
+            unlock_slot(slot);
             slot.clear();
             slot_states[victim.slot_id].store(
                 victim.slot_id == candidate_slot ? SlotState::CHECKED_OUT : SlotState::FREE, std::memory_order_release);
-            victim.latch.unlock();
         }
     }
 
@@ -367,10 +495,7 @@ template <typename MetadataLocal> class GradusPromotionManager {
         CHECK(previous >= bytes);
     }
 
-    void record_demotion(std::size_t bytes) {
-        stats.demotion_count.fetch_add(1, std::memory_order_relaxed);
-        stats.demoted_bytes.fetch_add(bytes, std::memory_order_relaxed);
-    }
+    void record_demotion(std::size_t bytes) { stats.record_demotion(bytes); }
 
   private:
     GradusPromotionConfig config;

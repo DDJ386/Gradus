@@ -308,6 +308,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
         handled = true;
 
         auto& read_key = txn.readSet[key_offset];
+        const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
         auto& hot_meta = hot_entry->hot_metadata();
 
         if (read_key.get_value_slot() != nullptr && value == nullptr) {
@@ -339,12 +340,20 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
             return false;
         }
 
-        if (!hot_meta.has_ownership(this->coordinator_id)) {
+        const bool had_ownership = hot_meta.has_ownership(this->coordinator_id);
+        if (!had_ownership) {
+            gradus_demote_hot_local_value<GradusHotOccCold2PLMetadataLocal>(context, *hot_entry, value_size);
             GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
+        if (lock_for_write) {
+            gradus_demote_hot_local_value<GradusHotOccCold2PLMetadataLocal>(context, *hot_entry, value_size);
+        } else {
+            gradus_try_promote_hot_local_value<GradusHotOccCold2PLMetadataLocal>(context, *hot_entry, had_ownership,
+                                                context.gradus_promotion_sample_probability, random, data, value_size);
+        }
         const auto tid = hot_meta.load_tid();
-        std::memcpy(value, data, value_size);
+        std::memcpy(value, hot_entry->local_value != nullptr && !lock_for_write ? hot_entry->local_value : data, value_size);
 
         read_key.set_hot_entry(hot_entry);
         read_key.set_tid(tid);
@@ -404,9 +413,6 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
             return true;
         }
 
-        gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(),
-                                  table->tableID());
-
         std::unique_lock lg(lmeta);
         if (lock_for_write ? lmeta.is_row_locked() : lmeta.is_row_write_locked()) {
             txn.set_abort_source(GradusHotOccCold2PLAbortSource::LOCK_COMMIT_LOCAL);
@@ -437,6 +443,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
             txn.set_abort_source(GradusHotOccCold2PLAbortSource::OWNERSHIP);
             return false;
         }
+        gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(), table->tableID());
         const bool has_remote_ownership =
             lmeta.ownership_count() != 1 || !lmeta.has_ownership(this->coordinator_id);
         if (lock_for_write) {
@@ -582,6 +589,8 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
                 return false;
             }
 
+            gradus_try_promote_access(context, random, rmeta, const_cast<void*>(src), key, table->key_size(), table_id);
+
             if (!lock_for_write && rmeta.get_ownership() >= GradusHotOccCold2PLMetadataRemote::Ownership::SHARED) {
                 // if we have the ownership, and the ownership is at
                 // least SHARED, then read it locally
@@ -592,7 +601,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, src, size);
+                txn.bind_read_value(read_key, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
                 txn.readSet[key_offset].set_read_lock_bit();
@@ -606,7 +615,7 @@ template <class Workload> class GradusHotOccCold2PLExecutor : public Executor<Wo
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read-for-update/delete must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, src, size);
+                txn.bind_read_value(read_key, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 read_key.set_write_lock_bit();

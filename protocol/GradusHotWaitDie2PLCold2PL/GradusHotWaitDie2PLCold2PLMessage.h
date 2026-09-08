@@ -116,7 +116,11 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
             return;
         }
 
-        gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
+        if (write_lock) {
+            gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
+        } else {
+            gradus_sync_for_shared_ownership(txn->gradus_promotion_runtime, lmeta);
+        }
 
         uint64_t tid = lmeta.load_tid();
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
@@ -1159,8 +1163,10 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
         }
         if (rmeta.get_ownership() >= GradusHotWaitDie2PLCold2PLMetadataRemote::Ownership::EXCLUSIVE) {
             if (shared) {
+                gradus_sync_for_shared_ownership(txn->gradus_promotion_runtime, rmeta);
                 rmeta.set_ownership(GradusHotWaitDie2PLCold2PLMetadataRemote::Ownership::SHARED);
             } else {
+                gradus_demote_for_publication(txn->gradus_promotion_runtime, rmeta);
                 rmeta.set_ownership(GradusHotWaitDie2PLCold2PLMetadataRemote::Ownership::NONE);
                 GradusHelper::clflush(rdata, value_size);
             }
@@ -1174,6 +1180,7 @@ class GradusHotWaitDie2PLCold2PLMessageHandler {
             if (shared) {
                 rmeta.set_ownership(GradusHotWaitDie2PLCold2PLMetadataRemote::Ownership::SHARED);
             } else {
+                gradus_demote_for_publication(txn->gradus_promotion_runtime, rmeta);
                 rmeta.set_ownership(GradusHotWaitDie2PLCold2PLMetadataRemote::Ownership::NONE);
                 GradusHelper::clflush(rdata, value_size);
             }

@@ -17,9 +17,10 @@
 namespace {
 
 using Metadata = star::GradusHotOccColdOccMetadataLocal;
-using Manager = star::GradusPromotionManager<Metadata>;
+using MetadataPair = star::GradusPromotionMetadataPair<Metadata>;
+using Manager = star::GradusPromotionManager<typename MetadataPair::Local, typename MetadataPair::Remote>;
 using SlotState = star::GradusPromotionSlotState;
-static_assert(sizeof(star::GradusPromotionSlot<Metadata>) == 64);
+static_assert(sizeof(star::GradusPromotionSlot) <= 128);
 
 star::GradusPromotionConfig config(std::size_t budget, std::size_t slots, std::size_t scan_limit = 16) {
     star::GradusPromotionConfig result;
@@ -52,7 +53,8 @@ template <typename MetadataType> void clear_reference(MetadataType& metadata) {
 }
 
 template <typename MetadataType> void test_metadata_variant_support() {
-    star::GradusPromotionManager<MetadataType> manager(config(16, 2), value_sizes(8));
+    using Pair = star::GradusPromotionMetadataPair<MetadataType>;
+    star::GradusPromotionManager<typename Pair::Local, typename Pair::Remote> manager(config(16, 2), value_sizes(8));
     MetadataType metadata{true};
     give_sole_shared_ownership(metadata);
     std::array<std::byte, 8> cxl{};
@@ -68,6 +70,35 @@ template <typename MetadataType> void test_metadata_variant_support() {
         CHECK(manager.demote_for_publication(metadata));
         manager.detach_for_delete(metadata);
     }
+}
+
+template <typename RemoteMetadata> void test_remote_metadata_promotion_support() {
+    using Pair = star::GradusPromotionMetadataPair<RemoteMetadata>;
+    star::GradusPromotionManager<typename Pair::Local, typename Pair::Remote> manager(config(16, 2), value_sizes(8));
+    RemoteMetadata metadata{true};
+    {
+        std::unique_lock latch(metadata);
+        metadata.set_ownership(RemoteMetadata::Ownership::SHARED);
+        CHECK(metadata.is_valid());
+        CHECK(!metadata.is_row_locked());
+        CHECK(metadata.get_ownership() == RemoteMetadata::Ownership::SHARED);
+        CHECK(!metadata.is_promotion_registered()) << metadata.get_promotion_slot();
+    }
+    std::array<std::byte, 8> cxl{};
+    const auto candidate_key = key(0x5678);
+    CHECK(manager.try_promote(metadata, cxl.data(), candidate_key));
+    {
+        std::unique_lock latch(metadata);
+        auto* local = static_cast<std::byte*>(metadata.get_local_ptr());
+        CHECK(local != nullptr);
+        local[0] = std::byte{0x5a};
+        metadata.set_dirty();
+        CHECK(manager.demote_for_publication(metadata));
+        CHECK(cxl[0] == std::byte{0x5a});
+        manager.detach_for_delete(metadata);
+    }
+    CHECK_EQ(manager.resident_bytes(), 0);
+    CHECK_EQ(manager.occupied_slots(), 0);
 }
 
 void test_promotion_eligibility_and_minimal_stats() {
@@ -204,6 +235,23 @@ void test_scan_failure_rolls_back_claimed_victims() {
     manager.shutdown();
 }
 
+void test_hot_budget_evicts_clock_resident() {
+    Manager manager(config(8, 2, 2), value_sizes(8));
+    Metadata metadata{true};
+    give_sole_shared_ownership(metadata);
+    std::array<std::byte, 8> cxl{};
+    CHECK(manager.try_promote(metadata, cxl.data(), key(55)));
+    clear_reference(metadata);
+
+    CHECK(manager.try_reserve_hot_bytes(8));
+    CHECK(metadata.get_local_ptr() == nullptr);
+    CHECK(!metadata.is_promotion_registered());
+    CHECK_EQ(manager.occupied_slots(), 0);
+    CHECK_EQ(manager.resident_bytes(), 8);
+    manager.release_hot_bytes(8);
+    CHECK_EQ(manager.resident_bytes(), 0);
+}
+
 void test_concurrent_admissions_claim_disjoint_victims() {
     Manager manager(config(16, 4, 4), value_sizes(4, 8));
     std::array<Metadata, 4> residents{Metadata{true}, Metadata{true}, Metadata{true}, Metadata{true}};
@@ -297,9 +345,9 @@ void test_runtime_access_publication_and_delete_helpers() {
     std::array<std::byte, 8> cxl{};
     const uint64_t raw_key = 90;
 
-    star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0);
+    { std::unique_lock latch(metadata); star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0); }
     CHECK(metadata.get_local_ptr() == nullptr);
-    star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0);
+    { std::unique_lock latch(metadata); star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0); }
     CHECK(metadata.get_local_ptr() != nullptr);
     {
         std::unique_lock latch(metadata);
@@ -315,7 +363,7 @@ void test_runtime_access_publication_and_delete_helpers() {
     CHECK(!metadata.set_referenced());
     metadata.clear_referenced();
 
-    star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0);
+    { std::unique_lock latch(metadata); star::gradus_try_promote_access(context, random, metadata, cxl.data(), &raw_key, sizeof(raw_key), 0); }
     CHECK(metadata.get_local_ptr() == nullptr);
     {
         std::unique_lock latch(metadata);
@@ -326,7 +374,7 @@ void test_runtime_access_publication_and_delete_helpers() {
 
     Metadata remote_candidate{true};
     give_sole_shared_ownership(remote_candidate);
-    star::gradus_try_promote_access(context, random, remote_candidate, cxl.data(), &raw_key, sizeof(raw_key), 0);
+    { std::unique_lock latch(remote_candidate); star::gradus_try_promote_access(context, random, remote_candidate, cxl.data(), &raw_key, sizeof(raw_key), 0); }
     CHECK(remote_candidate.get_local_ptr() == nullptr);
     {
         std::unique_lock latch(remote_candidate);
@@ -343,10 +391,15 @@ int main(int argc, char** argv) {
     test_metadata_variant_support<star::GradusHotOccCold2PLMetadataLocal>();
     test_metadata_variant_support<star::GradusHot2PLCold2PLMetadataLocal>();
     test_metadata_variant_support<star::GradusHotWaitDie2PLCold2PLMetadataLocal>();
+    test_remote_metadata_promotion_support<star::GradusHotOccColdOccMetadataRemote>();
+    test_remote_metadata_promotion_support<star::GradusHotOccCold2PLMetadataRemote>();
+    test_remote_metadata_promotion_support<star::GradusHot2PLCold2PLMetadataRemote>();
+    test_remote_metadata_promotion_support<star::GradusHotWaitDie2PLCold2PLMetadataRemote>();
     test_promotion_eligibility_and_minimal_stats();
     test_publication_demotion_and_quarantine();
     test_bounded_clock_multi_victim_admission();
     test_scan_failure_rolls_back_claimed_victims();
+    test_hot_budget_evicts_clock_resident();
     test_concurrent_admissions_claim_disjoint_victims();
     test_delete_detaches_slot_synchronously();
     test_runtime_access_publication_and_delete_helpers();

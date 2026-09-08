@@ -555,7 +555,7 @@ class Coordinator {
         }
     }
 
-    template <class MetadataLocal, class Database, class Context>
+    template <class MetadataLocal, class MetadataRemote, class Database, class Context>
     void initPromotionRuntimeFor(Database& db, Context& context) {
         GradusPromotionValueSizes value_sizes{};
         const auto table_count = db.get_table_num_per_partition();
@@ -583,7 +583,8 @@ class Coordinator {
         config.max_slots = context.gradus_promotion_max_slots;
         config.clock_scan_limit = context.gradus_promotion_clock_scan_limit;
 
-        gradus_promotion_runtime = std::make_unique<GradusPromotionRuntime<MetadataLocal>>(config, value_sizes);
+        gradus_promotion_runtime =
+            std::make_unique<GradusPromotionRuntime<MetadataLocal, MetadataRemote>>(config, value_sizes);
         context.gradus_promotion_runtime = gradus_promotion_runtime->runtime();
         LOG(INFO) << "Gradus promotion runtime in Coordinator " << id << " initialized with "
                   << config.local_memory_bytes << " local bytes and " << config.max_slots << " CLOCK slots.";
@@ -594,13 +595,14 @@ class Coordinator {
             return;
         }
         if (context.protocol == "hot_occ-cold_occ") {
-            initPromotionRuntimeFor<GradusHotOccColdOccMetadataLocal>(db, context);
+            initPromotionRuntimeFor<GradusHotOccColdOccMetadataLocal, GradusHotOccColdOccMetadataRemote>(db, context);
         } else if (context.protocol == "hot_occ-cold_2pl") {
-            initPromotionRuntimeFor<GradusHotOccCold2PLMetadataLocal>(db, context);
+            initPromotionRuntimeFor<GradusHotOccCold2PLMetadataLocal, GradusHotOccCold2PLMetadataRemote>(db, context);
         } else if (context.protocol == "hot_2pl-cold_2pl") {
-            initPromotionRuntimeFor<GradusHot2PLCold2PLMetadataLocal>(db, context);
+            initPromotionRuntimeFor<GradusHot2PLCold2PLMetadataLocal, GradusHot2PLCold2PLMetadataRemote>(db, context);
         } else if (context.protocol == "hot_wait_die_2pl-cold_2pl") {
-            initPromotionRuntimeFor<GradusHotWaitDie2PLCold2PLMetadataLocal>(db, context);
+            initPromotionRuntimeFor<GradusHotWaitDie2PLCold2PLMetadataLocal,
+                                    GradusHotWaitDie2PLCold2PLMetadataRemote>(db, context);
         }
     }
 

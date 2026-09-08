@@ -351,7 +351,7 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         auto plan = choose_rebuild_plan(context, *shared_state, partitioner);
         const bool insert_only = can_insert_only(context, *shared_state, old_hotset, plan);
         if (!insert_only) {
-            release_local_removed_slots(context, *shared_state, plan);
+            release_local_removed_slots(context, db, *shared_state, old_hotset, plan);
             shared_state->barrier(context.coordinator_id, next_rebuild_epoch(),
                                   [this] { drain_samples_while_waiting(); });
         }
@@ -710,10 +710,19 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         }
     }
 
-    template <typename ContextType>
-    void release_local_removed_slots(const ContextType& context, GradusHotSharedState<HotMetadata>& shared_state,
-                                     const RebuildPlan& plan) const {
+    template <typename ContextType, typename DatabaseType>
+    void release_local_removed_slots(const ContextType& context, const DatabaseType& db,
+                                     GradusHotSharedState<HotMetadata>& shared_state,
+                                     GradusHotSet<HotMetadata>* old_hotset, const RebuildPlan& plan) const {
         for (const auto& candidate : plan.removed) {
+            if (old_hotset != nullptr) {
+                auto* old_entry = old_hotset->find(candidate.key);
+                if (old_entry != nullptr) {
+                    auto* table = db.find_table(candidate.key.table_id, candidate.partition_id);
+                    CHECK(table != nullptr);
+                    gradus_demote_hot_local_value<MetadataLocal>(context, *old_entry, table->value_size());
+                }
+            }
             CHECK(candidate.owner < shared_state.hosts());
             CHECK(candidate.slot < shared_state.metadata_capacity_value());
             if (candidate.owner == context.coordinator_id) {
@@ -753,7 +762,14 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         CHECK(old_hotset != nullptr);
         auto* old_entry = old_hotset->find(candidate.key);
         CHECK(old_entry != nullptr);
-        return new_hotset->insert(candidate.key, *old_entry);
+        if (!new_hotset->insert(candidate.key, *old_entry)) {
+            return false;
+        }
+        auto* new_entry = new_hotset->find(candidate.key);
+        CHECK(new_entry != nullptr);
+        new_entry->local_value = old_entry->local_value;
+        old_entry->local_value = nullptr;
+        return true;
     }
 
     void block_local_workers() {

@@ -1029,6 +1029,7 @@ template <class Database> class GradusHotOccColdOcc {
         CHECK(hot_entry != nullptr);
         CHECK(writeKey.get_write_lock_bit());
         CHECK(hot_entry->hot_metadata().is_row_locked());
+        gradus_demote_hot_local_value<GradusHotOccColdOccMetadataLocal>(context, *hot_entry, table->value_size());
         auto* data = hot_entry->value;
         CHECK(data != nullptr);
 
@@ -1081,7 +1082,13 @@ template <class Database> class GradusHotOccColdOcc {
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
             const void* row_data = nullptr;
-            table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
+            if (void* local_value = rmeta.get_local_ptr(); local_value != nullptr) {
+                std::memcpy(local_value, value, table->value_size());
+                rmeta.set_dirty();
+                row_data = local_value;
+            } else {
+                table->update(key, value, [&](const void*, const void* current_value) { row_data = current_value; });
+            }
             CHECK(row_data != nullptr);
             write_back_timer.end();
 

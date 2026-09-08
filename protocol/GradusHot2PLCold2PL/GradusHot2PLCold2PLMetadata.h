@@ -370,6 +370,7 @@ struct GradusHot2PLCold2PLMetadataLocal {
 
     void set_dirty() { atomic_word.fetch_or(DIRTY_MASK << DIRTY_OFFSET, release); }
     bool is_dirty() const { return (atomic_word.load(acquire) >> DIRTY_OFFSET) & DIRTY_MASK; }
+    void clear_dirty() { atomic_word.fetch_and(~(DIRTY_MASK << DIRTY_OFFSET), acq_rel); }
 
     bool set_referenced() {
         return (atomic_word.fetch_or(REFERENCED_MASK << REFERENCED_OFFSET, relaxed) >> REFERENCED_OFFSET)
@@ -477,7 +478,8 @@ struct GradusHot2PLCold2PLMetadataRemote {
     // RangeTag range_tag{RangeTag::NONE};
 
     GradusHot2PLCold2PLMetadataRemote(bool is_valid = true)
-        : atomic_word((static_cast<uint32_t>(is_valid) & IS_VALID_MASK) << IS_VALID_OFFSET){};
+        : atomic_word((static_cast<uint64_t>(is_valid) << IS_VALID_OFFSET)
+                      | (uint64_t{0x7fffffff} << 32)){};
 
     ///////////////////////////////////////////////////////////////////////////////
     // Lock
@@ -641,14 +643,40 @@ struct GradusHot2PLCold2PLMetadataRemote {
         }
     }
 
+    // Promotion state for remote cached rows.  The layout is independent from
+    // MetadataLocal; only this interface is shared with the promotion manager.
+    static constexpr uint32_t INVALID_PROMOTION_SLOT = 0x7fffffff;
+    void* get_local_ptr() const { return local_ptr; }
+    void publish_local_ptr(void* ptr, uint32_t slot_id) {
+        assert_write_latched(); CHECK(ptr != nullptr); CHECK(local_ptr == nullptr);
+        local_ptr = ptr;
+        auto expected = atomic_word.load(relaxed);
+        while (true) {
+            const auto desired = (expected & ~((uint64_t{0x7fffffff} << PROMOTION_SLOT_OFFSET)
+                                               | (uint64_t{1} << REFERENCED_OFFSET)))
+                                 | (uint64_t{slot_id} << PROMOTION_SLOT_OFFSET) | (uint64_t{1} << REFERENCED_OFFSET);
+            if (atomic_word.compare_exchange_weak(expected, desired, acq_rel, relaxed)) break;
+        }
+    }
+    void* clear_local_ptr() { assert_write_latched(); auto* ptr = local_ptr; local_ptr = nullptr; atomic_word.fetch_and(~(uint64_t{0x3} << DIRTY_OFFSET), acq_rel); return ptr; }
+    uint32_t get_promotion_slot() const { return static_cast<uint32_t>((atomic_word.load(acquire) >> PROMOTION_SLOT_OFFSET) & 0x7fffffff); }
+    void clear_promotion_slot(uint32_t expected) { assert_write_latched(); CHECK(get_promotion_slot() == expected); atomic_word.fetch_or(uint64_t{0x7fffffff} << PROMOTION_SLOT_OFFSET, acq_rel); }
+    bool is_promotion_registered() const { return get_promotion_slot() != INVALID_PROMOTION_SLOT; }
+    bool is_dirty() const { return (atomic_word.load(acquire) >> DIRTY_OFFSET) & 1; }
+    void set_dirty() { atomic_word.fetch_or(uint64_t{1} << DIRTY_OFFSET, release); }
+    void clear_dirty() { atomic_word.fetch_and(~(uint64_t{1} << DIRTY_OFFSET), acq_rel); }
+    bool set_referenced() { return (atomic_word.fetch_or(uint64_t{1} << REFERENCED_OFFSET, relaxed) >> REFERENCED_OFFSET) & 1; }
+    bool clear_referenced() { return (atomic_word.fetch_and(~(uint64_t{1} << REFERENCED_OFFSET), relaxed) >> REFERENCED_OFFSET) & 1; }
+
   private:
     // bit 13 - 13: latch
     // bit 12 - 5: RWLock-like row lock
     // bit 4 - 4: is_valid
     // bit 3 - 2: state (00: Growing, 01: Shrink for shared, 10: Shrink for exclusive)
     // bit 1 - 0: ownership (00: none, 01: shared, 10: exclusive)
-    std::atomic_uint32_t atomic_word;
+    std::atomic_uint64_t atomic_word;
     GradusHot2PLCold2PLTSWord ts_word;
+    void* local_ptr{nullptr};
 
     static constexpr auto& acquire = std::memory_order_acquire;
     static constexpr auto& release = std::memory_order_release;
@@ -656,18 +684,21 @@ struct GradusHot2PLCold2PLMetadataRemote {
     static constexpr auto& relaxed = std::memory_order_relaxed;
 
     static constexpr uint32_t LATCH_OFFSET = 13;
-    static constexpr uint32_t LATCH_MASK = 0x01;
+    static constexpr uint64_t LATCH_MASK = 0x01;
     static constexpr uint32_t ROW_LOCK_OFFSET = 5;
-    static constexpr uint32_t ROW_LOCK_MASK = 0xff;
+    static constexpr uint64_t ROW_LOCK_MASK = 0xff;
     static constexpr uint32_t IS_VALID_OFFSET = 4;
-    static constexpr uint32_t IS_VALID_MASK = 0x01;
+    static constexpr uint64_t IS_VALID_MASK = 0x01;
     static constexpr uint32_t STATE_OFFSET = 2;
-    static constexpr uint32_t STATE_MASK = 0x03;
+    static constexpr uint64_t STATE_MASK = 0x03;
     static constexpr uint32_t OWNERSHIP_OFFSET = 0;
-    static constexpr uint32_t OWNERSHIP_MASK = 0x03;
+    static constexpr uint64_t OWNERSHIP_MASK = 0x03;
+    static constexpr uint32_t PROMOTION_SLOT_OFFSET = 32;
+    static constexpr uint32_t REFERENCED_OFFSET = 31;
+    static constexpr uint32_t DIRTY_OFFSET = 30;
 
-    static constexpr uint32_t ROW_WRITTER_BIT = 0x80;
-    static constexpr uint32_t ROW_READER_MASK = 0x7f;
+    static constexpr uint64_t ROW_WRITTER_BIT = 0x80;
+    static constexpr uint64_t ROW_READER_MASK = 0x7f;
 
     void assert_write_latched() const {
         CHECK((atomic_word.load(acquire) & (LATCH_MASK << LATCH_OFFSET)) != 0)
@@ -688,5 +719,13 @@ struct GradusHot2PLCold2PLMetadataRemote {
             << "cannot edit ownership of locked metadata";
     }
 };
+
+template <typename Metadata> struct GradusPromotionMetadataPair;
+template <> struct GradusPromotionMetadataPair<GradusHot2PLCold2PLMetadataLocal> {
+    using Local = GradusHot2PLCold2PLMetadataLocal;
+    using Remote = GradusHot2PLCold2PLMetadataRemote;
+};
+template <> struct GradusPromotionMetadataPair<GradusHot2PLCold2PLMetadataRemote>
+    : GradusPromotionMetadataPair<GradusHot2PLCold2PLMetadataLocal> {};
 
 } // namespace star

@@ -115,7 +115,11 @@ class GradusHot2PLCold2PLMessageHandler {
             return;
         }
 
-        gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
+        if (write_lock) {
+            gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
+        } else {
+            gradus_sync_for_shared_ownership(txn->gradus_promotion_runtime, lmeta);
+        }
 
         uint64_t tid = lmeta.load_tid();
         uint64_t cxl_value_offset = cxl_pointer_to_offset(ldata);
@@ -1166,8 +1170,10 @@ class GradusHot2PLCold2PLMessageHandler {
         }
         if (rmeta.get_ownership() >= GradusHot2PLCold2PLMetadataRemote::Ownership::EXCLUSIVE) {
             if (shared) {
+                gradus_sync_for_shared_ownership(txn->gradus_promotion_runtime, rmeta);
                 rmeta.set_ownership(GradusHot2PLCold2PLMetadataRemote::Ownership::SHARED);
             } else {
+                gradus_demote_for_publication(txn->gradus_promotion_runtime, rmeta);
                 rmeta.set_ownership(GradusHot2PLCold2PLMetadataRemote::Ownership::NONE);
                 GradusHelper::clflush(rdata, value_size);
             }
@@ -1181,6 +1187,7 @@ class GradusHot2PLCold2PLMessageHandler {
             if (shared) {
                 rmeta.set_ownership(GradusHot2PLCold2PLMetadataRemote::Ownership::SHARED);
             } else {
+                gradus_demote_for_publication(txn->gradus_promotion_runtime, rmeta);
                 rmeta.set_ownership(GradusHot2PLCold2PLMetadataRemote::Ownership::NONE);
                 GradusHelper::clflush(rdata, value_size);
             }
@@ -1291,6 +1298,9 @@ class GradusHot2PLCold2PLMessageHandler {
             readKey.set_read_lock_bit();
         } else {
             if (success) {
+                // The invalidation succeeded: this host is losing ownership,
+                // so its local promotion copy must no longer be used.
+                gradus_demote_for_publication(txn->gradus_promotion_runtime, lmeta);
                 lmeta.reset_ownership(source_node_id);
             }
 

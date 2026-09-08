@@ -309,6 +309,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
         handled = true;
 
         auto& read_key = txn.readSet[key_offset];
+        const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
         auto& hot_meta = hot_entry->hot_metadata();
 
         std::unique_lock hot_latch(hot_meta);
@@ -334,12 +335,20 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
             return false;
         }
 
-        if (!hot_meta.has_ownership(this->coordinator_id)) {
+        const bool had_ownership = hot_meta.has_ownership(this->coordinator_id);
+        if (!had_ownership) {
+            gradus_demote_hot_local_value<GradusHotOccColdOccMetadataLocal>(context, *hot_entry, value_size);
             GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
+        if (lock_for_write) {
+            gradus_demote_hot_local_value<GradusHotOccColdOccMetadataLocal>(context, *hot_entry, value_size);
+        } else {
+            gradus_try_promote_hot_local_value<GradusHotOccColdOccMetadataLocal>(context, *hot_entry, had_ownership,
+                                                context.gradus_promotion_sample_probability, random, data, value_size);
+        }
         const auto tid = hot_meta.load_tid();
-        std::memcpy(value, data, value_size);
+        std::memcpy(value, hot_entry->local_value != nullptr && !lock_for_write ? hot_entry->local_value : data, value_size);
 
         read_key.set_hot_entry(hot_entry);
         read_key.set_tid(tid);
@@ -387,11 +396,6 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
         }
         auto& lmeta = *static_cast<GradusHotOccColdOccMetadataLocal*>(meta);
 
-        if (!read_key.get_local_index_read_bit()) {
-            gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(),
-                                      table->tableID());
-        }
-
         std::unique_lock lg(lmeta);
         while (lmeta.is_row_locked()) {
             lg.unlock();
@@ -412,6 +416,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
             txn.set_abort_source(GradusHotOccColdOccAbortSource::OWNERSHIP);
             return false;
         }
+        gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(), table->tableID());
         const bool has_remote_ownership =
             lmeta.ownership_count() != 1 || !lmeta.has_ownership(this->coordinator_id);
         const bool lock_for_write = read_key.get_write_request_bit() || read_key.get_delete_request_bit();
@@ -548,17 +553,19 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                 return false;
             }
 
+            gradus_try_promote_access(context, random, rmeta, const_cast<void*>(src), key, table->key_size(), table_id);
+
             if (!lock_for_write && rmeta.get_ownership() >= GradusHotOccColdOccMetadataRemote::Ownership::SHARED) {
                 // if we have the ownership, and the ownership is at
                 // least SHARED, then read it locally
                 const auto tid = rmeta.load_tid();
-                std::memcpy(dest, src, size);
+                std::memcpy(dest, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
                 return true;
             } else if (lock_for_write && rmeta.get_ownership() == GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
                 const auto tid = rmeta.load_tid();
-                std::memcpy(dest, src, size);
+                std::memcpy(dest, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 return true;

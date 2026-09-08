@@ -342,18 +342,23 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
             return false;
         }
 
-        if (!hot_meta.has_ownership(this->coordinator_id)) {
+        const bool had_ownership = hot_meta.has_ownership(this->coordinator_id);
+        if (!had_ownership) {
+            gradus_demote_hot_local_value<GradusHotWaitDie2PLCold2PLMetadataLocal>(context, *hot_entry, value_size);
             GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
         if (lock_for_write) {
+            gradus_demote_hot_local_value<GradusHotWaitDie2PLCold2PLMetadataLocal>(context, *hot_entry, value_size);
             read_key.set_write_lock_bit();
         } else {
+            gradus_try_promote_hot_local_value<GradusHotWaitDie2PLCold2PLMetadataLocal>(context, *hot_entry, had_ownership,
+                                                context.gradus_promotion_sample_probability, random, data, value_size);
             read_key.set_read_lock_bit();
         }
 
         CHECK(read_key.get_value_slot() != nullptr) << "Hot 2PL read must bind a value pointer instead of copying.";
-        txn.bind_read_value(read_key, data, value_size);
+        txn.bind_read_value(read_key, hot_entry->local_value != nullptr && !lock_for_write ? hot_entry->local_value : data, value_size);
 
         read_key.set_hot_entry(hot_entry);
         read_key.set_tid(0);
@@ -413,9 +418,6 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
             return true;
         }
 
-        gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(),
-                                  table->tableID());
-
         std::unique_lock lg(lmeta);
         if (lock_for_write ? lmeta.is_row_locked() : lmeta.is_row_write_locked()) {
             txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
@@ -430,6 +432,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
             txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::OWNERSHIP);
             return false;
         }
+        gradus_try_promote_access(context, random, lmeta, const_cast<void*>(src), key, table->key_size(), table->tableID());
 
         if (lock_for_write) {
             auto coordinator_id = this->coordinator_id;
@@ -574,6 +577,8 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
                 return false;
             }
 
+            gradus_try_promote_access(context, random, rmeta, const_cast<void*>(src), key, table->key_size(), table_id);
+
             if (!lock_for_write && rmeta.get_ownership() >= GradusHotWaitDie2PLCold2PLMetadataRemote::Ownership::SHARED) {
                 // if we have the ownership, and the ownership is at
                 // least SHARED, then read it locally
@@ -584,7 +589,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, src, size);
+                txn.bind_read_value(read_key, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
                 txn.readSet[key_offset].set_read_lock_bit();
@@ -598,7 +603,7 @@ template <class Workload> class GradusHotWaitDie2PLCold2PLExecutor : public Exec
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read-for-update/delete must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, src, size);
+                txn.bind_read_value(read_key, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 read_key.set_write_lock_bit();

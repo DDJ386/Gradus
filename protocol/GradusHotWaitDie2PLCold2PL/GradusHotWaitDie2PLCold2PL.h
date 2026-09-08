@@ -895,6 +895,8 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
         CHECK(hot_entry != nullptr);
         CHECK(writeKey.get_write_lock_bit());
         CHECK(hot_entry->hot_metadata().is_row_locked());
+        gradus_demote_hot_local_value<GradusHotWaitDie2PLCold2PLMetadataLocal>(context, *hot_entry,
+                                                                              table->value_size());
         auto* data = hot_entry->value;
         CHECK(data != nullptr);
 
@@ -946,6 +948,9 @@ template <class Database> class GradusHotWaitDie2PLCold2PL {
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            if (rmeta.get_local_ptr() == value) {
+                rmeta.set_dirty();
+            }
             rmeta.store_tid(txn.commit_tid);
             rmeta.unlock_row();
             unlock_timer.end();

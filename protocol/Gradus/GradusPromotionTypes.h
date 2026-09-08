@@ -6,10 +6,13 @@
 
 namespace star {
 
-template <typename MetadataLocal> struct GradusPromotionSlot {
-    MetadataLocal* metadata{nullptr};
+enum class GradusPromotionSource : uint8_t { LOCAL, REMOTE };
+
+struct GradusPromotionSlot {
+    void* metadata{nullptr};
     void* cxl_value{nullptr};
     GradusHotKey key;
+    GradusPromotionSource source{GradusPromotionSource::LOCAL};
 
     bool occupied() const { return metadata != nullptr; }
 
@@ -17,6 +20,7 @@ template <typename MetadataLocal> struct GradusPromotionSlot {
         metadata = nullptr;
         cxl_value = nullptr;
         key = GradusHotKey();
+        source = GradusPromotionSource::LOCAL;
     }
 };
 
