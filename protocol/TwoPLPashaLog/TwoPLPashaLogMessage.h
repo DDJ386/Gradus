@@ -239,7 +239,7 @@ class TwoPLPashaLogMessageHandler {
         // search cxl table and get the data
         TwoPLPashaSharedDataSCC* cached_scc_data = nullptr;
         char* migrated_row = twopl_pasha_log_global_helper->get_migrated_row(
-            table_id, partition_id, readKey.get_key(), false, &cached_scc_data);
+            table_id, partition_id, readKey.get_key(), table.key_size(), false, &cached_scc_data);
         if (migrated_row == nullptr) {
             txn->abort_lock = true;
         } else {
@@ -521,9 +521,8 @@ class TwoPLPashaLogMessageHandler {
             }
         };
 
-        CXLTableBase* target_cxl_table =
-            twopl_pasha_log_global_helper->get_cxl_table(table_id, partition_id);
-        target_cxl_table->scan(min_key, remote_scan_processor);
+        // PashaLog has no CXL table index; retry by requesting migration.
+        migration_required = true;
 
         if (migration_required == true) {
             // if race condition happens, we abort and try again later
@@ -632,9 +631,9 @@ class TwoPLPashaLogMessageHandler {
 
         // mark the placeholder as valid
         auto key = insertKey.get_key();
-        CXLTableBase* target_cxl_table =
-            twopl_pasha_log_global_helper->get_cxl_table(table_id, partition_id);
-        char* cxl_row = reinterpret_cast<char*>(target_cxl_table->search(key));
+        char* cxl_row = twopl_pasha_log_global_helper->get_migrated_row(
+            table_id, partition_id, key, table.key_size(), false);
+        DCHECK(cxl_row != nullptr);
         TwoPLPashaLogHelper::remote_modify_tuple_valid_bit(cxl_row, true);
 
         // record it locally

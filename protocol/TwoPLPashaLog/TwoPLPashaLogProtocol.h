@@ -108,7 +108,7 @@ template <class Database> class TwoPLPashaLog {
 
                         if (this->context.model_cxl_search_overhead == true) {
                             twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                                cached_row, tableId, partitionId, readKey.get_key());
+                                cached_row, tableId, partitionId, readKey.get_key(), table->key_size());
                         }
 
                         TwoPLPashaLogHelper::read_lock_release(
@@ -131,7 +131,7 @@ template <class Database> class TwoPLPashaLog {
 
                         if (this->context.model_cxl_search_overhead == true) {
                             twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                                cached_row, tableId, partitionId, readKey.get_key());
+                                cached_row, tableId, partitionId, readKey.get_key(), table->key_size());
                         }
 
                         TwoPLPashaLogHelper::write_lock_release(
@@ -294,7 +294,7 @@ template <class Database> class TwoPLPashaLog {
                         // model CXL search overhead
                         if (this->context.model_cxl_search_overhead == true) {
                             twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                                cached_row, tableId, partitionId, readKey.get_key());
+                                cached_row, tableId, partitionId, readKey.get_key(), table->key_size());
                         }
 
                         TwoPLPashaLogHelper::read_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
@@ -315,7 +315,7 @@ template <class Database> class TwoPLPashaLog {
                         // model CXL search overhead
                         if (this->context.model_cxl_search_overhead == true) {
                             twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                                cached_row, tableId, partitionId, readKey.get_key());
+                                cached_row, tableId, partitionId, readKey.get_key(), table->key_size());
                         }
 
                         TwoPLPashaLogHelper::write_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
@@ -677,7 +677,7 @@ template <class Database> class TwoPLPashaLog {
                     // model CXL search overhead
                     if (this->context.model_cxl_search_overhead == true) {
                         twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                            cached_row, tableId, partitionId, writeKey.get_key());
+                            cached_row, tableId, partitionId, writeKey.get_key(), table->key_size());
                     }
 
                     twopl_pasha_log_global_helper->update(cached_row, value, value_size);
@@ -839,7 +839,7 @@ template <class Database> class TwoPLPashaLog {
                     // model CXL search overhead
                     if (this->context.model_cxl_search_overhead == true) {
                         twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                            cached_row, tableId, partitionId, readKey.get_key());
+                            cached_row, tableId, partitionId, readKey.get_key(), table->key_size());
                     }
 
                     TwoPLPashaLogHelper::read_lock_release(*static_cast<MetaDataType*>(std::get<0>(cached_row)));
@@ -860,7 +860,7 @@ template <class Database> class TwoPLPashaLog {
                     // model CXL search overhead
                     if (this->context.model_cxl_search_overhead == true) {
                         twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                            cached_row, tableId, partitionId, readKey.get_key());
+                            cached_row, tableId, partitionId, readKey.get_key(), table->key_size());
                     }
 
                     uint64_t epoch_version = generate_epoch_version(tid, cur_global_epoch);
@@ -1032,7 +1032,7 @@ template <class Database> class TwoPLPashaLog {
             if (readKey.get_reference_counted() == true) {
                 DCHECK(partitioner.has_master_partition(partitionId) == false);
                 auto key = readKey.get_key();
-                twopl_pasha_log_global_helper->release_migrated_row(tableId, partitionId, key);
+                twopl_pasha_log_global_helper->release_migrated_row(tableId, partitionId, key, table->key_size());
             }
         }
 
@@ -1047,7 +1047,7 @@ template <class Database> class TwoPLPashaLog {
             if (insertKey.get_reference_counted() == true) {
                 if (partitioner.has_master_partition(partitionId)) {
                     auto key = insertKey.get_key();
-                    twopl_pasha_log_global_helper->release_migrated_row(tableId, partitionId, key);
+                    twopl_pasha_log_global_helper->release_migrated_row(tableId, partitionId, key, table->key_size());
                 } else {
                     char* inserted_cxl_row = insertKey.get_inserted_cxl_row();
                     DCHECK(inserted_cxl_row != nullptr);

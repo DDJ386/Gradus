@@ -35,10 +35,8 @@ class TwoPLPashaLogHelper {
     using MetaDataType = std::atomic<uint64_t>;
     struct MigratedRowRef { TwoPLPashaMetadataShared* metadata{nullptr}; TwoPLPashaSharedDataSCC* scc_data{nullptr}; };
 
-    TwoPLPashaLogHelper(std::size_t coordinator_id,
-                     Context context,
-                     std::vector<std::vector<CXLTableBase*>>& cxl_tbl_vecs)
-        : coordinator_id(coordinator_id), context(context), cxl_tbl_vecs(cxl_tbl_vecs) {}
+    TwoPLPashaLogHelper(std::size_t coordinator_id, Context context)
+        : coordinator_id(coordinator_id), context(context) {}
 
     void set_shared_log(TwoPLPashaLogSharedLog* log) { shared_log = log; }
 
@@ -47,8 +45,6 @@ class TwoPLPashaLogHelper {
             return;
         std::lock_guard<std::mutex> guard(local_index_mutex);
         replay_two_pl_pasha_log(shared_log, log_cursor, [this](const TwoPLPashaLogEntry& entry) {
-            if (entry.table_id >= cxl_tbl_vecs.size() || entry.partition_id >= cxl_tbl_vecs[entry.table_id].size())
-                return;
             void* metadata = entry.metadata_offset == 0 ? nullptr : cxl_offset_to_pointer(entry.metadata_offset);
             const auto* payload = reinterpret_cast<const char*>(cxl_offset_to_pointer(entry.payload_offset));
             LocalKey local_key{entry.table_id, entry.partition_id,
@@ -935,17 +931,14 @@ class TwoPLPashaLogHelper {
             ;
     }
 
-    CXLTableBase* get_cxl_table(std::size_t table_id, std::size_t partition_id) {
-        replay_shared_log();
-        return cxl_tbl_vecs[table_id][partition_id];
-    }
 
     // used for modelling the overhead of always go through the CXL indexes for
     // local search
     void model_cxl_search_overhead(const std::tuple<void*, void*>& row,
                                    std::size_t table_id,
                                    std::size_t partition_id,
-                                   const void* key) {
+                                   const void* key,
+                                   std::size_t key_size) {
         replay_shared_log();
         MetaDataType& meta = *static_cast<MetaDataType*>(std::get<0>(row));
         TwoPLPashaMetadataLocal* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
@@ -954,7 +947,7 @@ class TwoPLPashaLogHelper {
         if (lmeta->is_migrated == true) {
             // the tuple is migrated, so we should search through the CXL index
             LocalKey local_key{table_id, partition_id,
-                               std::string(reinterpret_cast<const char*>(key), sizeof(uint64_t))};
+                               std::string(reinterpret_cast<const char*>(key), key_size)};
             std::lock_guard<std::mutex> guard(local_index_mutex);
             auto it = local_index.find(local_key);
             DCHECK(it != local_index.end() && it->second.metadata != nullptr);
@@ -966,12 +959,9 @@ class TwoPLPashaLogHelper {
     char* get_migrated_row(std::size_t table_id,
                            std::size_t partition_id,
                            const void* key,
+                           std::size_t key_size,
                            bool inc_ref_cnt, TwoPLPashaSharedDataSCC** cached_scc_data = nullptr) {
         replay_shared_log();
-        // Pasha key types in the supported workloads are fixed-width and at
-        // most 256 bytes. Use the table schema so TPCC composite keys retain
-        // their full width.
-        const std::size_t key_size = cxl_tbl_vecs[table_id][partition_id]->key_size();
         LocalKey local_key{table_id, partition_id,
                            std::string(reinterpret_cast<const char*>(key), key_size)};
         MigratedRowRef ref;
@@ -1010,9 +1000,11 @@ class TwoPLPashaLogHelper {
     }
 
     // used for remote point queries
-    void release_migrated_row(std::size_t table_id, std::size_t partition_id, const void* key) {
+    void release_migrated_row(std::size_t table_id,
+                              std::size_t partition_id,
+                              const void* key,
+                              std::size_t key_size) {
         replay_shared_log();
-        const std::size_t key_size = cxl_tbl_vecs[table_id][partition_id]->key_size();
         LocalKey local_key{table_id, partition_id, std::string(reinterpret_cast<const char*>(key), key_size)};
         TwoPLPashaMetadataShared* smeta = nullptr;
         TwoPLPashaSharedDataSCC* scc_data = nullptr;
@@ -1044,9 +1036,11 @@ class TwoPLPashaLogHelper {
     }
 
     // used for remote point queries
-    bool remove_migrated_row(std::size_t table_id, std::size_t partition_id, const void* key) {
+    bool remove_migrated_row(std::size_t table_id,
+                             std::size_t partition_id,
+                             const void* key,
+                             std::size_t key_size) {
         replay_shared_log();
-        const std::size_t key_size = cxl_tbl_vecs[table_id][partition_id]->key_size();
         LocalKey local_key{table_id, partition_id, std::string(reinterpret_cast<const char*>(key), key_size)};
         std::lock_guard<std::mutex> guard(local_index_mutex);
         return local_index.erase(local_key) != 0;
@@ -1922,7 +1916,7 @@ class TwoPLPashaLogHelper {
             // remove the migrated row from the CXL index
             if (need_remove_from_cxl_index) {
                 bool remove_success =
-                    remove_migrated_row(table->tableID(), table->partitionID(), key);
+                    remove_migrated_row(table->tableID(), table->partitionID(), key, table->key_size());
                 DCHECK(remove_success == true);
             }
 
@@ -1952,7 +1946,6 @@ class TwoPLPashaLogHelper {
 
     Context context;
 
-    std::vector<std::vector<CXLTableBase*>>& cxl_tbl_vecs;
     TwoPLPashaLogSharedLog* shared_log = nullptr;
     uint64_t log_cursor = 0;
 

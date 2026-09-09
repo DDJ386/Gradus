@@ -46,12 +46,8 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
         : base_type(
             coordinator_id, id, db, context, worker_status, n_complete_workers, n_started_workers) {
         if (id == 0) {
-            // create or retrieve the CXL tables
-            std::vector<std::vector<CXLTableBase*>>& cxl_tbl_vecs =
-                db.create_or_retrieve_cxl_tables(context);
-
             // init helper
-            twopl_pasha_log_global_helper = new TwoPLPashaLogHelper(coordinator_id, context, cxl_tbl_vecs);
+            twopl_pasha_log_global_helper = new TwoPLPashaLogHelper(coordinator_id, context);
             DCHECK(twopl_pasha_log_global_helper != nullptr);
             pasha_log_global = init_two_pl_pasha_log_shared_log(coordinator_id);
             twopl_pasha_log_global_helper->set_shared_log(pasha_log_global);
@@ -148,7 +144,7 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
 
                 if (this->context.model_cxl_search_overhead == true) {
                     twopl_pasha_log_global_helper->model_cxl_search_overhead(
-                        row, table_id, partition_id, key);
+                        row, table_id, partition_id, key, table->key_size());
                 }
 
                 cached_local_row = row;
@@ -181,7 +177,7 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
                 // I am not the owner of the data
                 TwoPLPashaSharedDataSCC* cached_scc_data = nullptr;
                 char* migrated_row = twopl_pasha_log_global_helper->get_migrated_row(
-                    table_id, partition_id, key, true, &cached_scc_data);
+                    table_id, partition_id, key, table->key_size(), true, &cached_scc_data);
                 if (migrated_row != nullptr) {
                     remote = false;
 
@@ -471,9 +467,7 @@ class TwoPLPashaLogExecutor : public Executor<Workload, TwoPLPashaLog<typename W
                         }
                     };
 
-                    CXLTableBase* target_cxl_table =
-                        twopl_pasha_log_global_helper->get_cxl_table(table_id, partition_id);
-                    target_cxl_table->scan(min_key, remote_scan_processor);
+                    bool migration_required = true;
 
                     // we assume that every scan will return at least one value
                     // - similar to our assumption on point queries so if the
