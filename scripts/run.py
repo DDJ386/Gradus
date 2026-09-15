@@ -10,13 +10,13 @@ BASE_ARGS = {
     "log_path": "",
     "wal_group_commit_time": 0,
     "wal_group_commit_size": 0,
-    "time_to_run": 30,
-    "time_to_warmup": 20,
+    "time_to_run": 60,
+    "time_to_warmup": 40,
     "time_to_cooldown": 0,
-    "cxl_worker_group_size": 1,
+    "cxl_worker_group_size": 3,
     "cxl_trans_entry_size": 128,
     "cxl_trans_entry_num": 512,
-    "hw_cc_budget": 1024 * 1024 * 50,
+    "hw_cc_budget": 1024 * 1024 * 5,
     "pasha_move_out_budget_mode": "bytes",
     "pasha_record_budget": 524288,
     "debug": False,
@@ -46,7 +46,7 @@ BASE_MATRIX = {
         # (4, 4),
         # (8, 2),
         (8, 3),
-        # (8, 7),
+        # (12, 3),
     ],
     "gradus_hotset_sample_probability": [
         # 0.0,
@@ -54,8 +54,12 @@ BASE_MATRIX = {
         # 1.0,
     ],
     "gradus_promotion_sample_probability": [
-        # 0.0,
-        0.01,
+        0.0,
+        # 0.01,
+        # 0.1,
+        # 0.15,
+        # 0.25,
+        # 0.5,
     ],
     "gradus_promotion_local_memory_bytes": [
         1024 * 1024 * 64,
@@ -69,16 +73,17 @@ BASE_MATRIX = {
         # (262144, 524288, 2097152),
         # (524288, 1048576, 4194304),
         # (1048576, 2097152, 8388608),
-        (1048576, 2097152, 2097152, 2097152),
+        (3145728, 3145728, 2097152, 2097152),
+        # (3145728, 3145728, 1572864, 1572864),
     ],
     "protocol": [
         # "Sundial",
         # "hot_occ-cold_occ",
-        # "TwoPLPasha",
-        # "PashaLog",
+        "TwoPLPasha",
+        "PashaLog",
         # "hot_occ-cold_occ",
         # "hot_occ-cold_2pl",
-        "hot_2pl-cold_2pl",
+        # "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
     ],
@@ -99,7 +104,7 @@ BASE_YCSB_ARGS = {
     "partition_num": 24,
     "query_type": "rmw",
     "read_only_ratio": 0,
-    "cross_ratio": 100,
+    "cross_ratio": 90,
     "zipf_theta": 0.99,
     "num_key": 100000,
 }
@@ -129,10 +134,11 @@ YCSB_MATRIX = {
         0.99,
     ],
     "read_write_ratio": [
+        0,
         # 10,
         # 50,
         # 95,
-        100,
+        # 100,
     ],
     "num_key": [
         # 50000,
@@ -167,10 +173,10 @@ def run_experiment(runner, config: dict):
 
 
 def main():
-    # for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
-    #     run_experiment(run_tpcc, config)
-    for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
-        run_experiment(run_ycsb, config)
+    for config in iter_experiment_configs(BASE_TPCC_ARGS, TPCC_MATRIX):
+        run_experiment(run_tpcc, config)
+    # for config in iter_experiment_configs(BASE_YCSB_ARGS, YCSB_MATRIX):
+    #     run_experiment(run_ycsb, config)
 
 
 if __name__ == "__main__":

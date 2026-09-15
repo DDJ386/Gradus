@@ -177,6 +177,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                 // I am not the owner of the data
                 char* migrated_row =
                     twopl_pasha_global_helper->get_migrated_row(table_id, partition_id, key, true);
+                txn.record_cxl_table_lookup(migrated_row != nullptr);
                 if (migrated_row != nullptr) {
                     remote = false;
 
@@ -476,6 +477,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                     if (scan_results.size() == 0 && scan_success == false) {
                         migration_required = true;
                     }
+                    txn.record_cxl_table_lookup(!migration_required);
 
                     if (migration_required == true) {
                         DCHECK(scan_success == false);

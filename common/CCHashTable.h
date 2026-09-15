@@ -4,6 +4,8 @@
 #include "common/CXLMemory.h"
 
 #include <boost/interprocess/offset_ptr.hpp>
+#include <algorithm>
+#include <cstddef>
 #include <stdint.h>
 
 namespace star {
@@ -140,6 +142,25 @@ class CCHashTable {
         pthread_spinlock_t latch;
     };
 
+  public:
+    // Keep the up-front bucket arrays around half of the HWcc budget, leaving
+    // the rest for migrated rows, index nodes, and runtime allocations.
+    static uint64_t bucket_count_for_budget(uint64_t hw_cc_budget,
+                                            std::size_t table_count,
+                                            uint64_t already_used = 0,
+                                            uint64_t reserved_bytes = 0) {
+        const auto total_bucket_bytes = table_count * sizeof(CCBucket);
+        if (total_bucket_bytes == 0)
+            return 1;
+        const auto target_budget = hw_cc_budget / 2;
+        const auto accounted = already_used > target_budget - std::min(target_budget, reserved_bytes)
+                                   ? target_budget
+                                   : already_used + reserved_bytes;
+        const auto available = target_budget > accounted ? target_budget - accounted : 0;
+        return std::max<uint64_t>(1, available / total_bucket_bytes);
+    }
+
+  private:
     uint64_t hash(uint64_t key) { return (key ^ (key / bucket_cnt)) % bucket_cnt; }
 
     boost::interprocess::offset_ptr<CCBucket> buckets;

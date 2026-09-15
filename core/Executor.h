@@ -198,6 +198,10 @@ template <class Workload, class Protocol> class Executor : public Worker {
 
         context.global_ebr_meta->print_statistics();
 
+        // Transactions can retain buffers owned by worker-local pools. Destroy the
+        // final transaction before this thread's thread_local state is torn down.
+        transaction.reset();
+
         LOG(INFO) << "Executor " << id << " exits.";
     }
 
@@ -286,6 +290,7 @@ template <class Workload, class Protocol> class Executor : public Worker {
 
             ++message_stats[type];
             message_sizes[type] += message.size();
+            n_received_messages.fetch_add(1, std::memory_order_relaxed);
             ++size;
         }
         return size;

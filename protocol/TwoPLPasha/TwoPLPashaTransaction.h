@@ -136,6 +136,8 @@ class TwoPLPashaTransaction {
         distributed_transaction = false;
         access_count = 0;
         access_with_req_count = 0;
+        cxl_table_lookup_count = 0;
+        cxl_table_hit_count = 0;
         execution_phase = true;
         operation.clear();
         readSet.clear();
@@ -703,6 +705,8 @@ class TwoPLPashaTransaction {
     bool distributed_transaction;
     uint64_t access_count{0};
     uint64_t access_with_req_count{0};
+    uint64_t cxl_table_lookup_count{0};
+    uint64_t cxl_table_hit_count{0};
 
     void record_access(uint64_t count = 1) { access_count += count; }
 
@@ -716,6 +720,15 @@ class TwoPLPashaTransaction {
     uint64_t get_access_count() const { return access_count; }
 
     uint64_t get_access_with_req_count() const { return access_with_req_count; }
+
+    void record_cxl_table_lookup(bool hit) {
+        cxl_table_lookup_count++;
+        cxl_table_hit_count += hit;
+    }
+
+    uint64_t get_cxl_table_lookup_count() const { return cxl_table_lookup_count; }
+
+    uint64_t get_cxl_table_hit_count() const { return cxl_table_hit_count; }
     bool execution_phase;
 
     // table id, partition id, key_offset, key, value, local_index_read?, write_lock?,

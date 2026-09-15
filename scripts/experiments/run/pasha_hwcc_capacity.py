@@ -32,8 +32,11 @@ def base_args(capacity_mib: int, protocol: str, log_dir: str) -> dict:
     }
 
 
-def configurations(*, short: bool = False, workloads: set[str] | None = None):
+def configurations(*, short: bool = False, workloads: set[str] | None = None,
+                   capacity_filter: set[int] | None = None):
     capacities = (CAPACITY_MIB[0], CAPACITY_MIB[-1]) if short else CAPACITY_MIB
+    if capacity_filter is not None:
+        capacities = tuple(capacity for capacity in capacities if capacity in capacity_filter)
     workloads = workloads or {"tpcc", "ycsb_z07", "ycsb_z099"}
     for capacity_mib, (label, protocol), zipf in product(capacities, PROTOCOLS, YCSB_ZIPFS):
         workload = "ycsb_z07" if zipf == 0.7 else "ycsb_z099"
@@ -54,10 +57,13 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
 
 
 def run(repeat_count: int = 1, dry_run: bool = False, short: bool = False,
-        workloads: set[str] | None = None) -> None:
+        workloads: set[str] | None = None, capacities: set[int] | None = None) -> None:
     for repeat in range(1, repeat_count + 1):
-        for benchmark, args in configurations(short=short, workloads=workloads):
+        for benchmark, args in configurations(short=short, workloads=workloads,
+                                               capacity_filter=capacities):
             printable = {k: v for k, v in args.items() if k not in {"workload", "protocol_label", "hwcc_capacity_mib"}}
+            if repeat_count > 1:
+                printable["log_dir"] = f"{printable['log_dir']}/repeat-{repeat:03d}"
             print(f"[{repeat}/{repeat_count}] {benchmark} {args['protocol_label']} hwcc={args['hwcc_capacity_mib']} MiB")
             if dry_run:
                 print(printable)
@@ -72,10 +78,14 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--short", action="store_true")
     parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_z07", "ycsb_z099"))
+    parser.add_argument("--capacity", action="append", type=int, choices=CAPACITY_MIB,
+                        help="run only this HWcc capacity in MiB; repeat to select multiple")
     args = parser.parse_args()
     if args.repeat_count < 1:
         parser.error("--repeat-count must be positive")
-    run(args.repeat_count, args.dry_run, args.short, set(args.workload) if args.workload else None)
+    run(args.repeat_count, args.dry_run, args.short,
+        set(args.workload) if args.workload else None,
+        set(args.capacity) if args.capacity else None)
 
 
 if __name__ == "__main__":

@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from scripts.common import YCSB_LOG_FILE_RE
 from .common import (
+    ACCESS_RE,
     ABORT_RATE_RE,
     DISTRIBUTED_TRANSACTION_RE,
     FINAL_HOTSET_RE,
     LOCAL_PROCESS_RE,
     LOCAL_WORK_RE,
     MESSAGE_WAIT_RE,
+    PROMOTION_SUMMARY_RE,
     THROUGHPUT_RE,
 )
 
@@ -92,6 +94,15 @@ class YCSBRecord:
     persistence: float | None
     replication: float | None
     handle_request: float | None
+    promotion_count: int | None
+    promoted_bytes: int | None
+    demotion_count: int | None
+    demoted_bytes: int | None
+    local_value_accesses: int | None
+    cxl_value_accesses: int | None
+    access: int | None
+    access_with_req: int | None
+    access_with_req_rate: float | None
 
 
 def parse_log_file(log_file: Path) -> YCSBRecord | None:
@@ -145,6 +156,12 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
     distributed_transaction_rate = None
     final_hotset_size = None
     final_hotset_capacity = None
+    access = None
+    access_with_req = None
+    access_with_req_rate = None
+    promotion_stats = {field: None for field in (
+        "promotion_count", "promoted_bytes", "demotion_count", "demoted_bytes",
+        "local_value_accesses", "cxl_value_accesses")}
     timing_fields: dict[str, float | None] = {field: None for field in SUMMARY_TIMING_FIELDS}
 
     with log_file.open("r", errors="ignore") as handle:
@@ -175,6 +192,12 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
                     distributed_transaction = float(distributed_transaction_match.group("distributed_transaction"))
                     distributed_transaction_rate = float(distributed_transaction_match.group("distributed_transaction_rate"))
 
+                access_match = ACCESS_RE.search(line)
+                if access_match:
+                    access = int(access_match.group("access"))
+                    access_with_req = int(access_match.group("access_with_req"))
+                    access_with_req_rate = float(access_match.group("access_with_req_rate"))
+
                 for field, pattern in SUMMARY_TIMING_RE.items():
                     timing_match = pattern.search(line)
                     if timing_match:
@@ -185,6 +208,11 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
                 if final_hotset_match:
                     final_hotset_size = int(final_hotset_match.group("final_hotset_size"))
                     final_hotset_capacity = int(final_hotset_match.group("final_hotset_capacity"))
+
+            if "Gradus promotion summary:" in line:
+                promotion_match = PROMOTION_SUMMARY_RE.search(line)
+                if promotion_match:
+                    promotion_stats = {field: int(value) for field, value in promotion_match.groupdict().items()}
 
     if throughput is None or abort_rate is None:
         raise ValueError(f"{log_file}: missing final average commit or abort_rate summary")
@@ -242,6 +270,10 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
         persistence=timing_fields["persistence"],
         replication=timing_fields["replication"],
         handle_request=timing_fields["handle_request"],
+        **promotion_stats,
+        access=access,
+        access_with_req=access_with_req,
+        access_with_req_rate=access_with_req_rate,
     )
 
 

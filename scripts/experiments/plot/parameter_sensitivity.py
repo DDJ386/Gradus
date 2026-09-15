@@ -1,4 +1,4 @@
-"""Generate throughput and abort-rate figures for Gradus parameter sensitivity."""
+"""Generate throughput figures for Gradus parameter sensitivity."""
 
 import argparse
 import csv
@@ -8,7 +8,7 @@ from pathlib import Path
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 
 from scripts.experiments.run.parameter_sensitivity import SWEEPS, WORKLOADS, Sweep
-from scripts.plot.common import ABORT_FORMATTER, THROUGHPUT_FORMATTER
+from scripts.plot.common import THROUGHPUT_FORMATTER
 
 import matplotlib.pyplot as plt
 
@@ -79,10 +79,7 @@ def plot_sweep(rows: list[dict], output_dir: Path, workload: str, sweep: Sweep) 
     if not values:
         return
     x_values = list(range(len(values)))
-    for metric, ylabel, formatter in (
-        ("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),
-        ("abort_rate", "Abort rate", ABORT_FORMATTER),
-    ):
+    for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),):
         points = [by_value[float(value)] for value in values]
         if any(point.get(metric) in (None, "") for point in points):
             continue

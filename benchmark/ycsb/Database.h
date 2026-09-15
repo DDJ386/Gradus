@@ -251,6 +251,10 @@ class Database {
         std::size_t partitionNum = context.partition_num;
         std::size_t table_num_per_partition = get_table_num_per_partition();
         std::size_t total_table_num = table_num_per_partition * partitionNum;
+        const auto fixed_bytes = total_table_num * sizeof(boost::interprocess::offset_ptr<void>)
+                                 + partitionNum * sizeof(CCHashTable);
+        const auto bucket_cnt = CCHashTable::bucket_count_for_budget(
+            context.hw_cc_budget, partitionNum, HWcc->effective_usage(), fixed_bytes);
 
         cxl_tbl_vecs.resize(table_num_per_partition);
 
@@ -262,7 +266,7 @@ class Database {
             auto ycsb_cxl_hashtables = std::to_address(CXLHWccAllocator<CCHashTable>::allocate(partitionNum));
             for (int i = 0; i < partitionNum; i++) {
                 auto cxl_table = &ycsb_cxl_hashtables[i];
-                new (cxl_table) CCHashTable(cxl_hashtable_bkt_cnt);
+                new (cxl_table) CCHashTable(bucket_cnt);
                 cxl_table_ptrs[ycsbTableID * partitionNum + i] = reinterpret_cast<void*>(cxl_table);
                 cxl_tbl_vecs[ycsbTableID][i] =
                     new CXLTableHashMap<ycsb::key>(cxl_table, ycsbTableID, i, context);
@@ -379,8 +383,6 @@ class Database {
     std::atomic<uint64_t> global_total_commit{0};
 
   private:
-    static constexpr uint64_t cxl_hashtable_bkt_cnt = 50000;
-
     std::vector<ThreadPool*> threadpools;
     WALLogger* checkpoint_file_writer = nullptr;
 

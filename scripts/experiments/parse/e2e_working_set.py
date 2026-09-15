@@ -44,7 +44,7 @@ def records(paths):
         try:
             record = parse_tpcc_log(path)
             if record:
-                row = asdict(record); row.update(benchmark="tpcc", workload="tpcc", working_set_size=record.partition_num)
+                row = asdict(record); row.pop("abort_rate", None); row.update(benchmark="tpcc", workload="tpcc", working_set_size=record.partition_num)
                 yield row; continue
         except ValueError:
             pass
@@ -52,6 +52,7 @@ def records(paths):
             record = parse_ycsb_log(path)
             if record and record.num_key is not None:
                 row = asdict(record)
+                row.pop("abort_rate", None)
                 row.update(benchmark="ycsb", workload={100: "ycsb_r100", 95: "ycsb_r95", 50: "ycsb_r50_w50", 0: "ycsb_w100"}.get(record.read_write_ratio), working_set_size=record.num_key)
                 yield row
         except ValueError:
@@ -80,11 +81,8 @@ def aggregate(rows, workloads=None, short=False):
                "working_set_size": size, "observed_host_count": len(group), "expected_host_count": 8,
                "complete": len(group) == 8}
         throughput = [float(x["throughput"]) for x in group if x.get("throughput") is not None]
-        abort = [float(x["abort_rate"]) for x in group if x.get("abort_rate") is not None]
         if throughput:
             row["throughput"] = sum(throughput); row["throughput_host_stddev"] = math.sqrt(sum((x - sum(throughput) / len(throughput)) ** 2 for x in throughput) / len(throughput))
-        if abort:
-            row["abort_rate"] = sum(abort) / len(abort); row["abort_rate_host_stddev"] = math.sqrt(sum((x - row["abort_rate"]) ** 2 for x in abort) / len(abort))
         output.append(row)
     return output
 

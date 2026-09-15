@@ -474,7 +474,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
             }
 
             const auto tid = lmeta.load_tid();
-            std::memcpy(dest, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
+            std::memcpy(dest, gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
             read_key.set_meta(meta);
             read_key.set_tid(tid);
             return true;
@@ -486,7 +486,7 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
 
             // If this node has the read(or higher) ownership, read it locally
             const auto tid = lmeta.load_tid();
-            std::memcpy(dest, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
+            std::memcpy(dest, gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
             txn.readSet[key_offset].set_meta(meta);
             txn.readSet[key_offset].set_tid(tid);
 
@@ -559,13 +559,13 @@ template <class Workload> class GradusHotOccColdOccExecutor : public Executor<Wo
                 // if we have the ownership, and the ownership is at
                 // least SHARED, then read it locally
                 const auto tid = rmeta.load_tid();
-                std::memcpy(dest, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
+                std::memcpy(dest, gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
                 return true;
             } else if (lock_for_write && rmeta.get_ownership() == GradusHotOccColdOccMetadataRemote::Ownership::EXCLUSIVE) {
                 const auto tid = rmeta.load_tid();
-                std::memcpy(dest, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
+                std::memcpy(dest, gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 return true;

@@ -11,16 +11,15 @@ from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
 
 EXPERIMENT_LOG_DIR = "results/logs/ablation"
-SMALL_HCR_SIZE = 512
-LARGE_HCR_SIZE = 8388608
+# Ablation isolates feature contributions at one non-binding HCR capacity.
+# Capacity scarcity is evaluated separately by the HCR-capacity experiment.
+HCR_SIZE = 8388608
 PROMOTION_LOCAL_MEMORY_BYTES = 1024**3
 YCSB_WORKLOADS = (
-    ("ycsb_r50_small_hcr", 50, SMALL_HCR_SIZE),
-    ("ycsb_r50_large_hcr", 50, LARGE_HCR_SIZE),
-    ("ycsb_r95_small_hcr", 95, SMALL_HCR_SIZE),
-    ("ycsb_r95_large_hcr", 95, LARGE_HCR_SIZE),
+    ("ycsb_r50", 50, HCR_SIZE),
+    ("ycsb_r95", 95, HCR_SIZE),
 )
-TPCC_WORKLOADS = (("tpcc_small_hcr", SMALL_HCR_SIZE), ("tpcc_large_hcr", LARGE_HCR_SIZE))
+TPCC_WORKLOADS = (("tpcc", HCR_SIZE),)
 
 
 @dataclass(frozen=True)
@@ -36,22 +35,14 @@ class Variant:
 
 VARIANTS = (
     Variant("ownership", "Ownership", "hot_2pl-cold_2pl", 0.0, 0.0, 0, 1),
-    Variant("hotset", "+ Hotset", "hot_2pl-cold_2pl", 0.5, 0.0, 0, 1),
+    Variant("anycast", "+ Anycast", "hot_2pl-cold_2pl", 0.0, 0.0, 0, 3),
+    Variant("hotset", "+ Hotset", "hot_2pl-cold_2pl", 0.5, 0.0, 0, 3),
     Variant(
         "promotion",
         "+ Promotion",
         "hot_2pl-cold_2pl",
         0.5,
-        0.05,
-        PROMOTION_LOCAL_MEMORY_BYTES,
-        1,
-    ),
-    Variant(
-        "anycast",
-        "+ Anycast",
-        "hot_2pl-cold_2pl",
-        0.5,
-        0.05,
+        0.1,
         PROMOTION_LOCAL_MEMORY_BYTES,
         3,
     ),
@@ -102,11 +93,11 @@ def base_args(variant: Variant, hcr_size: int) -> dict:
 def configurations(*, short: bool = False, workloads: set[str] | None = None):
     selected = workloads or {*(name for name, _ in TPCC_WORKLOADS), *(name for name, _, _ in YCSB_WORKLOADS)}
     ycsb_workloads = (
-        (("ycsb_r50_large_hcr", 50, LARGE_HCR_SIZE),)
+        (("ycsb_r50", 50, HCR_SIZE),)
         if short
         else YCSB_WORKLOADS
     )
-    tpcc_workloads = (("tpcc_large_hcr", LARGE_HCR_SIZE),) if short else TPCC_WORKLOADS
+    tpcc_workloads = TPCC_WORKLOADS
     y_run, y_warm = (10, 5) if short else (60, 50)
     t_run, t_warm = (10, 5) if short else (40, 20)
 
@@ -153,10 +144,13 @@ def run(
     dry_run: bool = False,
     short: bool = False,
     workloads: set[str] | None = None,
+    variants: set[str] | None = None,
 ) -> None:
     metadata = {"workload", "variant_slug", "variant_label"}
     for repeat in range(1, repeat_count + 1):
         for benchmark, args in configurations(short=short, workloads=workloads):
+            if variants is not None and args["variant_slug"] not in variants:
+                continue
             runner_args = {key: value for key, value in args.items() if key not in metadata}
             runner_args["log_dir"] = (
                 f"{EXPERIMENT_LOG_DIR}/repeat-{repeat:03d}/{args['variant_slug']}"
@@ -181,13 +175,19 @@ def main() -> None:
     parser.add_argument(
         "--short",
         action="store_true",
-        help="run the large-HCR TPCC and YCSB 50R/50W cases for 10s/5s",
+        help="run the TPCC and YCSB 50R/50W cases for 10s/5s",
     )
     parser.add_argument(
         "--workload",
         action="append",
         choices=(*(name for name, _ in TPCC_WORKLOADS), *(name for name, _, _ in YCSB_WORKLOADS)),
         help="run only this workload; repeat the option to select multiple",
+    )
+    parser.add_argument(
+        "--variant",
+        action="append",
+        choices=tuple(variant.slug for variant in VARIANTS),
+        help="run only this variant; repeat the option to select multiple",
     )
     args = parser.parse_args()
     if args.repeat_count < 1:
@@ -197,6 +197,7 @@ def main() -> None:
         dry_run=args.dry_run,
         short=args.short,
         workloads=set(args.workload) if args.workload else None,
+        variants=set(args.variant) if args.variant else None,
     )
 
 

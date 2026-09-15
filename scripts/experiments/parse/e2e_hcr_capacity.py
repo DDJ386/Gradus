@@ -56,6 +56,7 @@ def records(paths):
             record = None
         if record is not None:
             row = asdict(record)
+            row.pop("abort_rate", None)
             row.update(benchmark="tpcc", workload="tpcc")
             yield row
             continue
@@ -65,6 +66,7 @@ def records(paths):
             record = None
         if record is not None:
             row = asdict(record)
+            row.pop("abort_rate", None)
             ratio = row["read_write_ratio"]
             row.update(benchmark="ycsb", workload={100: "ycsb_r100", 95: "ycsb_r95", 50: "ycsb_r50_w50", 0: "ycsb_w100"}.get(ratio, f"ycsb_rw{ratio}"))
             yield row
@@ -109,14 +111,10 @@ def aggregate(rows: list[dict], *, expected_only: bool = False,
                "hcr_capacity": capacity, "observed_host_count": len(group), "expected_host_count": 8,
                "complete": len(group) == 8}
         throughput = [float(item["throughput"]) for item in group if item.get("throughput") is not None]
-        abort = [float(item["abort_rate"]) for item in group if item.get("abort_rate") is not None]
         if throughput:
             row["throughput"] = sum(throughput)
             row["throughput_host_mean"] = sum(throughput) / len(throughput)
             row["throughput_host_stddev"] = math.sqrt(sum((x - row["throughput_host_mean"]) ** 2 for x in throughput) / len(throughput))
-        if abort:
-            row["abort_rate"] = sum(abort) / len(abort)
-            row["abort_rate_host_stddev"] = math.sqrt(sum((x - row["abort_rate"]) ** 2 for x in abort) / len(abort))
         output.append(row)
     return output
 

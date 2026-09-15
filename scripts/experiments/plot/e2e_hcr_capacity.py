@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
-from scripts.plot.common import ABORT_FORMATTER, THROUGHPUT_FORMATTER
+from scripts.plot.common import THROUGHPUT_FORMATTER
 import matplotlib.pyplot as plt
 
 
@@ -36,10 +36,7 @@ def plot(rows: list[dict], output_dir: Path) -> None:
             groups[row["workload"]].append(row)
     output_dir.mkdir(parents=True, exist_ok=True)
     for workload, group in sorted(groups.items()):
-        for metric, ylabel, formatter in (
-            ("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),
-            ("abort_rate", "Abort rate", ABORT_FORMATTER),
-        ):
+        for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),):
             fig, ax = plt.subplots(figsize=(5.4, 3.8), constrained_layout=True)
             for protocol in PROTOCOLS:
                 points = sorted(

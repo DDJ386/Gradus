@@ -2,16 +2,20 @@
 
 import argparse
 import csv
+import math
 import os
 from collections import defaultdict
 from pathlib import Path
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 import matplotlib.pyplot as plt
-from scripts.plot.common import ABORT_FORMATTER, THROUGHPUT_FORMATTER
+from matplotlib.ticker import MultipleLocator
+from scripts.plot.common import THROUGHPUT_FORMATTER
 
-CAPACITIES = (5, 10, 20, 40, 80, 120, 160, 200)
-STYLES = {"Pasha": ("#0072b2", "o"), "PashaLog": ("#d55e00", "s")}
+STYLES = {
+    "Pasha": ("#0072b2", "o", "Tigon"),
+    "PashaLog": ("#d55e00", "s", "Tigon+"),
+}
 
 
 def plot(input_path: Path, output_dir: Path):
@@ -23,14 +27,33 @@ def plot(input_path: Path, output_dir: Path):
             groups[row["workload"]].append(row)
     output_dir.mkdir(parents=True, exist_ok=True)
     for workload, group in sorted(groups.items()):
-        for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER), ("abort_rate", "Abort rate", ABORT_FORMATTER)):
+        # Use categorical x positions so capacities are evenly spaced and read
+        # from the largest capacity down to the smallest.
+        capacities = sorted({int(row["hwcc_capacity_mib"]) for row in group}, reverse=True)
+        x_positions = {capacity: index for index, capacity in enumerate(capacities)}
+        for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),):
             fig, ax = plt.subplots(figsize=(5.6, 3.8), constrained_layout=True)
-            for protocol, (color, marker) in STYLES.items():
-                points = sorted((int(r["hwcc_capacity_mib"]), float(r[metric])) for r in group if r["protocol_label"] == protocol and r.get(metric) not in (None, ""))
+            for protocol, (color, marker, label) in STYLES.items():
+                points = sorted(
+                    ((int(r["hwcc_capacity_mib"]), float(r[metric])) for r in group
+                     if r["protocol_label"] == protocol and r.get(metric) not in (None, "")),
+                    reverse=True,
+                )
                 if points:
-                    ax.plot([x for x, _ in points], [y for _, y in points], marker=marker, color=color, label=protocol)
-            ax.set_xscale("log", base=2); ax.set_xticks(CAPACITIES); ax.set_xticklabels([str(x) for x in CAPACITIES])
-            ax.set_xlabel("HWcc capacity (MiB)"); ax.set_ylabel(ylabel); ax.set_title(f"{workload}: {metric.replace('_', ' ')}"); ax.grid(axis="y")
+                    ax.plot(
+                        [x_positions[x] for x, _ in points],
+                        [y for _, y in points],
+                        marker=marker,
+                        color=color,
+                        label=label,
+                    )
+            ax.set_xticks(range(len(capacities)), [str(x) for x in capacities])
+            ax.set_xlabel("HWcc capacity (MiB)"); ax.set_ylabel(ylabel); ax.grid(axis="y")
+            y_values = [float(row[metric]) for row in group if row.get(metric) not in (None, "")]
+            tick_interval = 100_000
+            upper_limit = max(tick_interval, math.ceil(max(y_values, default=0) / tick_interval) * tick_interval + tick_interval)
+            ax.set_ylim(0, upper_limit)
+            ax.yaxis.set_major_locator(MultipleLocator(tick_interval))
             ax.yaxis.set_major_formatter(formatter); ax.legend(); fig.savefig(output_dir / f"{workload}_{metric}.pdf"); plt.close(fig)
 
 

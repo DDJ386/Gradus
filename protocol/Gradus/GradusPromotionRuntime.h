@@ -74,6 +74,19 @@ void* gradus_select_value_locked(MetadataLocal& metadata, void* cxl_value) {
 }
 
 template <typename MetadataLocal, typename Context>
+void* gradus_select_value_locked(const Context& context, MetadataLocal& metadata, void* cxl_value) {
+    void* local_value = metadata.get_local_ptr();
+    if (auto* manager = gradus_promotion_manager<MetadataLocal>(context); manager != nullptr) {
+        manager->record_value_access(local_value != nullptr);
+    }
+    if (local_value != nullptr) {
+        metadata.set_referenced();
+        return local_value;
+    }
+    return cxl_value;
+}
+
+template <typename MetadataLocal, typename Context>
 void gradus_demote_for_publication(const Context& context, MetadataLocal& metadata) {
     if (auto* manager = gradus_promotion_manager<MetadataLocal>(context); manager != nullptr) {
         manager->demote_for_publication(metadata);

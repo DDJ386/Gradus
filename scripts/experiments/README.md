@@ -7,6 +7,10 @@ three independent, module-runnable parts:
 - `scripts.experiments.parse`: parse completed logs and write CSV files;
 - `scripts.experiments.plot`: read parsed CSV files and generate figures.
 
+The complete implementation-aligned matrix is documented in
+[`PLAN.md`](PLAN.md). It defines Gradus-core versus the full design, entry-based
+HCR capacity units, and log-validity criteria for formal runs.
+
 Each concrete experiment is a named module kept in all three parts. For
 example, an experiment named `e2e_hcr_capacity` will eventually expose:
 
@@ -55,8 +59,8 @@ python3 -m scripts.experiments.plot.e2e_hcr_capacity
 ```
 
 The configuration-level CSV is written to
-`results/parsed/e2e_hcr_capacity/e2e_hcr_capacity.csv`; throughput and abort
-rate are emitted as separate PDFs under `results/figures/e2e_hcr_capacity/`.
+`results/parsed/e2e_hcr_capacity/e2e_hcr_capacity.csv`; throughput is emitted
+as a PDF under `results/figures/e2e_hcr_capacity/`.
 Run logs are isolated under `results/logs/e2e_hcr_capacity/`.
 
 For a reduced validation run, add `--short` to both run and parse. This keeps
@@ -71,6 +75,36 @@ python3 -m scripts.experiments.parse.e2e_hcr_capacity --short \
 python3 -m scripts.experiments.plot.e2e_hcr_capacity
 ```
 
+### TwoPLPasha HCR Metrics
+
+This focused experiment sweeps the global TwoPLPasha HCR resident-record
+budget over `512` through `8388608` records for TPCC and YCSB 50R/50W
+(Zipf 0.99). Formal runs use 120 seconds with a 100-second warmup and measure
+the final 20 seconds. The
+experiment reports the stable-window aggregate protocol message rate and
+the CXL table hit rate in one dual-axis PDF:
+
+```bash
+python3 -m scripts.experiments.run.twopl_pasha_hcr_metrics && \
+python3 -m scripts.experiments.parse.twopl_pasha_hcr_metrics && \
+python3 -m scripts.experiments.plot.twopl_pasha_hcr_metrics
+```
+
+The message rate is the sum across all eight hosts of protocol messages
+received per second during the post-warmup measurement window. Each cross-host
+message is counted once at its receiving worker. The CXL table hit rate is
+`hits / lookups`, weighted across hosts and covering remote point lookups and
+remote scans on the requesting host. Logs, CSVs, and the figure are written
+under the corresponding `twopl_pasha_hcr_metrics` directories in `results/`.
+Use `--short` on the run and parse stages to validate the two capacity
+endpoints, and use the same `--repeat-count`, `--workload`, and `--capacity`
+filters for both stages.
+
+Before treating a point as steady state, inspect its per-second log lines as
+well as the final summary. A stable hit rate does not by itself imply a stable
+message rate; large TPCC HCR configurations can continue changing after the
+resident set has warmed substantially.
+
 ### Working-Set Size
 
 Run the complete working-set matrix (TPCC partition sweep and all four YCSB
@@ -83,19 +117,21 @@ python3 -m scripts.experiments.plot.e2e_working_set
 ```
 
 The configuration-level CSV is written to
-`results/parsed/e2e_working_set/e2e_working_set.csv`; throughput and abort
-rate are emitted as separate PDFs under `results/figures/e2e_working_set/`.
+`results/parsed/e2e_working_set/e2e_working_set.csv`; throughput is emitted as
+a PDF under `results/figures/e2e_working_set/`.
 Run logs are isolated under `results/logs/e2e_working_set/`.
 
 ## Ablation Experiment
 
-The ablation matrix compares ownership alone, ownership with the hotset,
-ownership with the hotset and promotion, the complete design with message
-anycast, and Sundial. Gradus variants use `hot_2pl-cold_2pl` and the end-to-end
-topology. Promotion samples at 0.05 and has a 1 GiB per-host local-memory
-budget. The matrix covers TPCC, YCSB 50R/50W, and YCSB 95R/5W, each with small
-(512-record) and large (8,388,608-record) HCR capacities. All YCSB workloads
-use Zipf 0.99; TPCC uses the end-to-end 90/90 remote-ratio configuration.
+The ablation matrix compares ownership alone, ownership with message anycast,
+ownership with message anycast and the hotset, the complete design with
+promotion, and Sundial, in that order. Gradus variants use
+`hot_2pl-cold_2pl` and the end-to-end topology. Promotion samples at 0.1 and
+has a 1 GiB per-host local-memory budget. The matrix covers TPCC, YCSB 50R/50W,
+and YCSB 95R/5W at one non-binding 8,388,608-entry HCR capacity. HCR capacity
+scarcity is evaluated separately by the HCR-capacity experiment. All YCSB
+workloads use Zipf 0.99; TPCC uses the end-to-end 90/90 remote-ratio
+configuration.
 
 Run, parse, and plot one complete repetition with:
 
@@ -110,12 +146,14 @@ Logs are isolated by repetition and ablation variant under
 `ablation_runs.csv`, and the across-repetition `ablation.csv` under
 `results/parsed/ablation/`. A single grouped throughput bar chart is written to
 `results/figures/ablation/ablation_throughput.pdf`. Each workload is one group;
-bars are ordered Sundial, ownership, hotset, promotion, and anycast.
+bars are ordered ownership, ownership + anycast, ownership + anycast + hotset,
+ownership + anycast + hotset + promotion, and Sundial.
 
 Use the same `--repeat-count N` for the run and parse stages when collecting
 multiple repetitions. `--workload` may be repeated to select individual
-workloads. A reduced validation matrix keeps all five variants but only runs
-TPCC large HCR and YCSB 50R/50W large HCR at Zipf 0.99:
+workloads; `--variant` may be repeated to rerun selected variants. A reduced
+validation matrix keeps all five variants but only runs
+TPCC and YCSB 50R/50W at Zipf 0.99:
 
 ```bash
 python3 -m scripts.experiments.run.ablation --short
@@ -141,10 +179,41 @@ python3 -m scripts.experiments.parse.parameter_sensitivity && \
 python3 -m scripts.experiments.plot.parameter_sensitivity
 ```
 
+## Contention Sweep
+
+The contention sweep varies YCSB `cross_ratio` over `0, 10, 25, 50, 75, 100`
+for Ownership, Ownership + Anycast, and Ownership + Anycast + Hotset. It uses a
+fixed 2,097,152-entry HCR and a 50R/50W Zipf-0.99 workload.
+
+```bash
+python3 -m scripts.experiments.run.contention && \
+python3 -m scripts.experiments.parse.contention && \
+python3 -m scripts.experiments.plot.contention
+```
+
+Use `--short` on run and parse for the 0%/100% endpoints, or repeat
+`--cross-ratio` to select individual points.
+
+## Promotion Effectiveness
+
+The promotion experiment isolates locality by keeping cross-host access at 0%
+and sweeping YCSB Zipf theta over `0, 0.5, 0.7, 0.9, 0.99`. It compares the
+same Gradus configuration with promotion disabled and enabled. The parser also
+aggregates promotion/demotion traffic and local-versus-CXL value accesses.
+
+```bash
+python3 -m scripts.experiments.run.promotion_effectiveness && \
+python3 -m scripts.experiments.parse.promotion_effectiveness && \
+python3 -m scripts.experiments.plot.promotion_effectiveness
+```
+
+Use `--short` on run and parse for the uniform/0.99 endpoints. Figures report
+throughput and the measured local DRAM hit ratio; abort rate is not emitted.
+
 Logs are isolated by repetition, workload, and sweep under
 `results/logs/parameter_sensitivity/`. Parsing writes host-level, run-level,
 and across-repetition CSV files under
-`results/parsed/parameter_sensitivity/`. Throughput and abort-rate figures for
+`results/parsed/parameter_sensitivity/`. Throughput figures for
 each workload and sweep are written under
 `results/figures/parameter_sensitivity/`.
 
@@ -158,3 +227,6 @@ python3 -m scripts.experiments.run.parameter_sensitivity --short
 python3 -m scripts.experiments.parse.parameter_sensitivity --short
 python3 -m scripts.experiments.plot.parameter_sensitivity
 ```
+python3 -m scripts.experiments.run.pasha_hwcc_capacity && \
+python3 -m scripts.experiments.parse.pasha_hwcc_capacity && \
+python3 -m scripts.experiments.plot.pasha_hwcc_capacity

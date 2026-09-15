@@ -91,6 +91,7 @@ def host_records(expected):
             print(f"warning: unrecognized log filename: {path}")
             continue
         row = asdict(record)
+        row.pop("abort_rate", None)
         row.update(
             benchmark=benchmark,
             workload=args["workload"],
@@ -135,7 +136,6 @@ def aggregate_runs(rows: list[dict], expected) -> list[dict]:
         args = expected_groups[key]
         group = groups.get(key, [])
         throughput = [float(row["throughput"]) for row in group]
-        abort_rate = [float(row["abort_rate"]) for row in group]
         row = {
             "benchmark": benchmark,
             "workload": workload,
@@ -151,9 +151,6 @@ def aggregate_runs(rows: list[dict], expected) -> list[dict]:
         if throughput:
             row["throughput"] = sum(throughput)
             row["throughput_host_stddev"] = population_stddev(throughput)
-        if abort_rate:
-            row["abort_rate"] = sum(abort_rate) / len(abort_rate)
-            row["abort_rate_host_stddev"] = population_stddev(abort_rate)
         output.append(row)
     return output
 
@@ -184,7 +181,7 @@ def aggregate_repeats(run_rows: list[dict], repeat_count: int) -> list[dict]:
             "expected_repeat_count": repeat_count,
             "complete": len(complete_runs) == repeat_count,
         }
-        for metric in ("throughput", "abort_rate"):
+        for metric in ("throughput",):
             values = [float(item[metric]) for item in complete_runs if metric in item]
             if values:
                 row[metric] = sum(values) / len(values)

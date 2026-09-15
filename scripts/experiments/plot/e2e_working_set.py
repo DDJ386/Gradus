@@ -1,4 +1,4 @@
-"""Generate separate throughput and abort-rate PDFs for working-set sweeps."""
+"""Generate throughput PDFs for working-set sweeps."""
 
 import argparse
 import csv
@@ -8,7 +8,7 @@ from pathlib import Path
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 import matplotlib.pyplot as plt
-from scripts.plot.common import ABORT_FORMATTER, THROUGHPUT_FORMATTER
+from scripts.plot.common import THROUGHPUT_FORMATTER
 
 STYLES = {"Sundial": ("#009e73", "^"), "Tigon": ("#000000", "s"), "Gradus": ("#d55e00", "o")}
 
@@ -22,7 +22,7 @@ def plot(input_path: Path, output_dir: Path):
             groups[row["workload"]].append(row)
     output_dir.mkdir(parents=True, exist_ok=True)
     for workload, group in sorted(groups.items()):
-        for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER), ("abort_rate", "Abort rate", ABORT_FORMATTER)):
+        for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),):
             fig, ax = plt.subplots(figsize=(5.6, 3.8), constrained_layout=True)
             for protocol, (color, marker) in STYLES.items():
                 points = sorted((int(r["working_set_size"]), float(r[metric])) for r in group if r["protocol_label"] == protocol and r.get(metric) not in (None, ""))

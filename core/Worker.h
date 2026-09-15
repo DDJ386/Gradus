@@ -35,6 +35,13 @@ class Worker {
             n_access.fetch_add(txn.get_access_count());
             n_access_with_req.fetch_add(txn.get_access_with_req_count());
         }
+        if constexpr (requires {
+                          txn.get_cxl_table_lookup_count();
+                          txn.get_cxl_table_hit_count();
+                      }) {
+            n_cxl_table_lookups.fetch_add(txn.get_cxl_table_lookup_count());
+            n_cxl_table_hits.fetch_add(txn.get_cxl_table_hit_count());
+        }
     }
 
     template <class Transaction> void record_transaction_breakdown_stats(Transaction& txn) {
@@ -73,6 +80,7 @@ class Worker {
     std::atomic<uint64_t> last_window_commit_replication_time{0};
     std::atomic<uint64_t> last_window_handle_request_time{0};
     std::atomic<uint64_t> n_access{0}, n_access_with_req{0};
+    std::atomic<uint64_t> n_received_messages{0}, n_cxl_table_lookups{0}, n_cxl_table_hits{0};
 };
 
 } // namespace star

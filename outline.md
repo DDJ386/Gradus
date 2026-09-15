@@ -72,9 +72,9 @@ Workload: TPCC，YCSB（多种不同负载）
 ### 消融测试
 在不同情况读写以及偏斜情况下运行消融测试
 纯 ownership
-ownership + hotset
-ownership + hotset + promotion
-ownership + hotset + promotion + message anycast
+ownership + message anycast
+ownership + message anycast + hotset
+ownership + message anycast + hotset + promotion
 Sundial
 
 ### 参数敏感性测试

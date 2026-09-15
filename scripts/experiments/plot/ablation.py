@@ -21,20 +21,14 @@ VARIANT_STYLES = {
     "sundial": {"color": "#79706e", "hatch": "\\\\"},
 }
 WORKLOAD_ORDER = (
-    "tpcc_small_hcr",
-    "tpcc_large_hcr",
-    "ycsb_r50_small_hcr",
-    "ycsb_r50_large_hcr",
-    "ycsb_r95_small_hcr",
-    "ycsb_r95_large_hcr",
+    "tpcc",
+    "ycsb_r50",
+    "ycsb_r95",
 )
 WORKLOAD_LABELS = {
-    "tpcc_small_hcr": "TPCC\nSmall HCR",
-    "tpcc_large_hcr": "TPCC\nLarge HCR",
-    "ycsb_r50_small_hcr": "YCSB 50R/50W\nSmall HCR",
-    "ycsb_r50_large_hcr": "YCSB 50R/50W\nLarge HCR",
-    "ycsb_r95_small_hcr": "YCSB 95R/5W\nSmall HCR",
-    "ycsb_r95_large_hcr": "YCSB 95R/5W\nLarge HCR",
+    "tpcc": "TPCC",
+    "ycsb_r50": "YCSB 50R/50W",
+    "ycsb_r95": "YCSB 95R/5W",
 }
 
 
@@ -45,7 +39,7 @@ def load(path: Path) -> list[dict]:
 
 def plot(rows: list[dict], output_dir: Path) -> None:
     rows = [row for row in rows if row.get("complete", "True").lower() == "true"]
-    variant_order = ["sundial", *(variant.slug for variant in VARIANTS if variant.slug != "sundial")]
+    variant_order = [variant.slug for variant in VARIANTS]
     variant_labels = {variant.slug: variant.label for variant in VARIANTS}
     complete_keys = {(row["workload"], row["variant_slug"]) for row in rows}
     workloads = [

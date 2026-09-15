@@ -35,6 +35,8 @@ struct GradusPromotionStatsSnapshot {
     uint64_t promoted_bytes{0};
     uint64_t demotion_count{0};
     uint64_t demoted_bytes{0};
+    uint64_t local_value_accesses{0};
+    uint64_t cxl_value_accesses{0};
 };
 
 class GradusPromotionStats {
@@ -45,6 +47,8 @@ class GradusPromotionStats {
             promoted_bytes.load(std::memory_order_relaxed),
             demotion_count.load(std::memory_order_relaxed),
             demoted_bytes.load(std::memory_order_relaxed),
+            local_value_accesses.load(std::memory_order_relaxed),
+            cxl_value_accesses.load(std::memory_order_relaxed),
         };
     }
 
@@ -58,6 +62,10 @@ class GradusPromotionStats {
         demoted_bytes.fetch_add(bytes, std::memory_order_relaxed);
     }
 
+    void record_value_access(bool local) {
+        (local ? local_value_accesses : cxl_value_accesses).fetch_add(1, std::memory_order_relaxed);
+    }
+
   private:
     template <typename MetadataLocal, typename MetadataRemote> friend class GradusPromotionManager;
 
@@ -65,6 +73,8 @@ class GradusPromotionStats {
     std::atomic_uint64_t promoted_bytes{0};
     std::atomic_uint64_t demotion_count{0};
     std::atomic_uint64_t demoted_bytes{0};
+    std::atomic_uint64_t local_value_accesses{0};
+    std::atomic_uint64_t cxl_value_accesses{0};
 };
 
 template <typename MetadataLocal, typename MetadataRemote> class GradusPromotionManager {
@@ -85,6 +95,8 @@ template <typename MetadataLocal, typename MetadataRemote> class GradusPromotion
     }
 
     bool enabled() const { return config.local_memory_bytes > 0 && !slots.empty(); }
+
+    void record_value_access(bool local) { stats.record_value_access(local); }
 
     template <typename Metadata> bool try_promote(Metadata& metadata, void* cxl_value, const GradusHotKey& key) {
         std::unique_lock latch(metadata, std::try_to_lock);

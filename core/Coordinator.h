@@ -114,7 +114,8 @@ class Coordinator {
                  total_insert_prepare_time = 0, total_commit_prepare_time = 0, total_commit_work_time = 0,
                  total_commit_write_back_time = 0, total_commit_unlock_time = 0,
                  total_commit_persistence_time = 0, total_commit_replication_time = 0,
-                 total_handle_request_time = 0;
+                 total_handle_request_time = 0, total_received_messages = 0,
+                 total_cxl_table_lookups = 0, total_cxl_table_hits = 0;
         int count = 0;
 
         do {
@@ -136,7 +137,8 @@ class Coordinator {
             uint64_t window_commit_persistence_time = 0;
             uint64_t window_commit_replication_time = 0;
             uint64_t window_handle_request_time = 0;
-            uint64_t n_access = 0, n_access_with_req = 0;
+            uint64_t n_access = 0, n_access_with_req = 0, n_received_messages = 0,
+                     n_cxl_table_lookups = 0, n_cxl_table_hits = 0;
             uint64_t n_data_move_in = 0, n_data_move_out = 0;
             for (auto i = 0u; i < workers.size(); i++) {
                 auto* worker = workers[i].get();
@@ -219,6 +221,10 @@ class Coordinator {
 
                 n_access_with_req += worker->n_access_with_req.load();
                 worker->n_access_with_req.store(0);
+
+                n_received_messages += worker->n_received_messages.exchange(0);
+                n_cxl_table_lookups += worker->n_cxl_table_lookups.exchange(0);
+                n_cxl_table_hits += worker->n_cxl_table_hits.exchange(0);
             }
 
             n_data_move_out += num_data_move_out;
@@ -278,6 +284,9 @@ class Coordinator {
                       << distributed_transaction_rate << "%)"
                       << ", access: " << n_access << ", access_with_req: " << n_access_with_req << " ("
                       << access_with_req_rate << "%)"
+                      << ", received_messages: " << n_received_messages
+                      << ", cxl_table_lookups: " << n_cxl_table_lookups
+                      << ", cxl_table_hits: " << n_cxl_table_hits
                       << ", data_move_in: " << n_data_move_in << ", data_move_out: " << n_data_move_out;
             count++;
             if (count > warmup && count <= timeToRun - cooldown) {
@@ -292,6 +301,9 @@ class Coordinator {
                 total_distributed_transaction += n_distributed_transaction;
                 total_access += n_access;
                 total_access_with_req += n_access_with_req;
+                total_received_messages += n_received_messages;
+                total_cxl_table_lookups += n_cxl_table_lookups;
+                total_cxl_table_hits += n_cxl_table_hits;
                 total_data_move_in += n_data_move_in;
                 total_data_move_out += n_data_move_out;
                 total_txn_latency += window_txn_latency;
@@ -322,6 +334,10 @@ class Coordinator {
             total_commit == 0 ? 0.0 : 100.0 * total_distributed_transaction / total_commit;
         const auto total_access_with_req_rate =
             total_access == 0 ? 0.0 : 100.0 * total_access_with_req / total_access;
+        const auto received_messages_per_second =
+            count == 0 ? 0.0 : 1.0 * total_received_messages / count;
+        const auto cxl_table_hit_rate =
+            total_cxl_table_lookups == 0 ? 0.0 : 100.0 * total_cxl_table_hits / total_cxl_table_lookups;
         const auto total_avg_local_work_time =
             total_commit == 0 ? 0.0 : 1.0 * total_local_work_time / total_commit;
         const auto total_avg_local_process_time =
@@ -366,6 +382,9 @@ class Coordinator {
                       << distributed_transaction_rate << "%)"
                   << ", access: " << total_access << ", access_with_req: " << total_access_with_req << " ("
                   << total_access_with_req_rate << "%)"
+                  << ", received_messages_per_second: " << received_messages_per_second
+                  << ", cxl_table_lookups: " << total_cxl_table_lookups
+                  << ", cxl_table_hits: " << total_cxl_table_hits << " (" << cxl_table_hit_rate << "%)"
                   << ", data_move_in: " << total_data_move_in << ", data_move_out: " << total_data_move_out
                   << ", commit acquire_lock: " << total_avg_commit_acquire_lock_time << " us"
                   << ", commit read_validation: " << total_avg_read_validation_time << " us"
@@ -396,7 +415,9 @@ class Coordinator {
             LOG(INFO) << "Gradus promotion summary: promotion_count=" << promotion_stats.promotion_count
                       << " promoted_bytes=" << promotion_stats.promoted_bytes
                       << " demotion_count=" << promotion_stats.demotion_count
-                      << " demoted_bytes=" << promotion_stats.demoted_bytes;
+                      << " demoted_bytes=" << promotion_stats.demoted_bytes
+                      << " local_value_accesses=" << promotion_stats.local_value_accesses
+                      << " cxl_value_accesses=" << promotion_stats.cxl_value_accesses;
             context.gradus_promotion_runtime = nullptr;
         }
 

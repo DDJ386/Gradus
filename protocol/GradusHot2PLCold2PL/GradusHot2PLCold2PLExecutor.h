@@ -499,7 +499,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             CHECK(read_key.get_value_slot() != nullptr)
                 << "Cold 2PL read-for-update/delete must bind a value pointer instead of copying.";
             uint64_t tid = lmeta.load_tid();
-            txn.bind_read_value(read_key, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
+            txn.bind_read_value(read_key, gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
             read_key.set_meta(meta);
             read_key.set_tid(tid);
             read_key.set_write_lock_bit();
@@ -519,7 +519,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             CHECK(read_key.get_value_slot() != nullptr)
                 << "Cold 2PL read must bind a value pointer instead of copying.";
             uint64_t tid = lmeta.load_tid();
-            txn.bind_read_value(read_key, gradus_select_value_locked(lmeta, const_cast<void*>(src)), size);
+            txn.bind_read_value(read_key, gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
             txn.readSet[key_offset].set_meta(meta);
             txn.readSet[key_offset].set_tid(tid);
             txn.readSet[key_offset].set_read_lock_bit();
@@ -593,7 +593,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
+                txn.bind_read_value(read_key, gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
                 txn.readSet[key_offset].set_read_lock_bit();
@@ -607,7 +607,7 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read-for-update/delete must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, gradus_select_value_locked(rmeta, const_cast<void*>(src)), size);
+                txn.bind_read_value(read_key, gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 read_key.set_write_lock_bit();
