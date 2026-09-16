@@ -8,7 +8,7 @@ three independent, module-runnable parts:
 - `scripts.experiments.plot`: read parsed CSV files and generate figures.
 
 The complete implementation-aligned matrix is documented in
-[`PLAN.md`](PLAN.md). It defines Gradus-core versus the full design, entry-based
+[`PLAN.md`](PLAN.md). It defines Gradus-core versus the full design, byte-based
 HCR capacity units, and log-validity criteria for formal runs.
 
 Each concrete experiment is a named module kept in all three parts. For
@@ -64,8 +64,9 @@ as a PDF under `results/figures/e2e_hcr_capacity/`.
 Run logs are isolated under `results/logs/e2e_hcr_capacity/`.
 
 For a reduced validation run, add `--short` to both run and parse. This keeps
-all three protocols and TPCC/YCSB workflow but uses capacities `512` and
-`8388608` with 10 seconds total runtime and 5 seconds warmup:
+all three protocols and TPCC/YCSB workflow but uses capacities `0MB` and
+`30MB` with 10 seconds total runtime and 5 seconds warmup (Tigon is skipped at
+`0MB`):
 
 ```bash
 python3 -m scripts.experiments.run.e2e_hcr_capacity --short \
@@ -75,19 +76,21 @@ python3 -m scripts.experiments.parse.e2e_hcr_capacity --short \
 python3 -m scripts.experiments.plot.e2e_hcr_capacity
 ```
 
-### TwoPLPasha HCR Metrics
+### TwoPLPasha YCSB Key-Count Metrics
 
-This focused experiment sweeps the global TwoPLPasha HCR resident-record
-budget over `512` through `8388608` records for TPCC and YCSB 50R/50W
-(Zipf 0.99). Formal runs use 120 seconds with a 100-second warmup and measure
-the final 20 seconds. The
-experiment reports the stable-window aggregate protocol message rate and
-the CXL table hit rate in one dual-axis PDF:
+This focused experiment fixes the global TwoPLPasha HCR at 100 MiB using the
+byte-budget mode and sweeps YCSB over `50K`, `100K`, `200K`, `400K`, and
+`600K` keys. The workload is 50R/50W with Zipf 0.99 and 100% cross-host
+accesses. The same experiment also includes one fixed TPCC point with
+NewOrder/Payment remote ratios of 90/90. Formal runs use 120 seconds with a
+100-second warmup and measure the final 20 seconds. The experiment reports the
+stable-window aggregate protocol message rate and CXL table hit rate in one
+dual-axis PDF:
 
 ```bash
-python3 -m scripts.experiments.run.twopl_pasha_hcr_metrics && \
-python3 -m scripts.experiments.parse.twopl_pasha_hcr_metrics && \
-python3 -m scripts.experiments.plot.twopl_pasha_hcr_metrics
+python3 -m scripts.experiments.run.twopl_pasha_key_count_metrics && \
+python3 -m scripts.experiments.parse.twopl_pasha_key_count_metrics && \
+python3 -m scripts.experiments.plot.twopl_pasha_key_count_metrics
 ```
 
 The message rate is the sum across all eight hosts of protocol messages
@@ -95,15 +98,15 @@ received per second during the post-warmup measurement window. Each cross-host
 message is counted once at its receiving worker. The CXL table hit rate is
 `hits / lookups`, weighted across hosts and covering remote point lookups and
 remote scans on the requesting host. Logs, CSVs, and the figure are written
-under the corresponding `twopl_pasha_hcr_metrics` directories in `results/`.
-Use `--short` on the run and parse stages to validate the two capacity
-endpoints, and use the same `--repeat-count`, `--workload`, and `--capacity`
-filters for both stages.
+under the corresponding `twopl_pasha_key_count_metrics` directories in
+`results/`. Use `--short` on the run and parse stages to validate TPCC plus the
+50K and 600K YCSB endpoints. Use `--workload tpcc` or
+`--workload ycsb_r50` to select one workload, and use the same `--repeat-count`
+and repeatable `--key-count` filters for both stages.
 
 Before treating a point as steady state, inspect its per-second log lines as
 well as the final summary. A stable hit rate does not by itself imply a stable
-message rate; large TPCC HCR configurations can continue changing after the
-resident set has warmed substantially.
+message rate.
 
 ### Working-Set Size
 

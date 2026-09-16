@@ -5,7 +5,9 @@
 ## 1. 实验约定
 
 - E2E 协议：Sundial、Tigon（`PashaLog`）和 Gradus-core（`hot_2pl-cold_2pl`）。Gradus-core 包含 Ownership、Anycast 和 Hotset，但不启用 promotion；完整设计在消融实验中单独报告。
-- HCR 容量：当前实现按 record/entry 数配置（例如 512 到 8,388,608），不是直接按 MB 配置。结果同时报告 entry 数及估算字节容量，避免跨 workload 误读。
+- HCR 容量：实验矩阵按字节配置 `{0, 1, 5, 10, 20, 30}` MiB。启动
+  PashaLog/Gradus 时按 1:8 换算为 record budget；结果中的 `hcr_capacity`
+  和 `hcr_size_bytes` 均为字节。PashaLog（Tigon）跳过 0 MiB 配置。
 - 主要 workload：TPCC；YCSB 100R、95R/5W、50R/50W、100W。YCSB 默认 Zipf 0.99，TPCC 默认 NewOrder/Payment remote ratio 为 90/90。
 - 主要指标：aggregate commit throughput、average transaction latency、average message wait。实验 CSV 和图表不记录或绘制 abort rate；原始 host 日志仍保留运行时诊断信息。只有在增加消息时间戳埋点后，才报告 control-message P99；不能把 average message wait 直接称为 P99。
 - 正式运行建议 YCSB 60 s（warmup 50 s）、TPCC 40 s（warmup 30 s）；短测使用 10 s/5 s。
@@ -17,7 +19,7 @@
 
 问题：HCR/Hotset 容量受限时，Gradus 是否比现有方案更稳健？
 
-- 自变量：entry capacity `{512, 2048, 8192, 32768, 131072, 524288, 2097152, 8388608}`。
+- 自变量：HCR capacity `{0, 1, 5, 10, 20, 30}` MiB（结果字段以 bytes 表示）。
 - 对比：Sundial、Tigon、Gradus-core。
 - 指标：throughput 为主，average transaction latency 为辅。
 - 控制：同一 workload、拓扑和 transaction mix；对 Tigon 使用相同 record budget 语义。

@@ -9,7 +9,10 @@ from scripts.runners.run_ycsb import run_ycsb
 from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
 
-HCR_CAPACITIES = (512, 2048, 8192, 32768, 131072, 524288, 2097152, 8388608)
+# Public experiment capacities are bytes.  The Pasha/Gradus runners still take
+# record budgets, so ``base_args`` converts these values back to records.
+HCR_CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
+                  20 * 1024 * 1024, 30 * 1024 * 1024)
 PROTOCOLS = {
     "Sundial": "Sundial",
     "Tigon": "PashaLog",
@@ -20,15 +23,16 @@ EXPERIMENT_LOG_DIR = "results/logs/e2e_hcr_capacity"
 
 
 def base_args(capacity: int, protocol: str) -> dict:
+    record_capacity = capacity // 8
     return {
         "host_num": 8, "worker_num": 3, "partition_num": 24, "log_dir": EXPERIMENT_LOG_DIR,
         "log_path": "", "wal_group_commit_time": 0, "wal_group_commit_size": 0,
         "time_to_cooldown": 0, "cxl_worker_group_size": 1 if protocol == "Sundial" else 3,
         "cxl_trans_entry_size": 8192, "cxl_trans_entry_num": 512,
         "hw_cc_budget": 1024 * 1024 * 40, "pasha_move_out_budget_mode": "records",
-        "pasha_record_budget": capacity, "protocol": protocol,
+        "pasha_record_budget": record_capacity, "protocol": protocol,
         "gradus_hotset_sample_probability": 0.5, "gradus_hotset_window_ms": 5000,
-        "gradus_hotset_heap_capacity": 1048576, "gradus_hotset_size": capacity,
+        "gradus_hotset_heap_capacity": 1048576, "gradus_hotset_size": record_capacity,
         "gradus_hotset_sample_ring_capacity": 1048576, "gradus_hotset_sketch_width": 2097152,
         "gradus_hotset_sketch_depth": 8, "gradus_hotset_sample_decay_shift": 1,
         "gradus_hotset_reuse_difference_rate": 0.05, "gradus_promotion_sample_probability": 0.0,
@@ -46,9 +50,9 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
     workloads = workloads or {"tpcc", *(name for name, _ in YCSB_WORKLOADS)}
     candidate_workloads = (("ycsb_r50_w50", 50),) if short else YCSB_WORKLOADS
     ycsb_workloads = tuple(item for item in candidate_workloads if item[0] in workloads)
-    for capacity, (label, protocol), (workload, read_write_ratio) in product(
-        capacities, protocols, ycsb_workloads
-    ):
+    for capacity, (label, protocol), (workload, read_write_ratio) in product(capacities, protocols, ycsb_workloads):
+        if capacity == 0 and label == "Tigon":
+            continue
         args = base_args(capacity, protocol)
         args.update(query_type="rmw", read_only_ratio=0, read_write_ratio=read_write_ratio,
                     cross_ratio=100, zipf_theta=0.99, num_key=100000,
@@ -60,6 +64,8 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
     if "tpcc" not in workloads:
         return
     for capacity, (label, protocol) in product(capacities, protocols):
+        if capacity == 0 and label == "Tigon":
+            continue
         args = base_args(capacity, protocol)
         args.update(query_type="mixed", neworder_remote_ratio=90, payment_remote_ratio=90,
                     check_consistency=False, time_to_run=10 if short else 40,
@@ -73,7 +79,8 @@ def run(repeat_count: int = 1, dry_run: bool = False, short: bool = False,
     for repeat in range(1, repeat_count + 1):
         for benchmark, args in configurations(short=short, workloads=workloads):
             printable = {k: v for k, v in args.items() if k not in {"workload", "protocol_label", "hcr_capacity"}}
-            print(f"[{repeat}/{repeat_count}] {benchmark} {args['protocol_label']} hcr={args['hcr_capacity']}")
+            capacity_mb = args["hcr_capacity"] // (1024 * 1024)
+            print(f"[{repeat}/{repeat_count}] {benchmark} {args['protocol_label']} hcr={capacity_mb}MB")
             if dry_run:
                 print(printable)
                 continue

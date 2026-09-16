@@ -77,7 +77,10 @@ def normalize(row: dict) -> dict:
     row["protocol_label"] = PROTOCOL_LABELS.get(protocol, protocol)
     # The shared runner filename encodes ghs for every protocol but does not
     # encode pasha_record_budget; this experiment keeps both values equal.
-    row["hcr_capacity"] = row.get("gradus_hotset_size")
+    # Logs encode the Pasha/Gradus budget in records; expose the experiment's
+    # canonical byte-based capacity in both output fields.
+    row["hcr_capacity"] = int(row["gradus_hotset_size"]) * 8
+    row["hcr_size_bytes"] = row["hcr_capacity"]
     return row
 
 
@@ -108,7 +111,8 @@ def aggregate(rows: list[dict], *, expected_only: bool = False,
         benchmark, workload, protocol, capacity = key
         group = groups.get(key, [])
         row = {"benchmark": benchmark, "workload": workload, "protocol_label": protocol,
-               "hcr_capacity": capacity, "observed_host_count": len(group), "expected_host_count": 8,
+               "hcr_capacity": capacity, "hcr_size_bytes": capacity,
+               "observed_host_count": len(group), "expected_host_count": 8,
                "complete": len(group) == 8}
         throughput = [float(item["throughput"]) for item in group if item.get("throughput") is not None]
         if throughput:
@@ -132,7 +136,7 @@ def main() -> None:
     rows = [
         row for row in rows
         if row.get("protocol_label") in {"Sundial", "Tigon", "Gradus"}
-        and row.get("hcr_capacity") in {512, 2048, 8192, 32768, 131072, 524288, 2097152, 8388608}
+        and row.get("hcr_capacity") in set(HCR_CAPACITIES)
         and ((row.get("benchmark") == "tpcc" and row.get("neworder_ratio") == 90 and row.get("payment_ratio") == 90)
              or (row.get("benchmark") == "ycsb" and row.get("read_write_ratio") in {100, 95, 50, 0}))
     ]

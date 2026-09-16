@@ -11,7 +11,8 @@ from scripts.plot.common import THROUGHPUT_FORMATTER
 import matplotlib.pyplot as plt
 
 
-CAPACITIES = (512, 2048, 8192, 32768, 131072, 524288, 2097152, 8388608)
+CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
+              20 * 1024 * 1024, 30 * 1024 * 1024)
 PROTOCOLS = ("Sundial", "Tigon", "Gradus")
 WORKLOADS = ("tpcc", "ycsb_r100", "ycsb_r95", "ycsb_r50_w50", "ycsb_w100")
 PROTOCOL_STYLES = {
@@ -40,7 +41,7 @@ def plot(rows: list[dict], output_dir: Path) -> None:
             fig, ax = plt.subplots(figsize=(5.4, 3.8), constrained_layout=True)
             for protocol in PROTOCOLS:
                 points = sorted(
-                    (int(row["hcr_capacity"]), float(row[metric]))
+                    (int(row.get("hcr_size_bytes") or row["hcr_capacity"]), float(row[metric]))
                     for row in group
                     if row["protocol_label"] == protocol
                     and row.get("hcr_capacity") not in (None, "")
@@ -51,10 +52,10 @@ def plot(rows: list[dict], output_dir: Path) -> None:
                 style = PROTOCOL_STYLES[protocol]
                 ax.plot([x for x, _ in points], [y for _, y in points],
                         marker=style["marker"], color=style["color"], label=protocol)
-            ax.set_xscale("log", base=2)
             ax.set_xticks(CAPACITIES)
-            ax.set_xticklabels([str(value) for value in CAPACITIES], rotation=45, ha="right")
-            ax.set_xlabel("HCR capacity (records)")
+            ax.set_xticklabels([f"{value // (1024 * 1024)}MB" for value in CAPACITIES],
+                               rotation=45, ha="right")
+            ax.set_xlabel("HCR capacity")
             ax.grid(axis="y")
             ax.set_ylabel(ylabel)
             ax.yaxis.set_major_formatter(formatter)
