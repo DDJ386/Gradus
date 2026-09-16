@@ -1,5 +1,20 @@
 # Outline
 
+慎用加粗
+2.2具体讲一下是谁这么做（引用一下）
+Host A 改为 H_A
+Once this entry is published 句
+togging the locking bits in HCR
+access data via load/store instructions
+频繁访问的数据倾向于保留在HCR，
+2.2 更详细的讲一下tigon怎么做
+为什么要用 HWcc + SWcc 的方法，怎么做的
+2.3 将罗列改为自然段
+
+Naive Adaptation 合并，并引出两个问题。不说 Suboptimal Data Placement
+challenge 1 讲一下为什么直接将 metadata 放在 NCR 不行
+challenge 2 renaming
+challenge 3 修改，缩短
 ## Background and motivation
 
 ### 什么是 CXL
@@ -14,6 +29,9 @@
 现在已经有基于 CXL pod 的分布式数据库，它们的结构可以由 [图] 描述。总体来讲，它们将 CXL 作为一种 cross host sharing 的途径。数据经过 partition 被分为多个分区，并按照分区结果放到不同 host 上。当一个 host 需要访问另一个 host 的数据时，它会请求对方将数据迁移到 shared region 的 NCR 中，并且在 HCR 中创建条目以管理 NCR 中数据的 cache 一致性，随后这个 host 就可以直接访问 shared region 中的数据而无需额外的通信。通过这种方式，在提交时就无需与其他 host 进行通信，避免了传统分布式数据库中的 2PC。另外基于访问的时间局部性，之前访问过的元素在下一次访问时，有较大的可能仍停留在 shared region 中，从而可以在全程无需其他 host 协调的情况下完成访问。
 然而现有的研究仅仅只将 CXL 作为主机间的共享内存使用，而海量的非共享数据仍是存放在主机本地内存中，这与我们对基于 CXL 的分离式内存架构的设想是不相符的。在分离式内存架构中，计算节点往往只有很有限的 DRAM 资源，而数据主要存储在拥有大量存储的存储节点中。因此基于 CXL 的分离式内存架构应该是像 [图] 描述的那样，数据主要存放在 CXL 内存中，类似存储节点的功能，而计算节点本身只保留少量 DRAM 用于自身运行与数据缓存。
 
+
+近年来，基于CXL Pod的分布式数据库主要将CXL Pod用作高速的主机间共享基础设施，如图所示。在这些架构中，主数据按照传统的“无共享”模式在各台主机之间进行分区。当某台主机（例如主机A）需要访问由另一台主机（例如主机B）所拥有的数据时，主机B会将目标数据从本地DRAM迁移到CXL共享内存的非一致性区域（NCR），并在硬件一致性区域（HCR）中创建相应的控制元数据，以维护缓存一致性和并发控制。一旦该条目被发布，主机A即可通过内存级速度的原子操作直接访问并验证CXL内存中的共享数据，从而避免了进一步的主机间消息传递，并在事务提交时完全绕过了复杂的两阶段提交（2PC）网络协议。此外，由于时间局部性，先前访问过的数据往往会在多个事务中持续驻留在共享区域，使得后续访问无需任何主机间的协调即可完成。
+
 ### Drawbacks of Directly Applying Existing Solutions to the CXL Disaggregated Memory Architecture
 直观来讲有几种方式将现有的方案应用到 CXL 分离式内存架构上：
 1. 第一种是仍然按照现有方案将数据分区，分区后由于本地 DRAM 容量不足可能放不下，这时我们可以将 CXL 内存的一部分划分给 host 作为该 host 本地内存的扩展。这种方式解决了本地 DRAM 容量不足的问题，但是带来了新的问题。首先是数据冗余，对于那些原本就已经放在 CXL 扩展内存区域的数据，如果要将其分享给其他 host，就必须将其拷贝进 shared region。这时同一份数据同时在 CXL 的扩展内存区域和共享区域同时出现，造成大量冗余。另外，这样使用 CXL 进行内存扩展的方式只能机械地将数据随机摆放在本地内存或者 CXL 扩展内存，对于频繁访问的数据，如果它恰好被放在了 CXL 扩展内存区域，CXL 相对于本地 DRAM 的高延迟和低带宽就会显著拉低系统整体性能。
@@ -27,10 +45,38 @@
 
 ## Design
 ### Overview
-Sys 是一款基于 CXL pod 架构的内存 OLTP 数据库。与现有的 CXL pod 数据库不同，Sys 能够充分利用 CXL 的大容量以及共享特性，并将有限的 HCR 资源调配给频繁访问的数据，从而在 HCR 资源有限的情况下仍然能保持较高的吞吐。
-Sys 的架构如 [图] 所示，数据最初被放置在 CXL memory 上，并都被视为是冷数据，通过 ownership 机制进行访问。在运行时 Sys 会检测事务的访问模式以及热度，并将数据分为 cold、shared hot 和 non-shared hot 三部分。其中 shared hot 数据通过 hotset 机制访问，non-shared hot 则部分则会被迁移到 local DRAM。
+Figure X presents the overall architecture of Sys, an in-memory OLTP database tailored for CXL pod architectures. To navigate the tight capacity limits of Hardware Coherence Regions (HCR) while fully capitalizing on local memory performance, Sys decouples physical data placement from concurrency control through a temperature-aware dual-path sharing mechanism paired with access-driven data promotion. All primary data natively resides in CXL memory as cold data and is initially accessed via a lightweight, non-HCR Ownership protocol to conserve bounded HCR metadata. At runtime, Sys continuously monitors transaction access patterns: high-contention shared accesses are routed through an HCR-backed Hotset mechanism, while Non-shared Hot data alongside qualified Shared Hot data are dynamically promoted to host local DRAM to harness its superior latency and bandwidth advantages. By combining lightweight sharing paths with selective DRAM promotion, Sys sustains high transaction throughput under strict HCR resource constraints.
+Figure X presents the overall architecture of Sys, an in-memory OLTP database designed for CXL pod architectures that natively places all primary data in CXL memory. To navigate the strict capacity constraints of Hardware Coherence Regions (HCR) while fully capitalizing on the superior latency and bandwidth of local DRAM, Sys introduces a temperature-aware dual-path sharing mechanism paired with access-driven data promotion. Under this architecture, cold and low-contention data is accessed directly in CXL memory via a lightweight, non-HCR Ownership protocol to conserve bounded HCR resources, whereas high-contention shared accesses are routed through an HCR-backed Hotset mechanism. Concurrently, Sys continuously monitors access patterns to dynamically promote Non-shared Hot data and qualified Shared Hot data into host local DRAM to harness its performance advantages. Together, these mechanisms enable Sys to sustain high transaction throughput while operating within strict HCR resource limits.
+图 X 展示了 Sys 的整体架构。 作为一款专为 CXL pod 解耦内存架构设计的内存 OLTP 数据库，Sys 将所有主数据原生置于 CXL 内存中。针对硬件一致性区域（HCR）资源受限的瓶颈，并为了充分发挥本地内存的性能优势，Sys 将数据的并发共享控制与物理放置进行解耦，提出了温度感知的双路径共享机制（temperature-aware dual-path sharing）与访问驱动的数据 Promotion（access-driven data promotion）。在共享控制层面，占绝大多数的冷数据直接留在 CXL 内存中并经由轻量级的非 HCR Ownership 协议访问以避免 HCR Thrashing，仅将高争用的 Shared Hot 数据接入基于 HCR 的 Hotset 机制；在物理放置层面，Sys 在运行时实时监测访问热度，将 Non-shared Hot 数据以及满足条件的部分 Shared Hot 数据动态 Promotion 至宿主机本地 DRAM，以享受本地 DRAM 更低的访问延迟与更高的带宽，从而在有限的 HCR 资源约束下最大化系统吞吐。
+
+```
+func Access(key, mode)
+    st <- GetOwnership(key)
+    if ((mode == READ && st != NONE) || (mode == WRITE && st == WRITE))
+        AccessRow(key)
+    p <- GetPrimaryNode(key)
+    SendRequest(key, mode)
+
+func HandleReadRequest(key, req_node)
+    st <- Get
+```
+
 
 ### Ownership 机制
+为什么，怎么做，有什么优化
+
+1. Motivation & Core Principles（为什么 + 核心原则）：
+   - 点明为什么非 HCR 数据需要 Ownership 机制（避免消耗 HCR 元数据）。
+   - 明确 Read/Write Ownership 的不变性（Invariants）。
+
+2. Protocol Workflow（怎么做：协议流程）：
+   - Local Access Phase：本地命中直接执行。
+   - Directory Handling Phase：未命中时请求 Primary Node，详细说明 read_request_handler 和 write_request_handler。
+
+3. Optimization: Message Anycast（如何进一步加速：优化项）：
+    - Finding/Problem：传统的 1-to-1 Worker ID 绑定消息机制引发的队头阻塞（Head-of-line blocking）与延迟。
+    - Mechanism：Group Public Queue + Worker Private Queue 的多级分发机制。
+
 原则：ownership 分为 read ownership 和 write ownership，拥有 ownership 的 host 可以缓存对应的数据，拥有 write ownership 的 host 可以写入对应的数据。
 流程：
     read/write：尝试获取 read ownership，若没有 ownership，则向 primary node 发送请求。primary node 解决 ownership 冲突并将 ownership 赋予请求者。获取到对应 ownership 后方可继续执行 read/write 操作。
@@ -39,19 +85,29 @@ Sys 的架构如 [图] 所示，数据最初被放置在 CXL memory 上，并都
 
 ### hotset 机制
 整体流程：采样+周期性重建
-采样过程：类似 TinyLFU 和 Nap，worker 线程将需要采样的 key 插入一个环形缓冲区，maintenance 线程不断从缓冲区中取出数据并维护一个 top-k 集合。维护集合的方式为：先将数据通过 count-min sketch 获取其粗略的访问计数，随后维护一个最多 k 个元素的小顶堆。
+采样过程：类似 TinyLFU，worker 线程将需要采样的 key 插入一个环形缓冲区，maintenance 线程不断从缓冲区中取出数据并维护一个 top-k 集合。维护集合的方式为：先将数据通过 count-min sketch 获取其粗略的访问计数，随后维护一个最多 k 个元素的小顶堆。
 重建过程：
     1. 确定 hotset 集合：maintenance 线程将 top-k 集合拷贝进 SWcc 中的 buffer 并刷新 cache line，接着所有 host 上的 maintenance 线程经过一个同步点，确保所有 maintenance 线程都已经成功将 top-k 集合发布在 SWcc 中，随后 maintenance 线程扫描所有 buffer，合并相同元素并维护一个 top-m 的集合，这个集合即为新的 hotset。
     2. 构建 hotset：maintenance 线程首先将所有的 worker 阻塞在执行新事物之前，随后 maintenance 线程经过一个同步点确保所有 maintenance 线程都完成这一过程。随后 maintenance 线程根据 hotset 集合构建哈希表并初始化 metadata。完成后 maintenance 线程解除对 worker 线程的阻塞。
 
 ### 数据 promotion
-目标：仅把本机独占访问且近期有本地访问的数据放入 DRAM；维护开销小，并允许频率估计有误差。
+#### 为什么需要 Promotion
 
-实现采用 TinyLFU + CLOCK。对普通 local row read 以概率 `p` 采样；候选数据必须不在 hotset、仍在 CXL、metadata 有效且未加 row lock、无 pending 请求，并且本机拥有唯一 ownership。候选的本地访问频率记录在 Count-Min Sketch 中；远端访问单独记录，远端 sketch 非零时不准入。Sketch 按配置的周期右移衰减。
+Sys 将所有数据的 canonical copy 统一放在 CXL memory 中。这种设计消除了本地分区和共享副本之间的数据冗余，也使任意 host 都能直接访问同一个稳定地址，但它同时意味着大量本机访问仍会消耗 CXL 带宽并承受高于本地 DRAM 的访问延迟。尤其对于长期由同一 host 访问的 Non-shared Hot 数据，以及已经获得 read ownership、可在本机稳定读取的 Shared Hot 数据，反复访问 CXL 并没有必要。因此，Sys 使用数据 Promotion，在运行时为这些记录创建 host-local DRAM 副本，将后续 value access 从 CXL 转移到本地内存。
 
-每个 promotion slot 保存 metadata、CXL value 指针和 key；metadata 记录 DRAM 指针、slot、dirty 与 referenced 位。准入时按表的固定 value size 分配 DRAM，并以“频率/字节数”与 CLOCK victim 比较：只有候选密度更高才淘汰 victim。CLOCK 每次最多扫描 `clock_scan_limit` 个 slot；referenced 位提供二次机会，victim 还必须能 try-lock metadata，且有效、未加锁、无 pending、仍由本机独占。按字节预算原子预留空间，可一次淘汰多个 victim 后完成拷贝并发布 DRAM 指针。
+Promotion 的难点在于其收益并非无条件成立。相较于磁盘或远程网络，CXL 与本地 DRAM 的性能差距较小；访问采样、热度判断、内存分配、数据复制、地址选择和副本淘汰产生的开销，都可能抵消本地访问带来的收益。此外，DRAM 容量有限，频繁 promotion 和 demotion 会造成严重的数据搬移与缓存抖动；一旦记录的 ownership 发生变化，本地副本还必须在远端开始访问前完成同步或失效。设计目标因此是：以很低的在线开销识别具有持续本地复用的记录，在严格的 DRAM 预算内保存副本，并复用已有的 ownership 协议保证副本一致性，而不引入一套新的分布式一致性协议。
 
-访问 DRAM 副本会设置 referenced 位；若 ownership 即将发布给其他节点，先在 metadata latch 下将 dirty 数据回写 CXL、释放 DRAM，但暂不立即移除 slot。之后 CLOCK 扫描到 local pointer 为空的 slot 时清理它并复用。删除数据则直接 detach、释放副本并清理 slot；进程关闭时逐 slot demote 并回写 dirty 数据。
+#### 我们如何实现 Promotion
+
+Sys 保留 CXL 中的 canonical copy，不改变表中原有的 value pointer；Promotion 只额外分配一份 host-local DRAM copy。事务访问记录时，在 metadata latch 的保护下优先选择本地副本；若副本不存在，则直接访问 CXL value。因此，promotion 失败、DRAM 空间不足或副本被回收时，事务都可以自然回退到 CXL 路径。
+
+对于普通 cold record，Sys 使用概率采样与 metadata 中的 `referenced` bit 实现轻量级的两阶段准入。第一次采样命中只设置 `referenced`，后续采样再次观察到该位时才尝试 promotion，从而过滤偶发访问而不维护额外的频率统计结构。候选记录必须有效、未被 row lock、没有 pending ownership 操作、尚未拥有本地副本，并且当前 host 持有该记录的 read 或 exclusive ownership。准入成功后，系统将 CXL value 复制到 DRAM，并在 metadata 中发布 `local_ptr`、promotion slot、`dirty` 和 `referenced` 状态。之后对本地副本的访问会重新设置 `referenced`，供替换策略判断近期复用。
+
+每个 host 使用一个共享的 promotion manager 控制本地内存。管理器同时施加字节预算和 slot 数量限制，并采用有界 CLOCK 完成 cold record 的并发替换。每次准入最多扫描 `clock_scan_limit` 个 slot：近期被访问的副本会被清除 `referenced` 并获得一次 second chance；只有能够获取 metadata latch、当前未被事务使用且 ownership 仍然有效的记录才能成为 victim。若一个候选比单个 victim 更大，系统可以在一次准入中回收多个 victim；若有限扫描内无法获得足够空间，则撤销已经 claim 的 slot 并放弃本次 promotion，从而限制事务关键路径上的最坏管理开销。
+
+Promotion 与 ownership 生命周期协同维护一致性。本地写提交只修改 DRAM copy 并设置 `dirty`。当 exclusive ownership 转为 shared ownership 时，系统先将 dirty value 写回 CXL并清除 `dirty`，但保留本地副本供后续只读访问；若之后重新获得 exclusive ownership，该副本可以直接恢复为可写副本。当本机完全失去 ownership、CLOCK 淘汰该记录或记录被删除时，系统在必要时写回 dirty value，然后释放 DRAM copy。ownership 发布导致的 demotion 会暂时保留 slot 注册，使该记录不能立即被重新 promotion；后续 CLOCK 扫描再回收这一空 slot，以抑制 ownership 抖动引起的反复复制。
+
+Hotset record 采用更简单的只读 Promotion。读访问只有在本机已经持有对应 ownership 且通过概率采样时才创建本地副本；写或删除操作始终使用 CXL value，并在开始前直接释放本地副本，因此 hotset 副本不需要 `dirty` 或写回。Hotset 与 cold promotion 共享同一个 DRAM 字节预算，但 hotset 副本不占用 CLOCK slot；当预算不足时，管理器可以通过 CLOCK 回收 cold 副本为 hotset promotion 腾出空间。Hotset 周期性重建时，保留的 entry 转移其本地副本，被移除的 entry 则释放副本，以保证本地内存的所有权和生命周期明确。
 
 ### Transaction Execution
 #### read, write and range query
@@ -64,10 +120,23 @@ Sys 的架构如 [图] 所示，数据最初被放置在 CXL memory 上，并都
 方式：将多个 worker 合并为一个 group，每个 group 有一个 public queue，每个 worker 还有一个 private queue。sender 将 message 投入目标 worker 所在的 group queue 中；worker 在处理 message 时，依次扫描 public queue 和 private queue。在扫描 public queue 时，对于每一个扫描到的 message，检查自己是否可以处理，如果不能处理，则将 message 塞入能处理这个 message 的 worker 的 private queue 中。
 
 ## Evaluation
+
+在 evaluation 阶段，我们想要回答这样几个问题：
+1. 相比于传统方案，Sys 的在不同的硬件条件，端到端性能如何
+2. 相比于传统方案，Sys 的在不同的工作负载下，端到端性能如何
+3. 在 Sys 的多项优化中，每一项优化起了多大的作用（消融测试）
+4. Hotset switch 会对性能造成多大影响
+5. Sys 会产生哪些开销，以及如何平衡开销和性能
+
 ### 端到端性能测试
 Baseline: 调整后的 tigon，Sundial
 Workload: TPCC，YCSB（多种不同负载）
 横轴：HCR 容量 {record 数/memory size}
+#### Performance of improved baselines.
+我们分别在标准 TPC-C 和 两种不同读写比例的 YCSB 负载下测量了 Tigon 和 Tigon+ 的性能表现。如图所示，随着 HCR size 的减少，Tigon 在更早的地方出现明显的性能下降，这是由于 Tigon 将完整的 index 存放在 HCR 中，使得它更容易受到 HCR 容量上限的影响。在 HCR 容量充足的时候，改进后的 Tigon 仍然有着[xx]倍的优势，这则是因为优化后的 Tigon 通过 shared log 将 index 复制在了 host 本地，享受更快的访问速度。而在 HCR size 非常小的时候，Tigon+ 的性能会降到比 Tigon 更低，这是由于 Tigon+ 在频繁换入换出时需要频繁地读取 shared log 并调整 index。
+
+#### TPC-C performance
+
 
 ### 消融测试
 在不同情况读写以及偏斜情况下运行消融测试
@@ -77,6 +146,52 @@ ownership + message anycast + hotset
 ownership + message anycast + hotset + promotion
 Sundial
 
+Workload: tpcc small hcr, tpcc large hcr, ycsb r50 small hcr, ycsb r50 large hcr,  ycsb r100 small hcr, ycsb r100 large hcr
 ### 参数敏感性测试
 hotset：size、sample 概率
 promotion：size、sample 概率
+
+
+Motivation 意见
+2.2 指明讲的是谁
+Shared-Nothing 不要大写
+结构图补充一下协议流程
+2.3 不说 adaption，直接合并到 2.2 说这种 sharing 方式本身就会有 threshing 的问题
+2.3 扩展一下 threshing 导致的开销在哪（data copy，index 管理，节点间的协调），2.4 讲一下我们的 dual-path 是如何解决这些开销的。
+2.4 第一句，dual path   
+2.4 基于观察，使用 dual path，写完写一下 dual path 有什么好处。
+challenge 2：inter-Transaction 和 intral-Transaction
+Efficient Non-HCR Cold Data Sharing. 标题改一下
+段内小标题小写
+
+
+Design 意见
+3.2.1
+第一段可以简单点
+第二段把设计目标说清楚了，状态定义说清楚了，但是设计思路没说，导致后面看起来很突兀，为什么有下面这些小节？
+这句话因果关系不对：By guaranteeing that local data access occurs if and only if the host holds the appropriate owner-ship, Gradus ensures strict cache coherence at the tuple level：
+
+3.2.2
+这一节：缺少铺垫的先导细节：数据、元数据的摆放，owner是什么？owner和tuple的映射等等，导致后面直接说过程时，信息缺失：local metadata是什么？消息谁处理？工作线程？单独的线程？如果是工作线程，什么时机？
+很容易让人觉得没啥新的东西。
+the write owner downgrades its status to Read Ownership
+没什么需要额外注意的吗？直接就能downgrade？
+Stateless Execution & Anycast Foundation. 感觉可以和下一个小节merge到一起
+Upon processing an incoming message, a handler dispatches any necessary control requests and returns immediately without maintaining thread-local context or executing synchronous waiting cycles. 这句话不好理解。
+
+
+3.2.3
+可以配个图
+传统为什么要1on1？
+Scheduling bottlenecks，这个名词容易引起误解，host-level load smoothing？
+Priority Polling & Rationale：看local queue不是等自己的回复吗？什么时机poll，这些都是设计部分，不能缺
+
+3.3
+叙述方法：两条独立的路径，而不是hot是cold的提升
+第一段：关于两条路径的区别与关联、特点、优势等，都在our approach说清楚了，这里，就是安心叙述hot path的构建过程。
+叙述过程应该是：我先assume有一个hotset，我该怎么组织数据和访问数据（按着读者关心的顺序来叙述）。
+
+然后，再跟大家讲hotset怎么获得，怎么switch，当然，这里也缺一个思路和总体流程的叙述
+Hot Target Definition.：讲了如何辨别热，如何辨别冷？
+
+Hotset Construction & Transition. 第一段引入了跟多数据结构/概念，这个意识是对的，但是引入后并没有解释清楚他们的用途，而且是集中式引入，大家读起来就很confusing了。
