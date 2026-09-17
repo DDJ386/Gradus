@@ -24,7 +24,7 @@ python3 -m scripts.experiments.plot.e2e_hcr_capacity
 
 This experiment compares `TwoPLPasha` (Pasha) and `PashaLog` at equal HWcc
 capacity, using byte-based move-out budgets. It runs TPCC and YCSB 50R/50W at
-Zipf 0.7 and 0.99 over 5, 10, 20, 40, 80, 120, 160, and 200 MiB.
+Zipf 0.7 and 0.99 over 1, 5, 10, 20, 40, 80, 120, 160, and 200 MiB.
 
 ```bash
 python3 -m scripts.experiments.run.pasha_hwcc_capacity && \
@@ -32,9 +32,26 @@ python3 -m scripts.experiments.parse.pasha_hwcc_capacity && \
 python3 -m scripts.experiments.plot.pasha_hwcc_capacity
 ```
 
-Use `--short` for the 5/200 MiB endpoints and `--repeat-count N` for repeated
+Use `--short` for the 1/200 MiB endpoints and `--repeat-count N` for repeated
 runs. Logs, CSV files, and figures are isolated under the corresponding
 `pasha_hwcc_capacity` result directories.
+
+### Pasha Working-Set Size
+
+This companion experiment compares `TwoPLPasha` (Tigon) and `PashaLog`
+(Tigon+) while varying the working-set size at a fixed 40 MiB byte-based HWcc
+budget. It follows the working-set matrix: YCSB uses 50K, 100K, 200K, 400K,
+and 600K keys with four read/write mixes; TPCC uses 24, 48, 72, and 96
+partitions with 90/90 remote NewOrder/Payment ratios.
+
+```bash
+python3 -m scripts.experiments.run.pasha_working_set && \
+python3 -m scripts.experiments.parse.pasha_working_set && \
+python3 -m scripts.experiments.plot.pasha_working_set
+```
+
+Use `--short` for the endpoint validation matrix and `--repeat-count N` for
+repeated runs. Results are isolated under `pasha_working_set` directories.
 
 The modules must reuse the existing benchmark runners and parser/plot helpers
 where their input and metric contracts match. They must not silently invent
@@ -230,6 +247,3 @@ python3 -m scripts.experiments.run.parameter_sensitivity --short
 python3 -m scripts.experiments.parse.parameter_sensitivity --short
 python3 -m scripts.experiments.plot.parameter_sensitivity
 ```
-python3 -m scripts.experiments.run.pasha_hwcc_capacity && \
-python3 -m scripts.experiments.parse.pasha_hwcc_capacity && \
-python3 -m scripts.experiments.plot.pasha_hwcc_capacity

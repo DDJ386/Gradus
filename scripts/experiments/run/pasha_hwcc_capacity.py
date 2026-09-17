@@ -9,7 +9,7 @@ from scripts.runners.run_tpcc import run_tpcc
 from scripts.runners.run_ycsb import run_ycsb
 from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
-CAPACITY_MIB = (5, 10, 20, 40, 80, 120, 160, 200)
+CAPACITY_MIB = (1, 5, 10, 20, 40, 80, 120, 160, 200)
 PROTOCOLS = (("Pasha", "TwoPLPasha"), ("PashaLog", "PashaLog"))
 YCSB_ZIPFS = (0.7, 0.99)
 EXPERIMENT_LOG_DIR = "results/logs/pasha_hwcc_capacity"
