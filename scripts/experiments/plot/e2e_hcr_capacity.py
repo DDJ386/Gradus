@@ -14,7 +14,12 @@ import matplotlib.pyplot as plt
 CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
               20 * 1024 * 1024, 30 * 1024 * 1024)
 PROTOCOLS = ("Sundial", "Tigon", "Gradus")
-WORKLOADS = ("tpcc", "ycsb_r100", "ycsb_r95", "ycsb_r50_w50", "ycsb_w100")
+WORKLOADS = (
+    ("tpcc", "TPC-C"),
+    ("ycsb_r50_w50", "YCSB R50"),
+    ("ycsb_r95", "YCSB R95"),
+    ("ycsb_r100", "YCSB R100"),
+)
 PROTOCOL_STYLES = {
     "Sundial": {"color": "#009e73", "marker": "^"},
     "Tigon": {"color": "#000000", "marker": "s"},
@@ -33,36 +38,50 @@ def plot(rows: list[dict], output_dir: Path) -> None:
     rows = [row for row in rows if row.get("complete", "True").lower() == "true"]
     groups = defaultdict(list)
     for row in rows:
-        if row.get("workload") in WORKLOADS and row.get("protocol_label") in PROTOCOLS:
+        if row.get("workload") in dict(WORKLOADS) and row.get("protocol_label") in PROTOCOLS:
             groups[row["workload"]].append(row)
     output_dir.mkdir(parents=True, exist_ok=True)
-    for workload, group in sorted(groups.items()):
-        for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),):
-            fig, ax = plt.subplots(figsize=(5.4, 3.8), constrained_layout=True)
-            for protocol in PROTOCOLS:
-                points = sorted(
-                    (int(row.get("hcr_size_bytes") or row["hcr_capacity"]), float(row[metric]))
-                    for row in group
-                    if row["protocol_label"] == protocol
-                    and row.get("hcr_capacity") not in (None, "")
-                    and row.get(metric) not in (None, "")
-                )
-                if not points:
-                    continue
-                style = PROTOCOL_STYLES[protocol]
-                ax.plot([x for x, _ in points], [y for _, y in points],
-                        marker=style["marker"], color=style["color"], label=protocol)
-            ax.set_xticks(CAPACITIES)
-            ax.set_xticklabels([f"{value // (1024 * 1024)}MB" for value in CAPACITIES],
-                               rotation=45, ha="right")
-            ax.set_xlabel("HCR capacity")
-            ax.grid(axis="y")
-            ax.set_ylabel(ylabel)
-            ax.yaxis.set_major_formatter(formatter)
-            ax.set_title(f"{workload}: {metric.replace('_', ' ')}")
-            ax.legend()
-            fig.savefig(output_dir / f"{workload}_{metric}.pdf")
-            plt.close(fig)
+
+    metric = "throughput"
+    displayed_capacities = tuple(reversed(CAPACITIES))
+    x_positions = range(len(displayed_capacities))
+    fig, axes = plt.subplots(2, 2, figsize=(3.5, 3.35), sharex=True, sharey=True, constrained_layout=True)
+    global_max = 0.0
+    for panel, (ax, (workload, workload_label)) in enumerate(zip(axes.flat, WORKLOADS)):
+        group = groups[workload]
+        for protocol in PROTOCOLS:
+            values_by_capacity = {
+                int(row.get("hcr_size_bytes") or row["hcr_capacity"]): float(row[metric])
+                for row in group
+                if row["protocol_label"] == protocol
+                and row.get("hcr_capacity") not in (None, "")
+                and row.get(metric) not in (None, "")
+            }
+            points = [(position, values_by_capacity[capacity])
+                      for position, capacity in enumerate(displayed_capacities)
+                      if capacity in values_by_capacity]
+            if not points:
+                continue
+            global_max = max(global_max, max(y for _, y in points))
+            style = PROTOCOL_STYLES[protocol]
+            ax.plot([x for x, _ in points], [y for _, y in points], marker=style["marker"],
+                    markersize=3, linewidth=1, color=style["color"], label=protocol)
+        ax.set_xticks(x_positions, [str(value // (1024 * 1024)) for value in displayed_capacities])
+        ax.grid(axis="y")
+        ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
+        ax.tick_params(axis="both", labelsize=7)
+        ax.text(0.03, 0.96, f"({chr(ord('a') + panel)}) {workload_label}",
+                transform=ax.transAxes, ha="left", va="top", fontsize=8)
+
+    axes[0, 0].set_ylim(0, global_max * 1.2 if global_max > 0 else 1)
+
+    handles, labels = axes[0, 0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="outside upper center", ncol=len(PROTOCOLS),
+               frameon=False, fontsize=7, handlelength=1.5, columnspacing=1)
+    fig.supxlabel("HCR capacity (MB)", fontsize=8)
+    fig.supylabel("Throughput (commits/s)", fontsize=8)
+    fig.savefig(output_dir / "e2e_hcr_capacity_throughput.pdf")
+    plt.close(fig)
 
 
 def main() -> None:

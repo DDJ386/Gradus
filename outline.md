@@ -135,7 +135,8 @@ Workload: TPCC，YCSB（多种不同负载）
 #### Performance of improved baselines.
 我们分别在标准 TPC-C 和 两种不同读写比例的 YCSB 负载下测量了 Tigon 和 Tigon+ 的性能表现。如图所示，随着 HCR size 的减少，Tigon 在更早的地方出现明显的性能下降，这是由于 Tigon 将完整的 index 存放在 HCR 中，使得它更容易受到 HCR 容量上限的影响。在 HCR 容量充足的时候，改进后的 Tigon 仍然有着[xx]倍的优势，这则是因为优化后的 Tigon 通过 shared log 将 index 复制在了 host 本地，享受更快的访问速度。而在 HCR size 非常小的时候，Tigon+ 的性能会降到比 Tigon 更低，这是由于 Tigon+ 在频繁换入换出时需要频繁地读取 shared log 并调整 index。
 
-#### TPC-C performance
+#### End-to-end performance as the HCR size varies.
+我们在不同的 HCR size 下测量了 TPC-C 以及三种不同读写比例的 YCSB 负载，分别是 50% 读 + 50% 写（类似 YCSB-A），95% 读 + 5% 写（类似 YCSB-B）以及 100% 读（类似 YCSB-C）。如图[] 所示，在四种负载中，当 HCR size 从 30 MB 降低到 1MB 的时候，Gradus 吞吐的下降分别比 Tigon 降低了 8.54% ~ 77.25%。
 
 
 ### 消融测试
