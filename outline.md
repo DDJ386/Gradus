@@ -136,8 +136,23 @@ Workload: TPCC，YCSB（多种不同负载）
 我们分别在标准 TPC-C 和 两种不同读写比例的 YCSB 负载下测量了 Tigon 和 Tigon+ 的性能表现。如图所示，随着 HCR size 的减少，Tigon 在更早的地方出现明显的性能下降，这是由于 Tigon 将完整的 index 存放在 HCR 中，使得它更容易受到 HCR 容量上限的影响。在 HCR 容量充足的时候，改进后的 Tigon 仍然有着[xx]倍的优势，这则是因为优化后的 Tigon 通过 shared log 将 index 复制在了 host 本地，享受更快的访问速度。而在 HCR size 非常小的时候，Tigon+ 的性能会降到比 Tigon 更低，这是由于 Tigon+ 在频繁换入换出时需要频繁地读取 shared log 并调整 index。
 
 #### End-to-end performance as the HCR size varies.
-我们在不同的 HCR size 下测量了 TPC-C 以及三种不同读写比例的 YCSB 负载，分别是 50% 读 + 50% 写（类似 YCSB-A），95% 读 + 5% 写（类似 YCSB-B）以及 100% 读（类似 YCSB-C）。如图[] 所示，在四种负载中，当 HCR size 从 30 MB 降低到 1MB 的时候，Gradus 吞吐的下降分别比 Tigon 降低了 8.54% ~ 77.25%。
+我们在不同的 HCR size 下测量了 TPC-C 以及三种不同读写比例的 YCSB 负载，分别是 50% 读 + 50% 写（类似 YCSB-A），95% 读 + 5% 写（类似 YCSB-B）以及 100% 读（类似 YCSB-C）。如图[] 所示，在四种负载中，当 HCR size 从 30 MB 降低到 1MB 的时候，Gradus 吞吐的下降分别比 Tigon 降低了 8.54% ~ 77.25%。这里面有两方面原因，一方面是 Sys 使用 dual-path 的 sharing 路径，使得冷数据的访问无需将 HCR 中更热数据的 metadata 逐出，避免了访问冷数据导致的热数据先被移出随后再次访问时再次被移入的 trashing。另一方面是由于 Tigon+ 使用 shared log 将 index replica 到每个 host 的 DRAM ，这更加剧了频繁换入换出情景下的性能下降。如果不考虑 shared log 带来的额外开销，Sys 相比于 Tigon，在 HCR 资源非常充足到 HCR 资源非常有限，Sys 的性能下降依然比 Tigon 小 4.81% ~ 11.29%
 
+我们注意到 Sys 在读多写少的负载下表现的更好，在 YCSB 95% read 5% writes 的情况下，随着 HCR 容量下降，性能仅仅下降 3.66%，这是由于 Ownership 可以在不使用 HCR 的情况下进行高效的读共享，
+在只读场景下，HCR 容量越小性能反而越高，这是由于 Ownership 机制原本可以将所有共享数据的所有权均共享给所有 host，并且不会发生冲突，而 hotset 机制的加入反而使得其metadata被移到了 CXL 中，因此反而更慢
+
+#### Sensitivity to Workload Characteristics
+我们评估了系统对工作负载特征变化的敏感性，如图所示，Sys 在各个负载下均表现出最优性能。
+In standard TPC-C, each OrderLine in a NewOrder transaction has a 1% probability of selecting a remote warehouse as its supplying warehouse. Since each NewOrder transaction contains 10 OrderLines on average, the probability that a NewOrder transaction accesses data from a remote warehouse is approximately 10%. For Payment transactions, the customer resident warehouse is the home warehouse 85% of the time and a randomly selected remote warehouse 15% of the time.
+
+In our experiments, we sweep the remote-access probabilities of NewOrder and Payment from 0% to 90%, denoted as \((p_N, p_P)\), where \(p_N\) represents the remote-warehouse selection probability for each OrderLine in NewOrder, and \(p_P\) represents the probability that a Payment transaction accesses a remote customer warehouse. The sweep ranges from \((0\%, 0\%)\) to \((90\%, 90\%)\), with \((1\%, 15\%)\) corresponding to the standard TPC-C configuration.
+
+随着跨 partition 比率的增加，Gradus 比 Tigon 的性能下降低了 4.29%，并且比 Sundial 低了 30.25%。这是由于 Gradus 可以让热数据的 metadata 保留在 HCR 中，避免了频繁的消息通信，并且避免了冷数据访问导致的热数据先逐出而在后续访问中重新移入导致的trashing。
+
+对于 YCSB，我们使用 50% 的读写比例，并且改变负载的偏斜程度。zipfan theta 从 0.5 - 0.9，Sys 的吞吐上升了 6.82%，这是由于偏斜性的上升使得数据的冷热更加分明。而在极端偏斜的情况下(0.99)，Sys 的性能下降，这是由于事务冲突加剧导致 abort rate 上升
+
+#### System Scalability
+为了测试系统的 Scalability，我们将 host 数量从 1 增长到 8，并且将每个 host 的数据量保持不变。
 
 ### 消融测试
 在不同情况读写以及偏斜情况下运行消融测试

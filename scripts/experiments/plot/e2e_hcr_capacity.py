@@ -21,9 +21,9 @@ WORKLOADS = (
     ("ycsb_r100", "YCSB R100"),
 )
 PROTOCOL_STYLES = {
-    "Sundial": {"color": "#009e73", "marker": "^"},
-    "Tigon": {"color": "#000000", "marker": "s"},
-    "Gradus": {"color": "#d55e00", "marker": "o"},
+    "Sundial": {"color": "#009e73", "marker": "^", "label": "Sundial+"},
+    "Tigon": {"color": "#000000", "marker": "s", "label": "Tigon+"},
+    "Gradus": {"color": "#d55e00", "marker": "o", "label": "Gradus"},
 }
 
 
@@ -65,7 +65,7 @@ def plot(rows: list[dict], output_dir: Path) -> None:
             global_max = max(global_max, max(y for _, y in points))
             style = PROTOCOL_STYLES[protocol]
             ax.plot([x for x, _ in points], [y for _, y in points], marker=style["marker"],
-                    markersize=3, linewidth=1, color=style["color"], label=protocol)
+                    markersize=3, linewidth=1, color=style["color"], label=style["label"])
         ax.set_xticks(x_positions, [str(value // (1024 * 1024)) for value in displayed_capacities])
         ax.grid(axis="y")
         ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)

@@ -2,20 +2,19 @@
 
 import argparse
 import csv
-import math
 import os
 from collections import defaultdict
 from pathlib import Path
 
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MultipleLocator
 from scripts.plot.common import THROUGHPUT_FORMATTER
 
 STYLES = {
     "Pasha": ("#0072b2", "o", "Tigon"),
     "PashaLog": ("#d55e00", "s", "Tigon+"),
 }
+WORKLOADS = (("tpcc", "TPC-C"), ("ycsb_z07", "YCSB"))
 
 
 def plot(input_path: Path, output_dir: Path):
@@ -26,35 +25,53 @@ def plot(input_path: Path, output_dir: Path):
         if row.get("complete", "True").lower() == "true":
             groups[row["workload"]].append(row)
     output_dir.mkdir(parents=True, exist_ok=True)
-    for workload, group in sorted(groups.items()):
-        # Use categorical x positions so capacities are evenly spaced and read
-        # from the largest capacity down to the smallest.
-        capacities = sorted({int(row["hwcc_capacity_mib"]) for row in group}, reverse=True)
-        x_positions = {capacity: index for index, capacity in enumerate(capacities)}
-        for metric, ylabel, formatter in (("throughput", "Throughput (commits/s)", THROUGHPUT_FORMATTER),):
-            fig, ax = plt.subplots(figsize=(5.6, 3.8), constrained_layout=True)
-            for protocol, (color, marker, label) in STYLES.items():
-                points = sorted(
-                    ((int(r["hwcc_capacity_mib"]), float(r[metric])) for r in group
-                     if r["protocol_label"] == protocol and r.get(metric) not in (None, "")),
-                    reverse=True,
+    capacities = sorted(
+        {int(row["hwcc_capacity_mib"]) for workload, _ in WORKLOADS for row in groups[workload]},
+        reverse=True,
+    )
+    x_positions = {capacity: index for index, capacity in enumerate(capacities)}
+    tick_positions = range(0, len(capacities), 2)
+    fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.0), sharex=True, sharey=True, constrained_layout=True)
+    for panel, (ax, (workload, workload_label)) in enumerate(zip(axes, WORKLOADS)):
+        group = groups[workload]
+        for protocol, (color, marker, label) in STYLES.items():
+            points = sorted(
+                ((int(row["hwcc_capacity_mib"]), float(row["throughput"])) for row in group
+                 if row["protocol_label"] == protocol and row.get("throughput") not in (None, "")),
+                reverse=True,
+            )
+            if points:
+                ax.plot(
+                    [x_positions[capacity] for capacity, _ in points],
+                    [value for _, value in points],
+                    marker=marker,
+                    markersize=3,
+                    linewidth=1,
+                    color=color,
+                    label=label,
                 )
-                if points:
-                    ax.plot(
-                        [x_positions[x] for x, _ in points],
-                        [y for _, y in points],
-                        marker=marker,
-                        color=color,
-                        label=label,
-                    )
-            ax.set_xticks(range(len(capacities)), [str(x) for x in capacities])
-            ax.set_xlabel("HWcc capacity (MiB)"); ax.set_ylabel(ylabel); ax.grid(axis="y")
-            y_values = [float(row[metric]) for row in group if row.get(metric) not in (None, "")]
-            tick_interval = 100_000
-            upper_limit = max(tick_interval, math.ceil(max(y_values, default=0) / tick_interval) * tick_interval + tick_interval)
-            ax.set_ylim(0, upper_limit)
-            ax.yaxis.set_major_locator(MultipleLocator(tick_interval))
-            ax.yaxis.set_major_formatter(formatter); ax.legend(); fig.savefig(output_dir / f"{workload}_{metric}.pdf"); plt.close(fig)
+        ax.set_xticks(tick_positions, [str(capacities[position]) for position in tick_positions])
+        ax.set_ylim(bottom=0)
+        ax.grid(axis="y")
+        ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
+        ax.tick_params(axis="both", labelsize=7)
+        ax.set_title(f"({chr(ord('a') + panel)}) {workload_label}", fontsize=8, pad=2)
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(
+        handles,
+        labels,
+        loc="outside upper center",
+        ncol=len(STYLES),
+        frameon=False,
+        fontsize=7,
+        handlelength=1.5,
+        columnspacing=1,
+    )
+    fig.supxlabel("HCR capacity (MiB)", fontsize=8)
+    fig.supylabel("Throughput (commits/s)", fontsize=8)
+    fig.savefig(output_dir / "pasha_hwcc_capacity_throughput.pdf")
+    plt.close(fig)
 
 
 def main():

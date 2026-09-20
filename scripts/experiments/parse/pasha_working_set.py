@@ -8,7 +8,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from scripts.common import make_tpcc_logfile_name_template, make_ycsb_logfile_name_template
-from scripts.experiments.run.pasha_working_set import PROTOCOLS, YCSB_WORKLOADS, configurations
+from scripts.experiments.run.pasha_working_set import HWCC_CAPACITY_MIB, PROTOCOLS, YCSB_WORKLOADS, configurations
 from scripts.parse.parse_tpcc import parse_log_file as parse_tpcc_log
 from scripts.parse.parse_ycsb import parse_log_file as parse_ycsb_log
 
@@ -26,7 +26,7 @@ def expected_paths(log_dir, *, short, workloads, repeat_count):
             keys += ["read_only_ratio", "read_write_ratio", "cross_ratio", "zipf_theta", "num_key"]
             template = make_ycsb_logfile_name_template(**{key: args[key] for key in keys})
         for repeat in range(1, repeat_count + 1):
-            root = Path(log_dir)
+            root = Path(log_dir) / f"hwcc_{HWCC_CAPACITY_MIB}mib"
             if repeat_count > 1:
                 root /= f"repeat-{repeat:03d}"
             for host_id in range(args["host_num"]):
@@ -108,6 +108,8 @@ def main():
     parser.add_argument("--repeat-count", type=int, default=1)
     parser.add_argument("--workload", action="append", choices=("tpcc", *(name for name, _ in YCSB_WORKLOADS)))
     args = parser.parse_args(); selected = set(args.workload) if args.workload else None
+    if args.repeat_count < 1:
+        parser.error("--repeat-count must be positive")
     paths = expected_paths(args.log_dir, short=args.short, workloads=selected, repeat_count=args.repeat_count)
     rows = list(records(paths)); write_csv(rows, args.output_dir / "pasha_working_set_hosts.csv")
     runs = aggregate(rows, short=args.short, workloads=selected, repeat_count=args.repeat_count)
