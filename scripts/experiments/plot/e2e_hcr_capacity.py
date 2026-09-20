@@ -22,7 +22,7 @@ WORKLOADS = (
 )
 PROTOCOL_STYLES = {
     "Sundial": {"color": "#009e73", "marker": "^", "label": "Sundial+"},
-    "Tigon": {"color": "#000000", "marker": "s", "label": "Tigon+"},
+    "Tigon": {"color": "#000000", "marker": "s", "label": "MEGALON"},
     "Gradus": {"color": "#d55e00", "marker": "o", "label": "Gradus"},
 }
 

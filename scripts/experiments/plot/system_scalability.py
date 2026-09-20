@@ -19,6 +19,7 @@ STYLES = {
     "Tigon": {"color": "#000000", "marker": "s"},
     "Sundial": {"color": "#009e73", "marker": "^"},
 }
+DISPLAY_LABELS = {"Tigon": "MEGALON"}
 WORKLOAD_LABELS = {
     "tpcc": "TPC-C",
     "ycsb_r50_w50": "YCSB 50R/50W",
@@ -49,7 +50,7 @@ def plot_workload(ax, rows: list[dict], workload: str) -> None:
             [point[1] for point in points],
             yerr=[point[2] for point in points],
             capsize=2,
-            label=protocol,
+            label=DISPLAY_LABELS.get(protocol, protocol),
             **style,
         )
     ax.set_xticks(range(len(HOST_COUNTS)), HOST_COUNTS)

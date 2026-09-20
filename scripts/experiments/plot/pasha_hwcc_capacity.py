@@ -12,7 +12,7 @@ from scripts.plot.common import THROUGHPUT_FORMATTER
 
 STYLES = {
     "Pasha": ("#0072b2", "o", "Tigon"),
-    "PashaLog": ("#d55e00", "s", "Tigon+"),
+    "PashaLog": ("#d55e00", "s", "MEGALON"),
 }
 WORKLOADS = (("tpcc", "TPC-C"), ("ycsb_z07", "YCSB"))
 

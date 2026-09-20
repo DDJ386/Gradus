@@ -13,7 +13,9 @@ from scripts.runners.utilities import clear_cxl_memory, kill_exps
 EXPERIMENT_LOG_DIR = "results/logs/system_scalability"
 HOST_COUNTS = (1, 2, 4, 8)
 WORKLOADS = ("tpcc", "ycsb_r50_w50", "ycsb_r95")
-HCR_RECORDS = 2_097_152
+HCR_CAPACITY_BYTES = 10 * 1024 * 1024
+HCR_RECORD_BYTES = 8
+HCR_RECORDS = HCR_CAPACITY_BYTES // HCR_RECORD_BYTES
 
 
 @dataclass(frozen=True)

@@ -64,8 +64,10 @@ The system-scalability experiment measures aggregate commit throughput at
 three workers and three partitions. YCSB keeps 100K keys per partition, Zipf
 0.99, and 100% cross-partition transactions; TPC-C uses 90/90 remote
 NewOrder/Payment ratios. The matrix compares Gradus, Tigon, and Sundial.
-The fixed 2,097,152-record global HCR is divisible by every selected host
-count, as required by benchmark context initialization.
+The fixed 10 MiB global HCR corresponds to 1,310,720 resident-record entries
+at 8 bytes per entry and is divisible by every selected host count, as required
+by benchmark context initialization. Keeping this capacity fixed exposes HCR
+pressure as the compute and dataset sizes scale.
 
 ```bash
 python3 -m scripts.experiments.run.system_scalability --repeat-count 3 && \
