@@ -33,6 +33,9 @@ python3 -m scripts.run
 - `run/parameter_sensitivity.py`: 在 TPCC 以及 YCSB 100R、95R/5W、50R/50W、100W 上对 hotset 大小、hotset 采样概率、每 host promotion 内存预算和 promotion 采样概率做单变量扫描；日志按重复轮次、负载和扫描维度隔离。
 - `parse/parameter_sensitivity.py`: 按负载和预期矩阵路径生成 host、单轮和跨轮 CSV，并保留配置完整性信息。
 - `plot/parameter_sensitivity.py`: 为每个负载和参数分别生成吞吐量和 abort rate 曲线，只绘制 host 和重复轮次均完整的配置。
+- `run/system_scalability.py`: 在 1、2、4、8 个 host 上运行 TPCC、YCSB 50R/50W 和 YCSB 95R/5W；每个 host 固定增加 3 workers、3 partitions，并对比 Gradus、Tigon 和 Sundial。
+- `parse/system_scalability.py`: 将各 host throughput 求和为系统总吞吐量，生成 host、单轮和跨轮 CSV，并标记缺 host 或缺重复轮次的配置。
+- `plot/system_scalability.py`: 为三个负载分别生成 host 数对总吞吐量曲线，并输出一张组合图；不完整配置保留在 CSV 中但不进入图表。
 
 ## parse/
 

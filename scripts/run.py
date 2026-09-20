@@ -16,7 +16,7 @@ BASE_ARGS = {
     "cxl_worker_group_size": 3,
     "cxl_trans_entry_size": 128,
     "cxl_trans_entry_num": 512,
-    "hw_cc_budget": 1024 * 1024 * 200,
+    "hw_cc_budget": 1024 * 1024 * 1,
     "pasha_move_out_budget_mode": "bytes",
     "pasha_record_budget": 524288,
     "debug": False,
@@ -49,7 +49,7 @@ BASE_MATRIX = {
         # (12, 3),
     ],
     "gradus_hotset_sample_probability": [
-        # 0.0,
+        0.0,
         # 0.5,
         1.0,
     ],
@@ -141,11 +141,11 @@ YCSB_MATRIX = {
         # 100,
     ],
     "num_key": [
-        50000,
+        # 50000,
         100000,
-        200000,
-        400000,
-        600000,
+        # 200000,
+        # 400000,
+        # 600000,
     ],
 }
 

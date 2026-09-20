@@ -7,14 +7,14 @@ from collections import defaultdict
 from dataclasses import asdict
 from pathlib import Path
 
-from scripts.common import make_ycsb_logfile_name_template
-from scripts.experiments.run.contention import EXPERIMENT_LOG_DIR, VARIANTS, configurations
-from scripts.parse.parse_ycsb import parse_log_file
+from scripts.common import make_tpcc_logfile_name_template, make_ycsb_logfile_name_template
+from scripts.experiments.run.contention import EXPERIMENT_LOG_DIR, WORKLOADS, configurations
+from scripts.parse.parse_tpcc import parse_log_file as parse_tpcc_log
+from scripts.parse.parse_ycsb import parse_log_file as parse_ycsb_log
 
 
-NAME_KEYS = (
+COMMON_NAME_KEYS = (
     "protocol", "host_num", "partition_num", "worker_num", "query_type",
-    "read_only_ratio", "read_write_ratio", "cross_ratio", "zipf_theta",
     "gradus_hotset_sample_probability", "gradus_hotset_window_ms",
     "gradus_hotset_heap_capacity", "gradus_hotset_size", "gradus_hotset_sketch_width",
     "gradus_hotset_sketch_depth", "gradus_hotset_sample_decay_shift",
@@ -22,68 +22,103 @@ NAME_KEYS = (
     "gradus_promotion_max_slots", "gradus_promotion_local_sketch_width",
     "gradus_promotion_local_sketch_depth", "gradus_promotion_remote_sketch_width",
     "gradus_promotion_remote_sketch_depth", "gradus_promotion_sketch_decay_interval_ms",
-    "gradus_promotion_sketch_decay_shift", "gradus_promotion_clock_scan_limit", "num_key",
+    "gradus_promotion_sketch_decay_shift", "gradus_promotion_clock_scan_limit",
 )
 
 
-def expected(log_dir: Path, short: bool, ratios: set[int] | None, repeat_count: int):
+def expected(log_dir, short, ratios, repeat_count, workloads=None):
     for repeat in range(1, repeat_count + 1):
-        for args in configurations(short, ratios):
-            template = make_ycsb_logfile_name_template(**{key: args[key] for key in NAME_KEYS})
+        for benchmark, args in configurations(short, ratios, workloads):
+            if benchmark == "tpcc":
+                keys = (*COMMON_NAME_KEYS, "neworder_remote_ratio", "payment_remote_ratio")
+                template = make_tpcc_logfile_name_template(**{key: args[key] for key in keys})
+            else:
+                keys = (
+                    *COMMON_NAME_KEYS, "read_only_ratio", "read_write_ratio", "cross_ratio",
+                    "zipf_theta", "num_key",
+                )
+                template = make_ycsb_logfile_name_template(**{key: args[key] for key in keys})
             root = log_dir / f"repeat-{repeat:03d}" / args["variant_slug"]
             for host_id in range(args["host_num"]):
-                yield args | {"repeat": repeat}, root / template.substitute(host_id=host_id)
+                yield benchmark, args | {"repeat": repeat}, root / template.substitute(host_id=host_id)
 
 
 def parse_hosts(items):
-    for args, path in items:
+    for benchmark, args, path in items:
         if not path.is_file():
             continue
+        parser = parse_tpcc_log if benchmark == "tpcc" else parse_ycsb_log
         try:
-            record = parse_log_file(path)
+            record = parser(path)
         except ValueError as error:
             print(f"warning: {error}")
             continue
         if record is None:
+            print(f"warning: unrecognized log filename: {path}")
             continue
         row = asdict(record)
         row.pop("abort_rate", None)
-        row.update(workload=args["workload"], variant_slug=args["variant_slug"],
-                   variant_label=args["variant_label"], contention_ratio=args["contention_ratio"],
-                   repeat=args["repeat"])
+        row.update(
+            benchmark=benchmark, workload=args["workload"], variant_slug=args["variant_slug"],
+            variant_label=args["variant_label"], contention_ratio=args["contention_ratio"],
+            repeat=args["repeat"],
+        )
         yield row
+
+
+def population_stddev(values):
+    mean = sum(values) / len(values)
+    return math.sqrt(sum((value - mean) ** 2 for value in values) / len(values))
 
 
 def aggregate_runs(rows, expected_items):
     groups = defaultdict(list)
     for row in rows:
-        groups[(row["repeat"], row["contention_ratio"], row["variant_slug"])].append(row)
+        key = (
+            row["benchmark"], row["workload"], row["repeat"],
+            row["contention_ratio"], row["variant_slug"],
+        )
+        groups[key].append(row)
+
+    expected_groups = {}
+    for benchmark, args, _path in expected_items:
+        key = (
+            benchmark, args["workload"], args["repeat"],
+            args["contention_ratio"], args["variant_slug"],
+        )
+        expected_groups[key] = args
+
     output = []
-    for args, _path in expected_items:
-        key = (args["repeat"], args["contention_ratio"], args["variant_slug"])
-        if any(row["repeat"] == key[0] and row["contention_ratio"] == key[1] and row["variant_slug"] == key[2] for row in output):
-            continue
-        group = groups[key]
-        throughputs = [float(row["throughput"]) for row in group]
-        row = {"workload": args["workload"], "repeat": key[0], "contention_ratio": key[1],
-               "variant_slug": key[2], "variant_label": args["variant_label"],
-               "observed_host_count": len(group), "expected_host_count": args["host_num"],
-               "complete": len(group) == args["host_num"]}
+    for key in sorted(expected_groups):
+        benchmark, workload, repeat, ratio, variant_slug = key
+        args = expected_groups[key]
+        group = groups.get(key, [])
+        row = {
+            "benchmark": benchmark, "workload": workload, "repeat": repeat,
+            "contention_ratio": ratio, "variant_slug": variant_slug,
+            "variant_label": args["variant_label"], "observed_host_count": len(group),
+            "expected_host_count": args["host_num"], "complete": len(group) == args["host_num"],
+        }
+        throughputs = [float(host["throughput"]) for host in group]
         if throughputs:
-            mean = sum(throughputs) / len(throughputs)
-            row.update(throughput=sum(throughputs), throughput_host_mean=mean,
-                       throughput_host_stddev=math.sqrt(sum((x - mean) ** 2 for x in throughputs) / len(throughputs)))
+            row.update(
+                throughput=sum(throughputs), throughput_host_mean=sum(throughputs) / len(throughputs),
+                throughput_host_stddev=population_stddev(throughputs),
+            )
         message_waits = [float(host["message_wait"]) for host in group if host.get("message_wait") is not None]
         if message_waits:
             row["message_wait"] = sum(message_waits) / len(message_waits)
         accesses = sum(int(host["access"]) for host in group if host.get("access") is not None)
-        accesses_with_req = sum(int(host["access_with_req"]) for host in group
-                                if host.get("access_with_req") is not None)
+        accesses_with_req = sum(
+            int(host["access_with_req"]) for host in group if host.get("access_with_req") is not None
+        )
         if accesses:
             row["access_with_req_rate"] = accesses_with_req / accesses
         final_sizes = [int(host["final_hotset_size"]) for host in group if host.get("final_hotset_size") is not None]
-        final_capacities = [int(host["final_hotset_capacity"]) for host in group
-                            if host.get("final_hotset_capacity") is not None]
+        final_capacities = [
+            int(host["final_hotset_capacity"]) for host in group
+            if host.get("final_hotset_capacity") is not None
+        ]
         if final_sizes:
             row["final_hotset_size"] = sum(final_sizes) / len(final_sizes)
         if final_capacities:
@@ -96,22 +131,27 @@ def aggregate_runs(rows, expected_items):
 def aggregate_repeats(rows, repeat_count):
     groups = defaultdict(list)
     for row in rows:
-        groups[(row["contention_ratio"], row["variant_slug"])].append(row)
+        key = (row["benchmark"], row["workload"], row["contention_ratio"], row["variant_slug"])
+        groups[key].append(row)
     output = []
     for key in sorted(groups):
-        complete = [row for row in groups[key] if row["complete"]]
-        first = groups[key][0]
-        row = {"workload": first["workload"], "contention_ratio": key[0],
-               "variant_slug": key[1], "variant_label": first["variant_label"],
-               "observed_repeat_count": len(complete), "expected_repeat_count": repeat_count,
-               "complete": len(complete) == repeat_count}
-        for metric in ("throughput", "message_wait", "final_hotset_size", "final_hotset_capacity",
-                       "hotset_occupancy", "access_with_req_rate"):
+        benchmark, workload, ratio, variant_slug = key
+        group = groups[key]
+        complete = [row for row in group if row["complete"]]
+        row = {
+            "benchmark": benchmark, "workload": workload, "contention_ratio": ratio,
+            "variant_slug": variant_slug, "variant_label": group[0]["variant_label"],
+            "observed_repeat_count": len(complete), "expected_repeat_count": repeat_count,
+            "complete": len(complete) == repeat_count,
+        }
+        for metric in (
+            "throughput", "message_wait", "final_hotset_size", "final_hotset_capacity",
+            "hotset_occupancy", "access_with_req_rate",
+        ):
             values = [float(item[metric]) for item in complete if metric in item]
             if values:
                 row[metric] = sum(values) / len(values)
-                row[f"{metric}_repeat_stddev"] = math.sqrt(
-                    sum((value - row[metric]) ** 2 for value in values) / len(values))
+                row[f"{metric}_repeat_stddev"] = population_stddev(values)
         output.append(row)
     return output
 
@@ -121,7 +161,8 @@ def write_csv(rows, path):
     fields = sorted({key for row in rows for key in row})
     with path.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
-        writer.writeheader(); writer.writerows(rows)
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def main():
@@ -131,12 +172,18 @@ def main():
     parser.add_argument("--repeat-count", type=int, default=1)
     parser.add_argument("--short", action="store_true")
     parser.add_argument("--cross-ratio", action="append", type=int)
+    parser.add_argument(
+        "--workload", action="append", choices=WORKLOADS,
+        help="parse only this workload; repeat the option to select multiple",
+    )
     args = parser.parse_args()
     ratios = set(args.cross_ratio) if args.cross_ratio else None
+    workloads = set(args.workload) if args.workload else None
     if args.repeat_count < 1:
         parser.error("--repeat-count must be positive")
-    items = list(expected(args.log_dir, args.short, ratios, args.repeat_count))
-    hosts = list(parse_hosts(items)); runs = aggregate_runs(hosts, items)
+    items = list(expected(args.log_dir, args.short, ratios, args.repeat_count, workloads))
+    hosts = list(parse_hosts(items))
+    runs = aggregate_runs(hosts, items)
     aggregates = aggregate_repeats(runs, args.repeat_count)
     write_csv(hosts, args.output_dir / "contention_hosts.csv")
     write_csv(runs, args.output_dir / "contention_runs.csv")

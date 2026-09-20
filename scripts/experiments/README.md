@@ -57,6 +57,48 @@ The modules must reuse the existing benchmark runners and parser/plot helpers
 where their input and metric contracts match. They must not silently invent
 missing workload, topology, metric, or output naming choices.
 
+### System Scalability
+
+The system-scalability experiment measures aggregate commit throughput at
+1, 2, 4, and 8 hosts for TPC-C, YCSB 50R/50W, and YCSB 95R/5W. Each host adds
+three workers and three partitions. YCSB keeps 100K keys per partition, Zipf
+0.99, and 100% cross-partition transactions; TPC-C uses 90/90 remote
+NewOrder/Payment ratios. The matrix compares Gradus, Tigon, and Sundial.
+The fixed 2,097,152-record global HCR is divisible by every selected host
+count, as required by benchmark context initialization.
+
+```bash
+python3 -m scripts.experiments.run.system_scalability --repeat-count 3 && \
+python3 -m scripts.experiments.parse.system_scalability --repeat-count 3 && \
+python3 -m scripts.experiments.plot.system_scalability
+```
+
+The parser sums the per-host commit rates for each run, rejects incomplete
+runs from repeat averages, and writes host-, run-, and repeat-level CSVs under
+`results/parsed/system_scalability/`. Use matching repeatable `--host-count`,
+`--workload`, and `--protocol` filters on the run and parse stages when
+collecting a subset. `--short` keeps the 1-host and 8-host endpoints and uses
+a 10-second run with a 5-second warmup.
+
+### Sensitivity to Workload Characteristics
+
+This experiment compares Gradus, PashaLog (reported as Tigon), and Sundial at
+the fixed end-to-end topology and HCR size. YCSB uses 50R/50W, 100% cross-host
+accesses, and 100K keys while sweeping Zipf theta over `0.5, 0.7, 0.9, 0.99`.
+TPC-C sweeps the NewOrder/Payment cross-warehouse probability pairs
+`0/0, 1/15, 10/30, 30/45, 50/60, 70/75, 90/90`.
+
+```bash
+python3 -m scripts.experiments.run.workload_sensitivity && \
+python3 -m scripts.experiments.parse.workload_sensitivity && \
+python3 -m scripts.experiments.plot.workload_sensitivity
+```
+
+Use the same `--repeat-count`, `--workload`, `--zipf`, and `--tpcc-ratio`
+filters for the run and parse stages. `--short` keeps the two endpoints of
+each workload sweep and uses 10 seconds with a 5-second warmup. Logs, CSVs,
+and PDF figures are isolated under `workload_sensitivity` result directories.
+
 ## Formal End-to-End Experiments
 
 The commands below run the formal matrices, not the short validation modes.
@@ -201,9 +243,12 @@ python3 -m scripts.experiments.plot.parameter_sensitivity
 
 ## Contention Sweep
 
-The contention sweep varies YCSB `cross_ratio` over `0, 10, 25, 50, 75, 100`
-for Ownership, Ownership + Anycast, and Ownership + Anycast + Hotset. It uses a
-fixed 2,097,152-entry HCR and a 50R/50W Zipf-0.99 workload.
+The contention sweep covers YCSB 50R/50W, YCSB 95R/5W, and TPC-C for Ownership,
+Ownership + Anycast, and Ownership + Anycast + Hotset. It uses a fixed
+2,097,152-entry HCR and varies the contention ratio over
+`0, 10, 25, 50, 75, 100`. For the Zipf-0.99 YCSB workloads this is
+`cross_ratio`; for TPC-C the same value is assigned to both
+`neworder_remote_ratio` and `payment_remote_ratio`.
 
 ```bash
 python3 -m scripts.experiments.run.contention && \
@@ -211,8 +256,11 @@ python3 -m scripts.experiments.parse.contention && \
 python3 -m scripts.experiments.plot.contention
 ```
 
-Use `--short` on run and parse for the 0%/100% endpoints, or repeat
-`--cross-ratio` to select individual points.
+Use `--short` on run and parse for the 0%/100% endpoints, repeat
+`--cross-ratio` to select individual points, or repeat `--workload` to select
+from `ycsb_r50_w50`, `ycsb_r95`, and `tpcc`. Parsing and plotting produce
+separate workload series so the different contention-ratio semantics are not
+combined.
 
 ## Promotion Effectiveness
 

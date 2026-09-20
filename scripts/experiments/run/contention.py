@@ -5,12 +5,14 @@ from dataclasses import dataclass
 from itertools import product
 from time import sleep
 
+from scripts.runners.run_tpcc import run_tpcc
 from scripts.runners.run_ycsb import run_ycsb
 from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
 EXPERIMENT_LOG_DIR = "results/logs/contention"
-CROSS_RATIOS = (0, 10, 25, 50, 75, 100)
+CONTENTION_RATIOS = (0, 10, 25, 50, 75, 100)
 HCR_SIZE = 2_097_152
+WORKLOADS = ("ycsb_r50_w50", "ycsb_r95", "tpcc")
 
 
 @dataclass(frozen=True)
@@ -28,7 +30,7 @@ VARIANTS = (
 )
 
 
-def base_args(variant: Variant, cross_ratio: int, short: bool) -> dict:
+def base_args(variant: Variant) -> dict:
     return {
         "host_num": 8, "worker_num": 3, "partition_num": 24,
         "log_path": "", "wal_group_commit_time": 0, "wal_group_commit_size": 0,
@@ -47,35 +49,65 @@ def base_args(variant: Variant, cross_ratio: int, short: bool) -> dict:
         "gradus_promotion_remote_sketch_width": 2048, "gradus_promotion_remote_sketch_depth": 4,
         "gradus_promotion_sketch_decay_interval_ms": 1000,
         "gradus_promotion_sketch_decay_shift": 1, "gradus_promotion_clock_scan_limit": 1024,
-        "query_type": "rmw", "read_only_ratio": 0, "read_write_ratio": 50,
-        "cross_ratio": cross_ratio, "zipf_theta": 0.99, "num_key": 100000,
-        "time_to_run": 10 if short else 60, "time_to_warmup": 5 if short else 50, "debug": False,
+        "debug": False,
     }
 
 
-def configurations(short: bool = False, cross_ratios: set[int] | None = None):
-    ratios = (CROSS_RATIOS[0], CROSS_RATIOS[-1]) if short else CROSS_RATIOS
-    if cross_ratios is not None:
-        ratios = tuple(ratio for ratio in ratios if ratio in cross_ratios)
-    for ratio, variant in product(ratios, VARIANTS):
-        args = base_args(variant, ratio, short)
-        args.update(workload="ycsb_r50_w50", variant_slug=variant.slug,
-                    variant_label=variant.label, contention_ratio=ratio)
-        yield args
+def configurations(
+    short: bool = False,
+    contention_ratios: set[int] | None = None,
+    workloads: set[str] | None = None,
+):
+    ratios = (CONTENTION_RATIOS[0], CONTENTION_RATIOS[-1]) if short else CONTENTION_RATIOS
+    if contention_ratios is not None:
+        ratios = tuple(ratio for ratio in ratios if ratio in contention_ratios)
+    selected = workloads or set(WORKLOADS)
+    y_run, y_warm = (10, 5) if short else (60, 50)
+    t_run, t_warm = (10, 5) if short else (40, 20)
+
+    for ratio, variant, (workload, read_write_ratio) in product(
+        ratios, VARIANTS, (("ycsb_r50_w50", 50), ("ycsb_r95", 95))
+    ):
+        if workload not in selected:
+            continue
+        args = base_args(variant)
+        args.update(
+            query_type="rmw", read_only_ratio=0, read_write_ratio=read_write_ratio,
+            cross_ratio=ratio, zipf_theta=0.99, num_key=100000,
+            time_to_run=y_run, time_to_warmup=y_warm, workload=workload,
+            variant_slug=variant.slug, variant_label=variant.label, contention_ratio=ratio,
+        )
+        yield "ycsb", args
+
+    if "tpcc" in selected:
+        for ratio, variant in product(ratios, VARIANTS):
+            args = base_args(variant)
+            args.update(
+                query_type="mixed", neworder_remote_ratio=ratio, payment_remote_ratio=ratio,
+                check_consistency=False, time_to_run=t_run, time_to_warmup=t_warm,
+                workload="tpcc", variant_slug=variant.slug, variant_label=variant.label,
+                contention_ratio=ratio,
+            )
+            yield "tpcc", args
 
 
-def run(repeat_count=1, short=False, dry_run=False, ratios=None):
+def run(repeat_count=1, short=False, dry_run=False, ratios=None, workloads=None):
+    metadata = {"workload", "variant_slug", "variant_label", "contention_ratio"}
     for repeat in range(1, repeat_count + 1):
-        for args in configurations(short, ratios):
-            runner_args = {key: value for key, value in args.items()
-                           if key not in {"workload", "variant_slug", "variant_label", "contention_ratio"}}
+        for benchmark, args in configurations(short, ratios, workloads):
+            runner_args = {key: value for key, value in args.items() if key not in metadata}
             runner_args["log_dir"] = f"{EXPERIMENT_LOG_DIR}/repeat-{repeat:03d}/{args['variant_slug']}"
-            print(f"[{repeat}/{repeat_count}] {args['variant_label']} cross_ratio={args['contention_ratio']}")
+            print(
+                f"[{repeat}/{repeat_count}] {args['workload']} {args['variant_label']} "
+                f"contention_ratio={args['contention_ratio']}"
+            )
             if dry_run:
                 print(runner_args)
                 continue
-            kill_exps(); clear_cxl_memory(); sleep(3)
-            run_ycsb(**runner_args)
+            kill_exps()
+            clear_cxl_memory()
+            sleep(3)
+            (run_tpcc if benchmark == "tpcc" else run_ycsb)(**runner_args)
 
 
 def main():
@@ -83,11 +115,21 @@ def main():
     parser.add_argument("--repeat-count", type=int, default=1)
     parser.add_argument("--short", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--cross-ratio", action="append", type=int, choices=CROSS_RATIOS)
+    parser.add_argument("--cross-ratio", action="append", type=int, choices=CONTENTION_RATIOS)
+    parser.add_argument(
+        "--workload", action="append", choices=WORKLOADS,
+        help="run only this workload; repeat the option to select multiple",
+    )
     args = parser.parse_args()
     if args.repeat_count < 1:
         parser.error("--repeat-count must be positive")
-    run(args.repeat_count, args.short, args.dry_run, set(args.cross_ratio) if args.cross_ratio else None)
+    run(
+        args.repeat_count,
+        args.short,
+        args.dry_run,
+        set(args.cross_ratio) if args.cross_ratio else None,
+        set(args.workload) if args.workload else None,
+    )
 
 
 if __name__ == "__main__":

@@ -30,6 +30,7 @@ WORKLOAD_LABELS = {
     "ycsb_r50": "YCSB 50R/50W",
     "ycsb_r95": "YCSB 95R/5W",
 }
+SINGLE_COLUMN_WIDTH = 3.5
 
 
 def load(path: Path) -> list[dict]:
@@ -54,40 +55,57 @@ def plot(rows: list[dict], output_dir: Path) -> None:
     by_key = {(row["workload"], row["variant_slug"]): row for row in rows}
     width = 0.16
     group_centers = list(range(len(workloads)))
-    fig, ax = plt.subplots(figsize=(12.0, 4.2), constrained_layout=True)
-    for variant_index, variant_slug in enumerate(variant_order):
-        x_values = [
-            center + (variant_index - (len(variant_order) - 1) / 2) * width
-            for center in group_centers
-        ]
-        values = []
-        errors = []
-        for workload in workloads:
-            row = by_key.get((workload, variant_slug))
-            values.append(float(row["throughput"]) if row is not None else 0.0)
-            errors.append(float(row.get("throughput_repeat_stddev") or 0) if row is not None else 0.0)
-        style = VARIANT_STYLES[variant_slug]
-        ax.bar(
-            x_values,
-            values,
-            width=width,
-            yerr=errors,
-            capsize=2,
-            label=variant_labels[variant_slug],
-            color=style["color"],
-            hatch=style["hatch"],
-            edgecolor="black",
-            linewidth=0.7,
-        )
+    with plt.rc_context(
+        {
+            "font.size": 8,
+            "axes.labelsize": 8,
+            "legend.fontsize": 7,
+            "xtick.labelsize": 7,
+            "ytick.labelsize": 7,
+        }
+    ):
+        fig, ax = plt.subplots(figsize=(SINGLE_COLUMN_WIDTH, 2.5), constrained_layout=True)
+        for variant_index, variant_slug in enumerate(variant_order):
+            x_values = [
+                center + (variant_index - (len(variant_order) - 1) / 2) * width
+                for center in group_centers
+            ]
+            values = []
+            errors = []
+            for workload in workloads:
+                row = by_key.get((workload, variant_slug))
+                values.append(float(row["throughput"]) if row is not None else 0.0)
+                errors.append(float(row.get("throughput_repeat_stddev") or 0) if row is not None else 0.0)
+            style = VARIANT_STYLES[variant_slug]
+            ax.bar(
+                x_values,
+                values,
+                width=width,
+                yerr=errors,
+                capsize=2,
+                label=variant_labels[variant_slug],
+                color=style["color"],
+                hatch=style["hatch"],
+                edgecolor="black",
+                linewidth=0.7,
+            )
 
-    ax.set_xticks(group_centers, [WORKLOAD_LABELS[workload] for workload in workloads])
-    ax.set_ylabel("Throughput (commits/s)")
-    ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
-    ax.grid(axis="y")
-    ax.set_axisbelow(True)
-    ax.legend(ncols=len(variant_order), loc="upper center", bbox_to_anchor=(0.5, 1.16))
-    fig.savefig(output_dir / "ablation_throughput.pdf", bbox_inches="tight")
-    plt.close(fig)
+        ax.set_xticks(group_centers, [WORKLOAD_LABELS[workload] for workload in workloads])
+        ax.set_ylabel("Throughput (commits/s)")
+        ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
+        ax.grid(axis="y", alpha=0.3, linewidth=0.6)
+        ax.set_axisbelow(True)
+        fig.legend(
+            ncols=len(variant_order),
+            loc="outside upper center",
+            frameon=False,
+            fontsize=7,
+            columnspacing=0.4,
+            handlelength=0.8,
+            handletextpad=0.25,
+        )
+        fig.savefig(output_dir / "ablation_throughput.pdf")
+        plt.close(fig)
 
 
 def main() -> None:

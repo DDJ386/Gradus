@@ -50,12 +50,13 @@ HCR 容量不是本实验的自变量；容量不足的影响由 E1 单独评估
 
 ### E4：Contention sweep
 
-问题：随着跨 host 共享热数据访问比例增加，Dual-path/Hotset 是否减少 ownership 协调？
+问题：随着跨分区或远程事务比例增加，Dual-path/Hotset 是否减少 ownership 协调？
 
-- 自变量：YCSB `cross_ratio` `{0, 10, 25, 50, 75, 100}`，表示访问跨 host shared subset 的比例；固定 Zipf、key count 和读写比例。
+- 负载：YCSB 50R/50W、YCSB 95R/5W 和 TPC-C。
+- 自变量：`{0, 10, 25, 50, 75, 100}`；YCSB 使用 `cross_ratio`，TPC-C 同时设置 `neworder_remote_ratio` 和 `payment_remote_ratio`。YCSB 固定 Zipf 和 key count。
 - 对比：Ownership-only、Ownership + Anycast、Ownership + Anycast + Hotset。
 - 指标：throughput、average message wait、hotset hit ratio；若已有计数器，再报告 ownership request/invalidation per commit。
-- 注意：cross-host access ratio 不等于 conflict ratio；论文中必须使用前者的精确定义，必要时补充实际 ownership conflict 计数。
+- 注意：YCSB cross-partition ratio 和 TPC-C remote ratio 都不等于 conflict ratio，也不能直接视为彼此相同的访问分布；按 workload 分图，并在论文中使用各自的精确定义。
 
 ### E5：Promotion effectiveness
 
@@ -65,6 +66,17 @@ HCR 容量不是本实验的自变量；容量不足的影响由 E1 单独评估
 - 对比：关闭 promotion 与完整 promotion；其他机制固定。
 - 指标：throughput、promotion count、promoted bytes、migration traffic、useful promotion ratio/local DRAM hit ratio。
 - 解释：寻找 promotion cost 被 reuse amortize 的 crossover，而不是只报告“promotion 越多越快”。
+
+### E6：System scalability
+
+问题：增加 host、worker 和 partition 后，系统总吞吐量能否持续扩展？
+
+- 自变量：host 数 `{1, 2, 4, 8}`；每个 host 固定 3 workers 和 3 partitions。
+- 负载：TPC-C、YCSB 50R/50W、YCSB 95R/5W；YCSB 每 partition 固定 100K keys。
+- 对比：Sundial、Tigon、Gradus-core。
+- HCR：全局固定为 2,097,152 entries，可被所有测试 host 数整除。
+- 指标：所有 host 的 commit throughput 之和；重复实验报告均值和标准差。
+- 有效性：只有 host 日志和重复轮次均完整的点才进入图表。
 
 ## 3. 辅助实验
 
