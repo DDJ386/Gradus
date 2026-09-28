@@ -31,6 +31,7 @@ WORKLOAD_LABELS = {
     "ycsb_r95": "YCSB 95R/5W",
 }
 SINGLE_COLUMN_WIDTH = 3.5
+FIGURE_HEIGHT = 2.2
 
 
 def load(path: Path) -> list[dict]:
@@ -59,12 +60,13 @@ def plot(rows: list[dict], output_dir: Path) -> None:
         {
             "font.size": 8,
             "axes.labelsize": 8,
+            "axes.titlesize": 8,
             "legend.fontsize": 7,
             "xtick.labelsize": 7,
             "ytick.labelsize": 7,
         }
     ):
-        fig, ax = plt.subplots(figsize=(SINGLE_COLUMN_WIDTH, 2.5), constrained_layout=True)
+        fig, ax = plt.subplots(figsize=(SINGLE_COLUMN_WIDTH, FIGURE_HEIGHT), constrained_layout=True)
         for variant_index, variant_slug in enumerate(variant_order):
             x_values = [
                 center + (variant_index - (len(variant_order) - 1) / 2) * width

@@ -9,6 +9,7 @@ from pathlib import Path
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 from scripts.plot.common import THROUGHPUT_FORMATTER
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MultipleLocator
 
 
 CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
@@ -21,7 +22,7 @@ WORKLOADS = (
     ("ycsb_r100", "YCSB R100"),
 )
 PROTOCOL_STYLES = {
-    "Sundial": {"color": "#009e73", "marker": "^", "label": "Sundial+"},
+    "Sundial": {"color": "#009e73", "marker": "^", "label": "Sundial"},
     "Tigon": {"color": "#000000", "marker": "s", "label": "MEGALON"},
     "Gradus": {"color": "#d55e00", "marker": "o", "label": "Gradus"},
 }
@@ -45,43 +46,57 @@ def plot(rows: list[dict], output_dir: Path) -> None:
     metric = "throughput"
     displayed_capacities = tuple(reversed(CAPACITIES))
     x_positions = range(len(displayed_capacities))
-    fig, axes = plt.subplots(2, 2, figsize=(3.5, 3.35), sharex=True, sharey=True, constrained_layout=True)
-    global_max = 0.0
-    for panel, (ax, (workload, workload_label)) in enumerate(zip(axes.flat, WORKLOADS)):
-        group = groups[workload]
-        for protocol in PROTOCOLS:
-            values_by_capacity = {
+    with plt.rc_context({
+        "font.size": 8,
+        "axes.labelsize": 8,
+        "axes.titlesize": 8,
+        "xtick.labelsize": 7,
+        "ytick.labelsize": 7,
+        "legend.fontsize": 7,
+        "lines.linewidth": 1.1,
+        "lines.markersize": 3.5,
+    }):
+      fig, axes = plt.subplots(2, 2, figsize=(3.5, 3.35), sharex=True, sharey="row")
+      global_max = 0.0
+      for panel, (ax, (workload, workload_label)) in enumerate(zip(axes.flat, WORKLOADS)):
+          group = groups[workload]
+          for protocol in PROTOCOLS:
+              values_by_capacity = {
                 int(row.get("hcr_size_bytes") or row["hcr_capacity"]): float(row[metric])
                 for row in group
                 if row["protocol_label"] == protocol
                 and row.get("hcr_capacity") not in (None, "")
                 and row.get(metric) not in (None, "")
             }
-            points = [(position, values_by_capacity[capacity])
+              points = [(position, values_by_capacity[capacity])
                       for position, capacity in enumerate(displayed_capacities)
                       if capacity in values_by_capacity]
-            if not points:
-                continue
-            global_max = max(global_max, max(y for _, y in points))
-            style = PROTOCOL_STYLES[protocol]
-            ax.plot([x for x, _ in points], [y for _, y in points], marker=style["marker"],
-                    markersize=3, linewidth=1, color=style["color"], label=style["label"])
-        ax.set_xticks(x_positions, [str(value // (1024 * 1024)) for value in displayed_capacities])
-        ax.grid(axis="y")
-        ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
-        ax.tick_params(axis="both", labelsize=7)
-        ax.text(0.03, 0.96, f"({chr(ord('a') + panel)}) {workload_label}",
-                transform=ax.transAxes, ha="left", va="top", fontsize=8)
+              if not points:
+                  continue
+              global_max = max(global_max, max(y for _, y in points))
+              style = PROTOCOL_STYLES[protocol]
+              ax.plot([x for x, _ in points], [y for _, y in points], marker=style["marker"],
+                      markersize=3.5, linewidth=1.1, color=style["color"], label=style["label"])
+          ax.set_xticks(x_positions, [str(value // (1024 * 1024)) for value in displayed_capacities])
+          ax.grid(axis="y", alpha=0.3, linewidth=0.6)
+          ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
+          ax.tick_params(axis="both", labelsize=7)
+          title_y = -0.16 if panel < 2 else -0.37
+          ax.text(0.5, title_y, f"({chr(ord('a') + panel)}) {workload_label}",
+                  transform=ax.transAxes, ha="center", va="top", fontsize=8)
 
-    axes[0, 0].set_ylim(0, global_max * 1.2 if global_max > 0 else 1)
+      axes[0, 0].set_ylim(0, 800_000)
+      axes[1, 0].set_ylim(0, global_max * 1.2 if global_max > 0 else 1)
+      axes[1, 0].yaxis.set_major_locator(MultipleLocator(250_000))
 
-    handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc="outside upper center", ncol=len(PROTOCOLS),
-               frameon=False, fontsize=7, handlelength=1.5, columnspacing=1)
-    fig.supxlabel("HCR capacity (MB)", fontsize=8)
-    fig.supylabel("Throughput (commits/s)", fontsize=8)
-    fig.savefig(output_dir / "e2e_hcr_capacity_throughput.pdf")
-    plt.close(fig)
+      handles, labels = axes[0, 0].get_legend_handles_labels()
+      fig.legend(handles, labels, loc="outside upper center", ncol=len(PROTOCOLS),
+                 frameon=False, fontsize=7, handlelength=1.5, columnspacing=1)
+      fig.supxlabel("HCR capacity (MB)", y=0.005, fontsize=8)
+      fig.supylabel("Throughput (commits/s)", x=0.03, fontsize=8)
+      fig.subplots_adjust(left=0.20, right=0.99, bottom=0.22, top=0.89, hspace=0.38, wspace=0.20)
+      fig.savefig(output_dir / "e2e_hcr_capacity_throughput.pdf")
+      plt.close(fig)
 
 
 def main() -> None:

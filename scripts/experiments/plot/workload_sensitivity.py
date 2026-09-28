@@ -18,6 +18,7 @@ STYLES = {
     "Tigon": {"color": "#000000", "marker": "s"},
     "Sundial": {"color": "#009e73", "marker": "^"},
 }
+DISPLAY_LABELS = {"Tigon": "MEGALON"}
 
 FIGURES = (
     ("ycsb", "Zipf theta", lambda row: float(row["zipf_theta"]), lambda value: f"{value:g}"),
@@ -50,12 +51,12 @@ def plot_benchmark(ax, rows: list[dict], benchmark: str, xlabel: str, x_value, x
         x = [positions[x_value(row)] for row in values]
         y = [float(row["throughput"]) for row in values]
         errors = [float(row.get("throughput_repeat_stddev") or 0) for row in values]
-        ax.errorbar(x, y, yerr=errors, capsize=2, label=protocol, **style)
+        ax.errorbar(x, y, yerr=errors, capsize=2, label=DISPLAY_LABELS.get(protocol, protocol), **style)
     ax.set_xticks(range(len(all_x)), [x_label(value) for value in all_x])
     ax.set_xlabel(xlabel)
     ax.set_ylabel("Throughput (commits/s)")
     ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
-    ax.grid(axis="y", alpha=0.3)
+    ax.grid(axis="y", alpha=0.3, linewidth=0.6)
 
 
 def plot(rows: list[dict], output_dir: Path) -> None:
@@ -64,16 +65,17 @@ def plot(rows: list[dict], output_dir: Path) -> None:
     if all(any(row["benchmark"] == benchmark for row in rows) for benchmark, *_ in FIGURES):
         with plt.rc_context(
             {
-                "font.size": 7,
-                "axes.labelsize": 7,
-                "xtick.labelsize": 6,
-                "ytick.labelsize": 6,
+                "font.size": 8,
+                "axes.labelsize": 8,
+                "axes.titlesize": 8,
+                "xtick.labelsize": 7,
+                "ytick.labelsize": 7,
                 "legend.fontsize": 7,
                 "lines.linewidth": 1.1,
                 "lines.markersize": 3.5,
             }
         ):
-            fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.0))
+            fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.2))
             combined_figures = tuple(reversed(FIGURES))
             titles = (
                 "TPC-C: varying\ncross-warehouse percentage",
@@ -87,7 +89,7 @@ def plot(rows: list[dict], output_dir: Path) -> None:
                 ax.set_ylim(bottom=0)
                 ax.tick_params(axis="both", pad=1.5)
                 if benchmark == "tpcc":
-                    plt.setp(ax.get_xticklabels(), rotation=45, ha="right", rotation_mode="anchor")
+                    plt.setp(ax.get_xticklabels(), rotation=75, ha="right", rotation_mode="anchor")
             handles, labels = axes[1].get_legend_handles_labels()
             fig.legend(
                 handles,
@@ -97,18 +99,20 @@ def plot(rows: list[dict], output_dir: Path) -> None:
                 frameon=False,
                 bbox_to_anchor=(0.5, 0.995),
             )
-            fig.supylabel("Throughput (commits/s)", x=0.025, fontsize=7)
-            fig.subplots_adjust(left=0.15, right=0.985, bottom=0.38, top=0.86, wspace=0.42)
+            fig.supylabel("Throughput (commits/s)", x=0.03, fontsize=8)
+            fig.subplots_adjust(left=0.16, right=0.99, bottom=0.44, top=0.83, wspace=0.34)
+            position = axes[1].get_position()
+            axes[1].set_position([position.x0 - 0.01, position.y0, position.width, position.height])
             for index, (ax, title) in enumerate(zip(axes, titles)):
                 position = ax.get_position()
                 fig.text(
                     position.x0 + position.width / 2,
-                    0.07,
+                    0.075,
                     f"({chr(ord('a') + index)}) {title}",
                     ha="center",
                     va="bottom",
-                    fontsize=6.0,
-                    linespacing=1.05,
+                    fontsize=8,
+                    linespacing=1.2,
                     multialignment="center",
                 )
             fig.savefig(output_dir / "workload_sensitivity_combined_throughput.pdf")

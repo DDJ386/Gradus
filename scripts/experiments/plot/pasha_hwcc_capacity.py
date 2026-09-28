@@ -31,34 +31,36 @@ def plot(input_path: Path, output_dir: Path):
     )
     x_positions = {capacity: index for index, capacity in enumerate(capacities)}
     tick_positions = range(0, len(capacities), 2)
-    fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.0), sharex=True, sharey=True, constrained_layout=True)
-    for panel, (ax, (workload, workload_label)) in enumerate(zip(axes, WORKLOADS)):
-        group = groups[workload]
-        for protocol, (color, marker, label) in STYLES.items():
-            points = sorted(
+    with plt.rc_context({"font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8,
+                         "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7,
+                         "lines.linewidth": 1.1, "lines.markersize": 3.5}):
+      fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.2), sharex=True, sharey=True)
+      for panel, (ax, (workload, workload_label)) in enumerate(zip(axes, WORKLOADS)):
+          group = groups[workload]
+          for protocol, (color, marker, label) in STYLES.items():
+              points = sorted(
                 ((int(row["hwcc_capacity_mib"]), float(row["throughput"])) for row in group
                  if row["protocol_label"] == protocol and row.get("throughput") not in (None, "")),
                 reverse=True,
             )
-            if points:
-                ax.plot(
-                    [x_positions[capacity] for capacity, _ in points],
-                    [value for _, value in points],
-                    marker=marker,
-                    markersize=3,
-                    linewidth=1,
-                    color=color,
-                    label=label,
-                )
-        ax.set_xticks(tick_positions, [str(capacities[position]) for position in tick_positions])
-        ax.set_ylim(bottom=0)
-        ax.grid(axis="y")
-        ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
-        ax.tick_params(axis="both", labelsize=7)
-        ax.set_title(f"({chr(ord('a') + panel)}) {workload_label}", fontsize=8, pad=2)
+              if points:
+                  ax.plot(
+                      [x_positions[capacity] for capacity, _ in points],
+                      [value for _, value in points],
+                      marker=marker,
+                      markersize=3.5,
+                      linewidth=1.1,
+                      color=color,
+                      label=label,
+                  )
+          ax.set_xticks(tick_positions, [str(capacities[position]) for position in tick_positions])
+          ax.set_ylim(bottom=0)
+          ax.grid(axis="y", alpha=0.3, linewidth=0.6)
+          ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
+          ax.tick_params(axis="both", labelsize=7)
 
-    handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(
+      handles, labels = axes[0].get_legend_handles_labels()
+      fig.legend(
         handles,
         labels,
         loc="outside upper center",
@@ -68,10 +70,21 @@ def plot(input_path: Path, output_dir: Path):
         handlelength=1.5,
         columnspacing=1,
     )
-    fig.supxlabel("HCR capacity (MiB)", fontsize=8)
-    fig.supylabel("Throughput (commits/s)", fontsize=8)
-    fig.savefig(output_dir / "pasha_hwcc_capacity_throughput.pdf")
-    plt.close(fig)
+      fig.supxlabel("HCR capacity (MiB)", y=0.005, fontsize=8)
+      fig.supylabel("Throughput (commits/s)", x=0.03, fontsize=8)
+      fig.subplots_adjust(left=0.19, right=0.99, bottom=0.33, top=0.82, wspace=0.18)
+      for panel, (ax, (_, workload_label)) in enumerate(zip(axes, WORKLOADS)):
+          position = ax.get_position()
+          fig.text(
+              position.x0 + position.width / 2,
+              0.115,
+              f"({chr(ord('a') + panel)}) {workload_label}",
+              ha="center",
+              va="bottom",
+              fontsize=8,
+          )
+      fig.savefig(output_dir / "pasha_hwcc_capacity_throughput.pdf")
+      plt.close(fig)
 
 
 def main():
