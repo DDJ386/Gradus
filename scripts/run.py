@@ -49,9 +49,9 @@ BASE_MATRIX = {
         # (12, 3),
     ],
     "gradus_hotset_sample_probability": [
-        0.0,
-        # 0.5,
-        1.0,
+        # 0.0,
+        0.5,
+        # 1.0,
     ],
     "gradus_promotion_sample_probability": [
         0.0,
@@ -79,11 +79,11 @@ BASE_MATRIX = {
     "protocol": [
         # "Sundial",
         # "hot_occ-cold_occ",
-        # "TwoPLPasha",
+        "TwoPLPasha",
         # "PashaLog",
         # "hot_occ-cold_occ",
         # "hot_occ-cold_2pl",
-        "hot_2pl-cold_2pl",
+        # "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
     ],
@@ -104,7 +104,7 @@ BASE_YCSB_ARGS = {
     "partition_num": 24,
     "query_type": "rmw",
     "read_only_ratio": 0,
-    "cross_ratio": 90,
+    "cross_ratio": 100,
     "zipf_theta": 0.99,
     "num_key": 100000,
 }
@@ -136,9 +136,9 @@ YCSB_MATRIX = {
     "read_write_ratio": [
         # 0,
         # 10,
-        50,
+        # 50,
         # 95,
-        # 100,
+        100,
     ],
     "num_key": [
         # 50000,

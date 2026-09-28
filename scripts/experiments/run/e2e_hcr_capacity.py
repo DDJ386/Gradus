@@ -15,7 +15,8 @@ HCR_CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
                   20 * 1024 * 1024, 30 * 1024 * 1024)
 PROTOCOLS = {
     "Sundial": "Sundial",
-    "Tigon": "PashaLog",
+    "MEGALON": "PashaLog",
+    "Tigon": "TwoPLPasha",
     "Gradus": "hot_2pl-cold_2pl",
 }
 YCSB_WORKLOADS = (("ycsb_r100", 100), ("ycsb_r95", 95), ("ycsb_r50_w50", 50), ("ycsb_w100", 0))
@@ -28,7 +29,7 @@ def base_args(capacity: int, protocol: str) -> dict:
         "host_num": 8, "worker_num": 3, "partition_num": 24, "log_dir": EXPERIMENT_LOG_DIR,
         "log_path": "", "wal_group_commit_time": 0, "wal_group_commit_size": 0,
         "time_to_cooldown": 0, "cxl_worker_group_size": 1 if protocol == "Sundial" else 3,
-        "cxl_trans_entry_size": 8192, "cxl_trans_entry_num": 512,
+        "cxl_trans_entry_size": 8192 if protocol == "Sundial" else 128, "cxl_trans_entry_num": 512,
         "hw_cc_budget": 1024 * 1024 * 40, "pasha_move_out_budget_mode": "records",
         "pasha_record_budget": record_capacity, "protocol": protocol,
         "gradus_hotset_sample_probability": 0.5, "gradus_hotset_window_ms": 5000,
@@ -44,14 +45,18 @@ def base_args(capacity: int, protocol: str) -> dict:
     }
 
 
-def configurations(*, short: bool = False, workloads: set[str] | None = None):
+def configurations(*, short: bool = False, workloads: set[str] | None = None,
+                   protocols: set[str] | None = None):
     capacities = (HCR_CAPACITIES[0], HCR_CAPACITIES[-1]) if short else HCR_CAPACITIES
-    protocols = (("Sundial", PROTOCOLS["Sundial"]), ("Tigon", PROTOCOLS["Tigon"]), ("Gradus", PROTOCOLS["Gradus"]))
+    selected_protocols = tuple(
+        (label, protocol) for label, protocol in PROTOCOLS.items()
+        if protocols is None or label in protocols
+    )
     workloads = workloads or {"tpcc", *(name for name, _ in YCSB_WORKLOADS)}
     candidate_workloads = (("ycsb_r50_w50", 50),) if short else YCSB_WORKLOADS
     ycsb_workloads = tuple(item for item in candidate_workloads if item[0] in workloads)
-    for capacity, (label, protocol), (workload, read_write_ratio) in product(capacities, protocols, ycsb_workloads):
-        if capacity == 0 and label == "Tigon":
+    for capacity, (label, protocol), (workload, read_write_ratio) in product(capacities, selected_protocols, ycsb_workloads):
+        if capacity == 0 and label in {"MEGALON", "Tigon"}:
             continue
         args = base_args(capacity, protocol)
         args.update(query_type="rmw", read_only_ratio=0, read_write_ratio=read_write_ratio,
@@ -63,8 +68,8 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
 
     if "tpcc" not in workloads:
         return
-    for capacity, (label, protocol) in product(capacities, protocols):
-        if capacity == 0 and label == "Tigon":
+    for capacity, (label, protocol) in product(capacities, selected_protocols):
+        if capacity == 0 and label in {"MEGALON", "Tigon"}:
             continue
         args = base_args(capacity, protocol)
         args.update(query_type="mixed", neworder_remote_ratio=90, payment_remote_ratio=90,
@@ -75,9 +80,9 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None):
 
 
 def run(repeat_count: int = 1, dry_run: bool = False, short: bool = False,
-        workloads: set[str] | None = None) -> None:
+        workloads: set[str] | None = None, protocols: set[str] | None = None) -> None:
     for repeat in range(1, repeat_count + 1):
-        for benchmark, args in configurations(short=short, workloads=workloads):
+        for benchmark, args in configurations(short=short, workloads=workloads, protocols=protocols):
             printable = {k: v for k, v in args.items() if k not in {"workload", "protocol_label", "hcr_capacity"}}
             capacity_mb = args["hcr_capacity"] // (1024 * 1024)
             print(f"[{repeat}/{repeat_count}] {benchmark} {args['protocol_label']} hcr={capacity_mb}MB")
@@ -98,10 +103,14 @@ def main() -> None:
     parser.add_argument("--short", action="store_true", help="use the reduced 10s/5s validation matrix")
     parser.add_argument("--workload", action="append", choices=("tpcc", *(name for name, _ in YCSB_WORKLOADS)),
                         help="run only this workload; repeat the option to select multiple")
+    parser.add_argument("--protocol", action="append", choices=tuple(PROTOCOLS),
+                        help="run only this protocol label; repeat to select multiple")
     args = parser.parse_args()
     if args.repeat_count < 1:
         parser.error("--repeat-count must be positive")
-    run(args.repeat_count, args.dry_run, args.short, set(args.workload) if args.workload else None)
+    run(args.repeat_count, args.dry_run, args.short,
+        set(args.workload) if args.workload else None,
+        set(args.protocol) if args.protocol else None)
 
 
 if __name__ == "__main__":

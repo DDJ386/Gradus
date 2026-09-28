@@ -77,14 +77,14 @@ python3 -m scripts.experiments.plot.system_scalability
 
 The parser sums the per-host commit rates for each run, rejects incomplete
 runs from repeat averages, and writes host-, run-, and repeat-level CSVs under
-`results/parsed/system_scalability/`. Use matching repeatable `--host-count`,
+`results/parsed/system_scalability/`. The matrix compares Gradus, MEGALON (`PashaLog`), Tigon (`TwoPLPasha`), and Sundial. Use matching repeatable `--host-count`,
 `--workload`, and `--protocol` filters on the run and parse stages when
 collecting a subset. `--short` keeps the 1-host and 8-host endpoints and uses
 a 10-second run with a 5-second warmup.
 
 ### Sensitivity to Workload Characteristics
 
-This experiment compares Gradus, PashaLog (reported as Tigon), and Sundial at
+This experiment compares Gradus, MEGALON (`PashaLog`), Tigon (`TwoPLPasha`), and Sundial at
 the fixed end-to-end topology and HCR size. YCSB uses 50R/50W, 100% cross-host
 accesses, and 100K keys while sweeping Zipf theta over `0.5, 0.7, 0.9, 0.99`.
 TPC-C sweeps the NewOrder/Payment cross-warehouse probability pairs

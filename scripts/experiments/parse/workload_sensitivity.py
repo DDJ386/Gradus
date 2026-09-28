@@ -12,6 +12,7 @@ from scripts.experiments.run.workload_sensitivity import (
     EXPERIMENT_LOG_DIR,
     WORKLOADS,
     YCSB_ZIPF_THETAS,
+    PROTOCOLS,
     configurations,
     parse_tpcc_ratio,
 )
@@ -163,6 +164,7 @@ def main() -> None:
     parser.add_argument("--repeat-count", type=int, default=1)
     parser.add_argument("--short", action="store_true")
     parser.add_argument("--workload", action="append", choices=WORKLOADS)
+    parser.add_argument("--protocol", action="append", choices=tuple(value.label for value in PROTOCOLS))
     parser.add_argument("--zipf", action="append", type=float, choices=YCSB_ZIPF_THETAS)
     parser.add_argument("--tpcc-ratio", action="append", type=parse_tpcc_ratio, metavar="NEWORDER,PAYMENT")
     args = parser.parse_args()
@@ -171,6 +173,7 @@ def main() -> None:
     filters = {
         "short": args.short,
         "workloads": set(args.workload) if args.workload else None,
+        "protocols": set(args.protocol) if args.protocol else None,
         "zipf_thetas": set(args.zipf) if args.zipf else None,
         "tpcc_ratios": set(args.tpcc_ratio) if args.tpcc_ratio else None,
     }

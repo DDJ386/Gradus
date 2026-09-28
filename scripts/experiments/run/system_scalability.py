@@ -27,7 +27,8 @@ class Protocol:
 
 PROTOCOLS = (
     Protocol("Gradus", "hot_2pl-cold_2pl", 3),
-    Protocol("Tigon", "PashaLog", 3),
+    Protocol("MEGALON", "PashaLog", 3),
+    Protocol("Tigon", "TwoPLPasha", 3),
     Protocol("Sundial", "Sundial", 1),
 )
 
@@ -42,7 +43,7 @@ def base_args(host_count: int, protocol: Protocol) -> dict:
         "wal_group_commit_size": 0,
         "time_to_cooldown": 0,
         "cxl_worker_group_size": protocol.worker_group_size,
-        "cxl_trans_entry_size": 8192,
+        "cxl_trans_entry_size": 8192 if protocol.value == "Sundial" else 128,
         "cxl_trans_entry_num": 512,
         "hw_cc_budget": 40 * 1024 * 1024,
         "pasha_move_out_budget_mode": "records",

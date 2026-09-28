@@ -14,7 +14,7 @@ from matplotlib.ticker import MultipleLocator
 
 CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
               20 * 1024 * 1024, 30 * 1024 * 1024)
-PROTOCOLS = ("Sundial", "Tigon", "Gradus")
+PROTOCOLS = ("Sundial", "MEGALON", "Tigon", "Gradus")
 WORKLOADS = (
     ("tpcc", "TPC-C"),
     ("ycsb_r50_w50", "YCSB R50"),
@@ -23,7 +23,8 @@ WORKLOADS = (
 )
 PROTOCOL_STYLES = {
     "Sundial": {"color": "#009e73", "marker": "^", "label": "Sundial"},
-    "Tigon": {"color": "#000000", "marker": "s", "label": "MEGALON"},
+    "MEGALON": {"color": "#000000", "marker": "s", "label": "MEGALON"},
+    "Tigon": {"color": "#0072b2", "marker": "D", "label": "Tigon"},
     "Gradus": {"color": "#d55e00", "marker": "o", "label": "Gradus"},
 }
 

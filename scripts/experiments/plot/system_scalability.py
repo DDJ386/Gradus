@@ -13,13 +13,14 @@ from scripts.experiments.run.system_scalability import HOST_COUNTS, WORKLOADS
 from scripts.plot.common import THROUGHPUT_FORMATTER
 
 
-PROTOCOLS = ("Gradus", "Tigon", "Sundial")
+PROTOCOLS = ("Gradus", "MEGALON", "Tigon", "Sundial")
 STYLES = {
     "Gradus": {"color": "#d55e00", "marker": "o"},
-    "Tigon": {"color": "#000000", "marker": "s"},
+    "MEGALON": {"color": "#000000", "marker": "s"},
+    "Tigon": {"color": "#0072b2", "marker": "D"},
     "Sundial": {"color": "#009e73", "marker": "^"},
 }
-DISPLAY_LABELS = {"Tigon": "MEGALON"}
+DISPLAY_LABELS = {}
 WORKLOAD_LABELS = {
     "tpcc": "TPC-C",
     "ycsb_r50_w50": "YCSB 50R/50W",

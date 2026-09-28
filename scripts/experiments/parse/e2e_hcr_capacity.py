@@ -13,11 +13,17 @@ from scripts.experiments.run.e2e_hcr_capacity import EXPERIMENT_LOG_DIR, HCR_CAP
 from scripts.common import make_tpcc_logfile_name_template, make_ycsb_logfile_name_template
 
 
-PROTOCOL_LABELS = {"Sundial": "Sundial", "PashaLog": "Tigon", "hot_2pl-cold_2pl": "Gradus"}
+PROTOCOL_LABELS = {
+    "Sundial": "Sundial",
+    "PashaLog": "MEGALON",
+    "TwoPLPasha": "Tigon",
+    "hot_2pl-cold_2pl": "Gradus",
+}
 
 
-def expected_paths(log_dir: Path, *, short: bool, workloads: set[str] | None):
-    for benchmark, args in configurations(short=short, workloads=workloads):
+def expected_paths(log_dir: Path, *, short: bool, workloads: set[str] | None,
+                   protocols: set[str] | None):
+    for benchmark, args in configurations(short=short, workloads=workloads, protocols=protocols):
         if benchmark == "tpcc":
             template = make_tpcc_logfile_name_template(**{key: args[key] for key in (
                 "protocol", "host_num", "partition_num", "worker_num", "query_type",
@@ -94,13 +100,14 @@ def write_csv(rows: list[dict], output: Path) -> None:
 
 
 def aggregate(rows: list[dict], *, expected_only: bool = False,
-              workloads: set[str] | None = None, short: bool = False) -> list[dict]:
+              workloads: set[str] | None = None, protocols: set[str] | None = None,
+              short: bool = False) -> list[dict]:
     groups = defaultdict(list)
     for row in rows:
         groups[(row["benchmark"], row["workload"], row["protocol_label"], row["hcr_capacity"])].append(row)
     expected = {}
     if expected_only:
-        for benchmark, args in configurations(short=short, workloads=workloads):
+        for benchmark, args in configurations(short=short, workloads=workloads, protocols=protocols):
             workload = args["workload"]
             key = (benchmark, workload, args["protocol_label"], args["hcr_capacity"])
             expected[key] = {"benchmark": benchmark, "workload": workload,
@@ -130,12 +137,16 @@ def main() -> None:
     parser.add_argument("--short", action="store_true", help="expect the reduced short-test matrix")
     parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_r100", "ycsb_r95", "ycsb_r50_w50", "ycsb_w100"),
                         help="parse only this workload; repeat the option to select multiple")
+    parser.add_argument("--protocol", action="append", choices=("Sundial", "MEGALON", "Tigon", "Gradus"),
+                        help="parse only this protocol label; repeat to select multiple")
     args = parser.parse_args()
     selected_workloads = set(args.workload) if args.workload else None
-    rows = [normalize(row) for row in records(expected_paths(args.log_dir, short=args.short, workloads=selected_workloads))]
+    selected_protocols = set(args.protocol) if args.protocol else None
+    rows = [normalize(row) for row in records(expected_paths(
+        args.log_dir, short=args.short, workloads=selected_workloads, protocols=selected_protocols))]
     rows = [
         row for row in rows
-        if row.get("protocol_label") in {"Sundial", "Tigon", "Gradus"}
+        if row.get("protocol_label") in {"Sundial", "MEGALON", "Tigon", "Gradus"}
         and row.get("hcr_capacity") in set(HCR_CAPACITIES)
         and ((row.get("benchmark") == "tpcc" and row.get("neworder_ratio") == 90 and row.get("payment_ratio") == 90)
              or (row.get("benchmark") == "ycsb" and row.get("read_write_ratio") in {100, 95, 50, 0}))
@@ -146,7 +157,8 @@ def main() -> None:
         rows = [row for row in rows if row.get("hcr_capacity") in {HCR_CAPACITIES[0], HCR_CAPACITIES[-1]}
                 and row.get("workload") in {"tpcc", "ycsb_r50_w50"}]
     write_csv(rows, args.output_dir / "e2e_hcr_capacity_hosts.csv")
-    write_csv(aggregate(rows, expected_only=True, workloads=selected_workloads, short=args.short),
+    write_csv(aggregate(rows, expected_only=True, workloads=selected_workloads,
+                        protocols=selected_protocols, short=args.short),
               args.output_dir / "e2e_hcr_capacity.csv")
     print(f"parsed {len(rows)} host records into {args.output_dir}")
 

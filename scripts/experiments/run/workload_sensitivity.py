@@ -26,7 +26,8 @@ class Protocol:
 
 PROTOCOLS = (
     Protocol("Gradus", "hot_2pl-cold_2pl", 3),
-    Protocol("Tigon", "PashaLog", 3),
+    Protocol("MEGALON", "PashaLog", 3),
+    Protocol("Tigon", "TwoPLPasha", 3),
     Protocol("Sundial", "Sundial", 1),
 )
 
@@ -41,7 +42,7 @@ def base_args(protocol: Protocol) -> dict:
         "wal_group_commit_size": 0,
         "time_to_cooldown": 0,
         "cxl_worker_group_size": protocol.worker_group_size,
-        "cxl_trans_entry_size": 8192,
+        "cxl_trans_entry_size": 8192 if protocol.value == "Sundial" else 128,
         "cxl_trans_entry_num": 512,
         "hw_cc_budget": 40 * 1024 * 1024,
         "pasha_move_out_budget_mode": "records",
@@ -74,10 +75,12 @@ def configurations(
     *,
     short: bool = False,
     workloads: set[str] | None = None,
+    protocols: set[str] | None = None,
     zipf_thetas: set[float] | None = None,
     tpcc_ratios: set[tuple[int, int]] | None = None,
 ):
     selected_workloads = workloads or set(WORKLOADS)
+    selected_protocols = tuple(value for value in PROTOCOLS if protocols is None or value.label in protocols)
     zipfs = (YCSB_ZIPF_THETAS[0], YCSB_ZIPF_THETAS[-1]) if short else YCSB_ZIPF_THETAS
     ratios = (TPCC_REMOTE_RATIOS[0], TPCC_REMOTE_RATIOS[-1]) if short else TPCC_REMOTE_RATIOS
     if zipf_thetas is not None:
@@ -86,7 +89,7 @@ def configurations(
         ratios = tuple(value for value in ratios if value in tpcc_ratios)
 
     if "ycsb" in selected_workloads:
-        for zipf_theta, protocol in product(zipfs, PROTOCOLS):
+        for zipf_theta, protocol in product(zipfs, selected_protocols):
             args = base_args(protocol)
             args.update(
                 query_type="rmw",
@@ -104,7 +107,7 @@ def configurations(
             yield "ycsb", args
 
     if "tpcc" in selected_workloads:
-        for (neworder_ratio, payment_ratio), protocol in product(ratios, PROTOCOLS):
+        for (neworder_ratio, payment_ratio), protocol in product(ratios, selected_protocols):
             args = base_args(protocol)
             args.update(
                 query_type="mixed",
@@ -125,6 +128,7 @@ def run(
     dry_run: bool = False,
     short: bool = False,
     workloads: set[str] | None = None,
+    protocols: set[str] | None = None,
     zipf_thetas: set[float] | None = None,
     tpcc_ratios: set[tuple[int, int]] | None = None,
 ) -> None:
@@ -133,6 +137,7 @@ def run(
         for benchmark, args in configurations(
             short=short,
             workloads=workloads,
+            protocols=protocols,
             zipf_thetas=zipf_thetas,
             tpcc_ratios=tpcc_ratios,
         ):
@@ -169,6 +174,7 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--short", action="store_true", help="run only both endpoint settings for 10s/5s")
     parser.add_argument("--workload", action="append", choices=WORKLOADS)
+    parser.add_argument("--protocol", action="append", choices=tuple(value.label for value in PROTOCOLS))
     parser.add_argument("--zipf", action="append", type=float, choices=YCSB_ZIPF_THETAS)
     parser.add_argument("--tpcc-ratio", action="append", type=parse_tpcc_ratio, metavar="NEWORDER,PAYMENT")
     args = parser.parse_args()
@@ -179,6 +185,7 @@ def main() -> None:
         dry_run=args.dry_run,
         short=args.short,
         workloads=set(args.workload) if args.workload else None,
+        protocols=set(args.protocol) if args.protocol else None,
         zipf_thetas=set(args.zipf) if args.zipf else None,
         tpcc_ratios=set(args.tpcc_ratio) if args.tpcc_ratio else None,
     )
