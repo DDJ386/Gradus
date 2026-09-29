@@ -11,7 +11,7 @@ from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
 CAPACITY_MIB = (1, 5, 10, 20, 40, 80, 120, 160, 200)
 PROTOCOLS = (("Pasha", "TwoPLPasha"), ("PashaLog", "PashaLog"))
-YCSB_ZIPFS = (0.7, 0.99)
+YCSB_WORKLOADS = (("ycsb_z099_r95", 0.99, 95),)
 EXPERIMENT_LOG_DIR = "results/logs/pasha_hwcc_capacity"
 
 
@@ -37,13 +37,13 @@ def configurations(*, short: bool = False, workloads: set[str] | None = None,
     capacities = (CAPACITY_MIB[0], CAPACITY_MIB[-1]) if short else CAPACITY_MIB
     if capacity_filter is not None:
         capacities = tuple(capacity for capacity in capacities if capacity in capacity_filter)
-    workloads = workloads or {"tpcc", "ycsb_z07", "ycsb_z099"}
-    for capacity_mib, (label, protocol), zipf in product(capacities, PROTOCOLS, YCSB_ZIPFS):
-        workload = "ycsb_z07" if zipf == 0.7 else "ycsb_z099"
+    workloads = workloads or {"tpcc", *(workload for workload, _, _ in YCSB_WORKLOADS)}
+    for capacity_mib, (label, protocol), (workload, zipf, read_write_ratio) in product(
+            capacities, PROTOCOLS, YCSB_WORKLOADS):
         if workload not in workloads:
             continue
         args = base_args(capacity_mib, protocol, f"{EXPERIMENT_LOG_DIR}/hwcc_{capacity_mib}mib")
-        args.update(query_type="rmw", read_only_ratio=0, read_write_ratio=50, cross_ratio=100,
+        args.update(query_type="rmw", read_only_ratio=0, read_write_ratio=read_write_ratio, cross_ratio=100,
                     zipf_theta=zipf, num_key=100000, workload=workload,
                     protocol_label=label, hwcc_capacity_mib=capacity_mib)
         yield "ycsb", args
@@ -77,7 +77,7 @@ def main() -> None:
     parser.add_argument("--repeat-count", type=int, default=1)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--short", action="store_true")
-    parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_z07", "ycsb_z099"))
+    parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_z099_r95"))
     parser.add_argument("--capacity", action="append", type=int, choices=CAPACITY_MIB,
                         help="run only this HWcc capacity in MiB; repeat to select multiple")
     args = parser.parse_args()

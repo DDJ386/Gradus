@@ -12,9 +12,9 @@ from scripts.plot.common import THROUGHPUT_FORMATTER
 
 STYLES = {
     "Pasha": ("#0072b2", "o", "Tigon"),
-    "PashaLog": ("#d55e00", "s", "MEGALON"),
+    "PashaLog": ("#d55e00", "s", "MEGALON"),          
 }
-WORKLOADS = (("tpcc", "TPC-C"), ("ycsb_z07", "YCSB"))
+WORKLOADS = (("tpcc", "TPC-C"), ("ycsb_z099_r95", "YCSB, 95%R 5%W"))
 
 
 def plot(input_path: Path, output_dir: Path):
@@ -34,7 +34,7 @@ def plot(input_path: Path, output_dir: Path):
     with plt.rc_context({"font.size": 8, "axes.labelsize": 8, "axes.titlesize": 8,
                          "xtick.labelsize": 7, "ytick.labelsize": 7, "legend.fontsize": 7,
                          "lines.linewidth": 1.1, "lines.markersize": 3.5}):
-      fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.2), sharex=True, sharey=True)
+      fig, axes = plt.subplots(1, len(WORKLOADS), figsize=(3.5, 2.2), sharex=True, sharey=False)
       for panel, (ax, (workload, workload_label)) in enumerate(zip(axes, WORKLOADS)):
           group = groups[workload]
           for protocol, (color, marker, label) in STYLES.items():
@@ -71,8 +71,8 @@ def plot(input_path: Path, output_dir: Path):
         columnspacing=1,
     )
       fig.supxlabel("HCR capacity (MiB)", y=0.005, fontsize=8)
-      fig.supylabel("Throughput (commits/s)", x=0.03, fontsize=8)
-      fig.subplots_adjust(left=0.19, right=0.99, bottom=0.33, top=0.82, wspace=0.18)
+      fig.supylabel("Throughput (commits/s)", x=0.015, fontsize=7)
+      fig.subplots_adjust(left=0.16, right=0.99, bottom=0.33, top=0.82, wspace=0.3)
       for panel, (ax, (_, workload_label)) in enumerate(zip(axes, WORKLOADS)):
           position = ax.get_position()
           fig.text(
@@ -81,7 +81,7 @@ def plot(input_path: Path, output_dir: Path):
               f"({chr(ord('a') + panel)}) {workload_label}",
               ha="center",
               va="bottom",
-              fontsize=8,
+              fontsize=7,
           )
       fig.savefig(output_dir / "pasha_hwcc_capacity_throughput.pdf")
       plt.close(fig)

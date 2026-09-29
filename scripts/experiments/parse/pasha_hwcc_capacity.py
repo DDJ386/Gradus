@@ -51,7 +51,7 @@ def records(paths):
         except ValueError:
             pass
         if record is not None:
-            workload = "ycsb_z07" if record.zipf_theta == 0.7 else "ycsb_z099"
+            workload = "ycsb_z099_r95"
             row = asdict(record); row.pop("abort_rate", None); row.update(benchmark="ycsb", workload=workload); row.update(
                 protocol_label=args["protocol_label"], hwcc_capacity_mib=args["hwcc_capacity_mib"], repeat=args["repeat"])
             yield row
@@ -109,7 +109,7 @@ def main():
     parser.add_argument("--output-dir", type=Path, default=Path("results/parsed/pasha_hwcc_capacity"))
     parser.add_argument("--short", action="store_true")
     parser.add_argument("--repeat-count", type=int, default=1)
-    parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_z07", "ycsb_z099"))
+    parser.add_argument("--workload", action="append", choices=("tpcc", "ycsb_z099_r95"))
     args = parser.parse_args(); selected = set(args.workload) if args.workload else None
     if args.repeat_count < 1:
         parser.error("--repeat-count must be positive")
