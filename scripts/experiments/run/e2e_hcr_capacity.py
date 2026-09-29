@@ -9,8 +9,8 @@ from scripts.runners.run_ycsb import run_ycsb
 from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
 
-# Public experiment capacities are bytes.  The Pasha/Gradus runners still take
-# record budgets, so ``base_args`` converts these values back to records.
+# Public experiment capacities are bytes. TwoPLPasha uses the byte budget
+# directly; the record conversion remains for Gradus hotset sizing.
 HCR_CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
                   20 * 1024 * 1024, 30 * 1024 * 1024)
 PROTOCOLS = {
@@ -30,8 +30,8 @@ def base_args(capacity: int, protocol: str) -> dict:
         "log_path": "", "wal_group_commit_time": 0, "wal_group_commit_size": 0,
         "time_to_cooldown": 0, "cxl_worker_group_size": 1 if protocol == "Sundial" else 3,
         "cxl_trans_entry_size": 8192 if protocol == "Sundial" else 128, "cxl_trans_entry_num": 512,
-        "hw_cc_budget": 1024 * 1024 * 40, "pasha_move_out_budget_mode": "records",
-        "pasha_record_budget": record_capacity, "protocol": protocol,
+        "hw_cc_budget": capacity, "pasha_move_out_budget_mode": "bytes",
+        "pasha_record_budget": 1, "protocol": protocol,
         "gradus_hotset_sample_probability": 0.5, "gradus_hotset_window_ms": 5000,
         "gradus_hotset_heap_capacity": 1048576, "gradus_hotset_size": record_capacity,
         "gradus_hotset_sample_ring_capacity": 1048576, "gradus_hotset_sketch_width": 2097152,

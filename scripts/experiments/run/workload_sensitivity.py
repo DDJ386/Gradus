@@ -14,7 +14,8 @@ EXPERIMENT_LOG_DIR = "results/logs/workload_sensitivity"
 YCSB_ZIPF_THETAS = (0.5, 0.7, 0.9, 0.99)
 TPCC_REMOTE_RATIOS = ((0, 0), (1, 15), (10, 30), (30, 45), (50, 60), (70, 75), (90, 90))
 WORKLOADS = ("ycsb", "tpcc")
-HCR_RECORDS = 2_097_152
+HCR_CAPACITY_BYTES = 16 * 1024 * 1024
+HCR_RECORDS = HCR_CAPACITY_BYTES // 8
 
 
 @dataclass(frozen=True)
@@ -44,9 +45,9 @@ def base_args(protocol: Protocol) -> dict:
         "cxl_worker_group_size": protocol.worker_group_size,
         "cxl_trans_entry_size": 8192 if protocol.value == "Sundial" else 128,
         "cxl_trans_entry_num": 512,
-        "hw_cc_budget": 40 * 1024 * 1024,
-        "pasha_move_out_budget_mode": "records",
-        "pasha_record_budget": HCR_RECORDS,
+        "hw_cc_budget": HCR_CAPACITY_BYTES,
+        "pasha_move_out_budget_mode": "bytes",
+        "pasha_record_budget": 1,
         "protocol": protocol.value,
         "gradus_hotset_sample_probability": 0.5,
         "gradus_hotset_window_ms": 5000,
