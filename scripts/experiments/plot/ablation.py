@@ -1,4 +1,4 @@
-"""Generate the grouped throughput bar chart for the Gradus ablation."""
+"""Generate the grouped throughput and message-wait chart for the Gradus ablation."""
 
 import argparse
 import csv
@@ -8,6 +8,7 @@ from pathlib import Path
 os.environ.setdefault("MPLCONFIGDIR", "/tmp/matplotlib")
 
 import matplotlib.pyplot as plt
+from matplotlib.lines import Line2D
 
 from scripts.experiments.run.ablation import VARIANTS
 from scripts.plot.common import THROUGHPUT_FORMATTER
@@ -20,6 +21,12 @@ VARIANT_STYLES = {
     "anycast": {"color": "#e45756", "hatch": "xx"},
     "sundial": {"color": "#79706e", "hatch": "\\\\"},
 }
+WORKLOAD_LINE_STYLES = {
+    "tpcc": "-",
+    "ycsb_r50": "-",
+    "ycsb_r95": "-",
+}
+MESSAGE_WAIT_COLOR = "#333333"
 WORKLOAD_ORDER = (
     "tpcc",
     "ycsb_r50",
@@ -41,7 +48,9 @@ def load(path: Path) -> list[dict]:
 
 def plot(rows: list[dict], output_dir: Path) -> None:
     rows = [row for row in rows if row.get("complete", "True").lower() == "true"]
-    variant_order = [variant.slug for variant in VARIANTS]
+    variant_order = [variant.slug for variant in VARIANTS if variant.slug == "sundial"] + [
+        variant.slug for variant in VARIANTS if variant.slug != "sundial"
+    ]
     variant_labels = {variant.slug: variant.label for variant in VARIANTS}
     complete_keys = {(row["workload"], row["variant_slug"]) for row in rows}
     workloads = [
@@ -67,6 +76,7 @@ def plot(rows: list[dict], output_dir: Path) -> None:
         }
     ):
         fig, ax = plt.subplots(figsize=(SINGLE_COLUMN_WIDTH, FIGURE_HEIGHT), constrained_layout=True)
+        message_wait_ax = ax.twinx()
         for variant_index, variant_slug in enumerate(variant_order):
             x_values = [
                 center + (variant_index - (len(variant_order) - 1) / 2) * width
@@ -91,14 +101,50 @@ def plot(rows: list[dict], output_dir: Path) -> None:
                 edgecolor="black",
                 linewidth=0.7,
             )
+        for workload_index, workload in enumerate(workloads):
+            message_wait_values = []
+            message_wait_x = []
+            for variant_index, variant_slug in enumerate(variant_order):
+                row = by_key.get((workload, variant_slug))
+                value = row.get("message_wait") if row is not None else None
+                message_wait_values.append(float(value) if value not in (None, "") else float("nan"))
+                message_wait_x.append(
+                    group_centers[workload_index]
+                    + (variant_index - (len(variant_order) - 1) / 2) * width
+                )
+            message_wait_ax.plot(
+                message_wait_x,
+                message_wait_values,
+                color=MESSAGE_WAIT_COLOR,
+                linestyle=WORKLOAD_LINE_STYLES[workload],
+                marker="^",
+                markersize=4.0,
+                linewidth=1.0,
+                label="_nolegend_",
+            )
 
         ax.set_xticks(group_centers, [WORKLOAD_LABELS[workload] for workload in workloads])
         ax.set_ylabel("Throughput (commits/s)")
         ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
         ax.grid(axis="y", alpha=0.3, linewidth=0.6)
         ax.set_axisbelow(True)
+        message_wait_ax.set_ylabel("Average message wait (us)")
+        message_wait_ax.grid(False)
+        bar_handles, bar_labels = ax.get_legend_handles_labels()
+        message_wait_handle = Line2D(
+            [0],
+            [0],
+            color=MESSAGE_WAIT_COLOR,
+            linestyle="-",
+            marker="^",
+            markersize=4.0,
+            linewidth=1.0,
+            label="Avg msg wait",
+        )
         fig.legend(
-            ncols=len(variant_order),
+            bar_handles + [message_wait_handle],
+            bar_labels + [message_wait_handle.get_label()],
+            ncols=4,
             loc="outside upper center",
             frameon=False,
             fontsize=7,

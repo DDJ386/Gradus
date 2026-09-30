@@ -140,6 +140,17 @@ def aggregate_runs(rows: list[dict], expected) -> list[dict]:
         if throughput:
             row["throughput"] = sum(throughput)
             row["throughput_host_stddev"] = population_stddev(throughput)
+        message_wait = [
+            float(host["message_wait"])
+            for host in group
+            if host.get("message_wait") is not None
+        ]
+        if message_wait:
+            row["message_wait"] = sum(message_wait) / len(message_wait)
+        for metric in ("p50_latency", "p99_latency"):
+            values = [float(host[metric]) for host in group if host.get(metric) is not None]
+            if values:
+                row[metric] = sum(values) / len(values)
         output.append(row)
     return output
 
@@ -168,7 +179,7 @@ def aggregate_repeats(run_rows: list[dict], repeat_count: int) -> list[dict]:
             "expected_repeat_count": repeat_count,
             "complete": len(complete_runs) == repeat_count,
         }
-        for metric in ("throughput",):
+        for metric in ("throughput", "message_wait", "p50_latency", "p99_latency"):
             values = [float(item[metric]) for item in complete_runs if metric in item]
             if values:
                 row[metric] = sum(values) / len(values)

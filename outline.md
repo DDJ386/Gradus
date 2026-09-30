@@ -211,3 +211,31 @@ Priority Polling & Rationale：看local queue不是等自己的回复吗？什�
 Hot Target Definition.：讲了如何辨别热，如何辨别冷？
 
 Hotset Construction & Transition. 第一段引入了跟多数据结构/概念，这个意识是对的，但是引入后并没有解释清楚他们的用途，而且是集中式引入，大家读起来就很confusing了。
+
+swap-based sharing
+paragraph 改成加粗，段首没有空格
+2.2 最后一段前 call back 一下后面的数据（吞吐降低了多少）
+前面说结构时说清楚 HCR 里有 index，后面第三点说频繁的换入换出需要频繁维护 index，带来开销
+统一一下名字
+our approach 第三点，我们的 index 在 epoch 内是固定的，因此我们可以在 Background 更新，
+
+图：
+Hot metadata RD.ownership
+画两个 host，Metadata 展平放上面
+不同之处高亮出来
+
+desigon overview 首先先讲一下 figure 里的数据结构，并给一个例子说一下整体运行流程。
+名字统一且小写。
+
+3.2.1 
+
+Message Anycast.第二段 When a request requires
+invalidating existing owners, the handling thread dispatches in-
+validation messages and returns immediately without waiting for
+ACKs. 主语不清晰
+handlers 为什么是 state-less 的（pending）
+
+fig4 
+
+
+promotion reference bit

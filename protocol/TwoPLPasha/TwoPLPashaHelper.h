@@ -18,6 +18,7 @@
 #include "core/Table.h"
 #include "glog/logging.h"
 #include "protocol/TwoPLPasha/TwoPLPashaMetadata.h"
+#include "protocol/TwoPLPasha/TwoPLPashaAccessStats.h"
 
 #include "protocol/Pasha/MigrationManager.h"
 #include "protocol/Pasha/SCCManager.h"
@@ -46,6 +47,27 @@ class TwoPLPashaHelper {
         }
         lmeta->unlock();
         return source;
+    }
+
+    bool is_migrated(const std::tuple<void*, void*>& row) {
+        auto& meta = *static_cast<MetaDataType*>(std::get<0>(row));
+        auto* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
+        lmeta->lock();
+        bool result = lmeta->is_migrated;
+        void* migrated = lmeta->migrated_row;
+        lmeta->unlock();
+        if (result) TwoPLPashaAccessStats::instance().access(migrated);
+        return result;
+    }
+
+    void access_local_scan_row(void* meta_ptr) {
+        if (meta_ptr == nullptr) return;
+        auto& meta = *reinterpret_cast<MetaDataType*>(meta_ptr);
+        auto* lmeta = reinterpret_cast<TwoPLPashaMetadataLocal*>(meta.load());
+        lmeta->lock();
+        void* migrated = lmeta->is_migrated ? lmeta->migrated_row : nullptr;
+        lmeta->unlock();
+        TwoPLPashaAccessStats::instance().access(migrated);
     }
 
     uint64_t read(const std::tuple<void*, void*>& row,
@@ -105,6 +127,7 @@ class TwoPLPashaHelper {
             DCHECK(scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == true);
             if (data_ptr != value) scc_manager->do_write(nullptr, coordinator_id, data_ptr, value, value_size);
             smeta->set_is_data_modified_since_moved_in();
+            TwoPLPashaAccessStats::instance().access(smeta);
             smeta->unlock();
         }
         lmeta->unlock();
@@ -146,6 +169,7 @@ class TwoPLPashaHelper {
         DCHECK(scc_data->get_flag(TwoPLPashaSharedDataSCC::valid_flag_index) == true);
         if (data_ptr != value) scc_manager->do_write(nullptr, coordinator_id, data_ptr, value, value_size);
         smeta->set_is_data_modified_since_moved_in();
+        TwoPLPashaAccessStats::instance().access(smeta);
         smeta->unlock();
     }
 
@@ -1084,6 +1108,9 @@ class TwoPLPashaHelper {
             insert_ret = target_cxl_table->insert(key, smeta);
             DCHECK(insert_ret == true);
 
+            TwoPLPashaAccessStats::instance().moved_in(
+                smeta, table->tableID(), table->partitionID(), table->get_plain_key(key));
+
             // mark the local row as migrated
             lmeta->migrated_row = reinterpret_cast<char*>(smeta);
             lmeta->is_migrated = true;
@@ -1270,6 +1297,9 @@ class TwoPLPashaHelper {
                     cxl_tbl_vecs[table->tableID()][table->partitionID()];
                 insert_ret = target_cxl_table->insert(key, cur_smeta);
                 DCHECK(insert_ret == true);
+
+                TwoPLPashaAccessStats::instance().moved_in(
+                    cur_smeta, table->tableID(), table->partitionID(), table->get_plain_key(cur_key));
 
                 // mark the local row as migrated
                 cur_lmeta->migrated_row = reinterpret_cast<char*>(cur_smeta);
@@ -1459,6 +1489,7 @@ class TwoPLPashaHelper {
             lmeta->is_migrated = false;
 
             // free the CXL row
+            TwoPLPashaAccessStats::instance().moved_out(smeta);
             if (context.enable_scc == false) {
                 context.global_ebr_meta->add_retired_object(
                     smeta->get_scc_data(), sizeof(TwoPLPashaSharedDataSCC), CXLCCType::SWcc);
@@ -1583,6 +1614,7 @@ class TwoPLPashaHelper {
                 cur_lmeta->is_migrated = false;
 
                 // free the CXL row
+                TwoPLPashaAccessStats::instance().moved_out(cur_smeta);
                 if (context.enable_scc == false) {
                     context.global_ebr_meta->add_retired_object(
                         cur_smeta->get_scc_data(), sizeof(TwoPLPashaSharedDataSCC), CXLCCType::SWcc);

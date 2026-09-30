@@ -210,6 +210,8 @@ Logs are isolated by repetition and ablation variant under
 `ablation_runs.csv`, and the across-repetition `ablation.csv` under
 `results/parsed/ablation/`. A single grouped throughput bar chart is written to
 `results/figures/ablation/ablation_throughput.pdf`. Each workload is one group;
+the figure combines throughput bars with average message-wait lines on a
+second y-axis;
 bars are ordered ownership, ownership + anycast, ownership + anycast + hotset,
 ownership + anycast + hotset + promotion, and Sundial.
 

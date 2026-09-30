@@ -14,6 +14,7 @@
 #include "protocol/TwoPLPasha/TwoPLPasha.h"
 #include "protocol/TwoPLPasha/TwoPLPashaHelper.h"
 #include "protocol/TwoPLPasha/TwoPLPashaRWKey.h"
+#include "protocol/TwoPLPasha/TwoPLPashaAccessStats.h"
 
 #include <cstring>
 
@@ -160,6 +161,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                 }
 
                 if (success == true) {
+                    if (!write_lock) {
+                        twopl_pasha_global_helper->is_migrated(cached_local_row);
+                    }
                     if (txn.readSet[key_offset].get_value_slot() != nullptr) {
                         txn.bind_read_value(txn.readSet[key_offset], std::get<1>(row), table->value_size());
                     }
@@ -199,6 +203,9 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                     }
 
                     if (success == true) {
+                        if (!write_lock) {
+                            TwoPLPashaAccessStats::instance().access(migrated_row);
+                        }
                         if (txn.readSet[key_offset].get_value_slot() != nullptr) {
                             auto* smeta = reinterpret_cast<TwoPLPashaMetadataShared*>(migrated_row);
                             txn.bind_read_value(txn.readSet[key_offset], smeta->get_scc_data()->data.get(),
@@ -322,6 +329,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         if (lock_success == true) {
                             // acquiring lock succeeds
                             if (locking_next_tuple == false) {
+                                twopl_pasha_global_helper->access_local_scan_row(meta_ptr);
                                 auto* value = txn.allocate_value_buffer(table_id, partition_id);
                                 std::memcpy(value, data_ptr, table->value_size());
                                 scan_results.emplace_back(key, table->key_size(), value);
@@ -446,6 +454,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                         if (lock_success == true) {
                             // acquiring lock succeeds
                             if (locking_next_tuple == false) {
+                                TwoPLPashaAccessStats::instance().access(cxl_row);
                                 auto* value = txn.allocate_value_buffer(table_id, partition_id);
                                 std::memcpy(value, scc_data->data.get(), table->value_size());
                                 scan_results.emplace_back(key, table->key_size(), value);
@@ -640,6 +649,7 @@ class TwoPLPashaExecutor : public Executor<Workload, TwoPLPasha<typename Workloa
                             return false;
                         }
 
+                        twopl_pasha_global_helper->access_local_scan_row(meta_ptr);
                         auto* value = txn.allocate_value_buffer(table_id, partition_id);
                         std::memcpy(value, data_ptr, table->value_size());
                         scan_results.emplace_back(key, table->key_size(), value);

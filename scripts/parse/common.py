@@ -5,6 +5,10 @@ ABORT_RATE_RE = re.compile(r"abort_rate:\s*(?P<abort_rate>[^\s,]+)")
 LOCAL_WORK_RE = re.compile(r"avg local_work:\s*(?P<local_work>[^\s,]+)\s*us")
 LOCAL_PROCESS_RE = re.compile(r"avg local_process:\s*(?P<local_process>[^\s,]+)\s*us")
 MESSAGE_WAIT_RE = re.compile(r"avg message_wait:\s*(?P<message_wait>[^\s,]+)\s*us")
+TXN_COMMIT_LATENCY_RE = re.compile(
+    r"txn commit latency:\s*(?P<p50_latency>[^\s]+)\s*us\s*\(50%\).*?"
+    r"(?P<p99_latency>[^\s]+)\s*us\s*\(99%\)"
+)
 DISTRIBUTED_TRANSACTION_RE = re.compile(
     r"distributed_transaction:\s*(?P<distributed_transaction>[^\s,]+)\s*"
     r"\((?P<distributed_transaction_rate>[^\s,%]+)%\)"

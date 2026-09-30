@@ -13,6 +13,7 @@ from .common import (
     LOCAL_WORK_RE,
     MESSAGE_WAIT_RE,
     PROMOTION_SUMMARY_RE,
+    TXN_COMMIT_LATENCY_RE,
     THROUGHPUT_RE,
 )
 
@@ -80,6 +81,8 @@ class YCSBRecord:
     local_work: float | None
     local_process: float | None
     message_wait: float | None
+    p50_latency: float | None
+    p99_latency: float | None
     distributed_transaction: float | None
     distributed_transaction_rate: float | None
     final_hotset_size: int | None
@@ -152,6 +155,8 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
     local_work = None
     local_process = None
     message_wait = None
+    p50_latencies = []
+    p99_latencies = []
     distributed_transaction = None
     distributed_transaction_rate = None
     final_hotset_size = None
@@ -186,6 +191,11 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
                 message_wait_match = MESSAGE_WAIT_RE.search(line)
                 if message_wait_match:
                     message_wait = float(message_wait_match.group("message_wait"))
+
+            latency_match = TXN_COMMIT_LATENCY_RE.search(line)
+            if latency_match:
+                p50_latencies.append(float(latency_match.group("p50_latency")))
+                p99_latencies.append(float(latency_match.group("p99_latency")))
 
                 distributed_transaction_match = DISTRIBUTED_TRANSACTION_RE.search(line)
                 if distributed_transaction_match:
@@ -256,6 +266,8 @@ def parse_log_file(log_file: Path) -> YCSBRecord | None:
         local_work=local_work,
         local_process=local_process,
         message_wait=message_wait,
+        p50_latency=sum(p50_latencies) / len(p50_latencies) if p50_latencies else None,
+        p99_latency=sum(p99_latencies) / len(p99_latencies) if p99_latencies else None,
         distributed_transaction=distributed_transaction,
         distributed_transaction_rate=distributed_transaction_rate,
         final_hotset_size=final_hotset_size,

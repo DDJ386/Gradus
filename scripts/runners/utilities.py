@@ -80,7 +80,12 @@ def launch_processes(
         full_cmd += [f"--id={host}"]
         logfile = logfile_dir + logfile_name.substitute(host_id=host)
         f = open(logfile, "w")
-        p = sp.Popen(full_cmd, stdout=f, stderr=f)
+        child_env = os.environ.copy()
+        stats_dir = child_env.get("TWO_PL_PASHA_ACCESS_STATS_DIR")
+        if stats_dir:
+            os.makedirs(stats_dir, exist_ok=True)
+            child_env["TWO_PL_PASHA_ACCESS_STATS"] = os.path.join(stats_dir, f"host-{host}.csv")
+        p = sp.Popen(full_cmd, stdout=f, stderr=f, env=child_env)
         print(
             f"Started process for host {host} with PID {p.pid}, logging to {logfile}"
             + (" (debug mode)" if debug else "")
