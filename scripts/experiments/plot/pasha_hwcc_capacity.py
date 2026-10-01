@@ -12,9 +12,9 @@ from scripts.plot.common import THROUGHPUT_FORMATTER
 
 STYLES = {
     "Pasha": ("#0072b2", "o", "Tigon"),
-    "PashaLog": ("#d55e00", "s", "MEGALON"),          
+    "PashaLog": ("#000000", "s", "MEGALON"),          
 }
-WORKLOADS = (("tpcc", "TPC-C"), ("ycsb_z099_r95", "YCSB, 95%R 5%W"))
+WORKLOADS = (("tpcc", "TPC-C"), ("ycsb_z099_r95", "YCSB-B"))
 
 
 def plot(input_path: Path, output_dir: Path):

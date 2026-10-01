@@ -34,8 +34,8 @@ WORKLOAD_ORDER = (
 )
 WORKLOAD_LABELS = {
     "tpcc": "TPCC",
-    "ycsb_r50": "YCSB 50R/50W",
-    "ycsb_r95": "YCSB 95R/5W",
+    "ycsb_r50": "YCSB-A",
+    "ycsb_r95": "YCSB-B",
 }
 SINGLE_COLUMN_WIDTH = 3.5
 FIGURE_HEIGHT = 2.2

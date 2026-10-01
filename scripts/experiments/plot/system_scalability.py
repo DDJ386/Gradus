@@ -23,8 +23,8 @@ STYLES = {
 DISPLAY_LABELS = {}
 WORKLOAD_LABELS = {
     "tpcc": "TPC-C",
-    "ycsb_r50_w50": "YCSB 50R/50W",
-    "ycsb_r95": "YCSB 95R/5W",
+    "ycsb_r50_w50": "YCSB-A",
+    "ycsb_r95": "YCSB-B",
 }
 
 

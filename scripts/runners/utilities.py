@@ -71,12 +71,14 @@ def launch_processes(
 
     processes: list[sp.Popen] = []
     files: list[typing.TextIO] = []
+    membind_by_host = None
+    if worker_num is not None and shutil.which("numactl") is not None:
+        membind_by_host = [numa_node_for_host(host, worker_num) for host in range(host_num)]
 
     for host in range(host_num):
         full_cmd = list(cmd_base)
-        if worker_num is not None and shutil.which("numactl") is not None:
-            membind = numa_node_for_host(host, worker_num)
-            full_cmd = ["numactl", f"--membind={membind}", *full_cmd]
+        if membind_by_host is not None:
+            full_cmd = ["numactl", f"--membind={membind_by_host[host]}", *full_cmd]
         full_cmd += [f"--id={host}"]
         logfile = logfile_dir + logfile_name.substitute(host_id=host)
         f = open(logfile, "w")

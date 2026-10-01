@@ -14,6 +14,8 @@ DEFINE_int32(cross_ratio, 0, "cross partition transaction ratio");
 DEFINE_int32(keys, 200000, "keys in a partition.");
 DEFINE_double(zipf, 0, "skew factor");
 DEFINE_int32(cross_part_num, 2, "Cross-partition partion #");
+DEFINE_int32(ycsb_workload_shift_time_s, -1, "seconds after benchmark start to shift the YCSB key distribution");
+DEFINE_uint64(ycsb_workload_shift_key_offset, 0, "per-partition key offset applied after the YCSB workload shift");
 
 DEFINE_int32(nop_prob, 0, "prob of transactions having nop, out of 10000");
 DEFINE_int64(n_nop, 0, "total number of nop");
@@ -45,6 +47,10 @@ void setup_context(star::ycsb::Context& context) {
     context.crossPartitionPartNum = FLAGS_cross_part_num;
     context.nop_prob = FLAGS_nop_prob;
     context.n_nop = FLAGS_n_nop;
+    context.workloadShiftTimeS = FLAGS_ycsb_workload_shift_time_s;
+    context.workloadShiftKeyOffset = FLAGS_ycsb_workload_shift_key_offset;
+    CHECK(context.workloadShiftTimeS < 0 || context.workloadShiftKeyOffset > 0);
+    CHECK(context.workloadShiftKeyOffset < context.keysPerPartition);
 
     LOG(INFO) << "RW_RATIO = " << context.readWriteRatio << ", ZIPF_THETA = " << FLAGS_zipf
               << ", CROSS_RATIO = " << context.crossPartitionProbability;
@@ -54,7 +60,7 @@ void setup_context(star::ycsb::Context& context) {
     star::ycsb::Context::unit_testing(&context);
     if (FLAGS_zipf > 0) {
         context.isUniform = false;
-        star::Zipf::globalZipf().init(context.keysPerPartition, FLAGS_zipf);
+        star::Zipf::globalZipf().init(context.dynamic_workload_key_count(), FLAGS_zipf);
     }
 
     if (context.straggler_zipf_factor > 0) {

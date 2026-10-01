@@ -17,9 +17,9 @@ CAPACITIES = (0, 1 * 1024 * 1024, 5 * 1024 * 1024, 10 * 1024 * 1024,
 PROTOCOLS = ("Sundial", "MEGALON", "Tigon", "Gradus")
 WORKLOADS = (
     ("tpcc", "TPC-C"),
-    ("ycsb_r50_w50", "YCSB R50"),
-    ("ycsb_r95", "YCSB R95"),
-    ("ycsb_r100", "YCSB R100"),
+    ("ycsb_r50_w50", "YCSB-A ($\\theta=0.99$)"),
+    ("ycsb_r95", "YCSB-B ($\\theta=0.99$)"),
+    ("ycsb_r100", "YCSB-C ($\\theta=0.99$)"),
 )
 PROTOCOL_STYLES = {
     "Sundial": {"color": "#009e73", "marker": "^", "label": "Sundial"},

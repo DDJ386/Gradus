@@ -82,6 +82,8 @@ DEFINE_uint64(gradus_hotset_sample_decay_shift, 1,
               "right shift applied to Gradus hot-key samples after each hot-set rebuild");
 DEFINE_double(gradus_hotset_reuse_difference_rate, 0.05,
               "maximum Gradus hot-set sample difference rate that lets a host reuse the previous hotset");
+DEFINE_bool(gradus_hotset_precompute_before_pause, true,
+            "prepare Gradus hotset entries and slots before pausing workers");
 
 DEFINE_double(gradus_promotion_sample_probability, 0.0, "probability of sampling a CXL Gradus record access");
 DEFINE_uint64(gradus_promotion_local_memory_bytes, 0, "per-host byte budget for promoted Gradus values");
@@ -178,6 +180,7 @@ void setup_context(Context& context) {
     context.gradus_hotset_sketch_depth = FLAGS_gradus_hotset_sketch_depth;
     context.gradus_hotset_sample_decay_shift = FLAGS_gradus_hotset_sample_decay_shift;
     context.gradus_hotset_reuse_difference_rate = FLAGS_gradus_hotset_reuse_difference_rate;
+    context.gradus_hotset_precompute_before_pause = FLAGS_gradus_hotset_precompute_before_pause;
     context.gradus_promotion_sample_probability = FLAGS_gradus_promotion_sample_probability;
     context.gradus_promotion_local_memory_bytes = FLAGS_gradus_promotion_local_memory_bytes;
     context.gradus_promotion_max_slots = FLAGS_gradus_promotion_max_slots;

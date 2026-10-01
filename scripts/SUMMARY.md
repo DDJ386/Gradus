@@ -17,6 +17,9 @@
   - `launch_processes()`: 为每个 host 追加 `--id=<host>`，用 `subprocess.Popen` 启动 benchmark，将 stdout/stderr 写入对应日志；等待所有进程结束，超时后发送 `SIGQUIT`。
 - `runners/run_tpcc.py`: TPCC 入口。`run_tpcc()` 组装 `numactl --membind=0 ./build/bench_tpcc` 命令，传入 host/partition/thread、WAL、CXL transport、协议、query、远程比例、consistency check、Gradus hotset 等参数。日志默认写入 `results/logs/tpcc/`，文件名由 `scripts.common.make_tpcc_logfile_name_template()` 生成。作为模块直接运行时会执行两组 Gradus 短测，并支持 `--` 后的透传 benchmark 参数。
 - `runners/run_ycsb.py`: YCSB 入口。`run_ycsb()` 组装 `numactl --membind=0 ./build/bench_ycsb` 命令，传入 host/partition/thread、WAL、CXL transport、协议、query、read-only/read-write/cross ratio、Zipf theta、key 数和 Gradus hotset 参数。日志默认写入 `results/logs/ycsb/`，文件名由 `scripts.common.make_ycsb_logfile_name_template()` 生成。作为模块直接运行时会执行一组 Gradus 短测，并支持 `--` 后的透传参数。
+- `experiments/run/hotset_pause.py`: 在 YCSB 上扫描 key number，对比 Gradus hotset switch 是否在暂停 worker 前预计算 slot/hotset 的累计停顿时间。每组运行检查全部 host 日志，并将跨 host 的 sum/mean/max pause time 与 rebuild count 写入 `results/hotset_pause.csv`。
+- `experiments/run/hotset_pause_size.py`: 固定 YCSB key number 并扫描全局 Gradus hotset size，对比启用与关闭 pre-pause preparation 时的累计停顿和单次 rebuild 停顿，结果写入 `results/hotset_pause_size.csv` 及其 aggregate 文件。
+- `experiments/run/ycsb_dynamic_pause.py`: 运行长时间稳定的 YCSB Zipf 负载，在指定秒数将每个 partition 的 key 热区平移半个 key space，并提取 shift 后第一次 hotset switch 的停顿时间。
 
 常用调用方式：
 

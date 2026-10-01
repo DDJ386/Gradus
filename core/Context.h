@@ -17,6 +17,7 @@ class CXL_EBR;
 class Context {
   public:
     void set_star_partitioner() {}
+    virtual void on_benchmark_start() {}
 
   public:
     std::size_t coordinator_id = 0;
@@ -116,6 +117,7 @@ class Context {
     uint64_t gradus_hotset_sketch_depth = 4;
     uint64_t gradus_hotset_sample_decay_shift = 1;
     double gradus_hotset_reuse_difference_rate = 0.05;
+    bool gradus_hotset_precompute_before_pause = true;
     void* gradus_hot_runtime = nullptr;
 
     // Gradus local data promotion

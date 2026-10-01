@@ -96,6 +96,7 @@ class Coordinator {
             std::this_thread::yield();
         }
         LOG(INFO) << "Start signal received, begin collecting stats.";
+        context.on_benchmark_start();
         if (gradus_hot_rebuild_thread != nullptr) {
             gradus_hot_rebuild_thread->start();
             pin_thread_to_core(gradus_hot_rebuild_thread->native_thread());

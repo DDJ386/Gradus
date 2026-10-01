@@ -1314,6 +1314,38 @@ void test_rebuild_initializes_local_hot_entry_tid_to_zero() {
     delete hotset;
 }
 
+void test_rebuild_can_prepare_after_pausing_workers() {
+    ensure_cxlalloc_initialized();
+
+    GradusHotOccColdOccHotScanTestDatabase db;
+    star::Context context;
+    context.coordinator_id = 0;
+    context.coordinator_num = 1;
+    context.partition_num = 1;
+    context.worker_num = 1;
+    context.io_thread_num = 0;
+    context.partitioner = "hash";
+    context.wal_group_commit_time = 0;
+    context.gradus_hotset_window_ms = 1;
+    context.gradus_hotset_precompute_before_pause = false;
+
+    star::GradusHotOccColdOccHotSharedState shared_state(1, 1);
+    star::GradusHotOccColdOccHotRuntime runtime(context.worker_num, 1, 16, 2, kTestSampleRingCapacity,
+                                               &shared_state, context.coordinator_id);
+    const auto hot_key = make_hot_key(GradusHotOccColdOccHotScanTestTable::kKey,
+                                      GradusHotOccColdOccHotScanTestTable::kTableId);
+    runtime.enqueue_sample(0, hot_key, GradusHotOccColdOccHotScanTestTable::kPartitionId);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+    star::HashPartitioner partitioner(0, 1);
+    maybe_rebuild_hotset_with_workers(runtime, context, db, partitioner);
+
+    CHECK(runtime.hotset() != nullptr);
+    CHECK(runtime.hotset()->find(hot_key) != nullptr);
+    CHECK_EQ(runtime.pause_rebuild_count(), 1);
+    delete runtime.hotset();
+}
+
 void test_rebuild_preserves_existing_hot_entry_metadata() {
     ensure_cxlalloc_initialized();
 
@@ -2753,6 +2785,7 @@ int main() {
     test_remote_rebuild_uses_owner_published_shared_slots();
     test_rebuild_blocks_workers_before_populating_new_hotset();
     test_rebuild_initializes_local_hot_entry_tid_to_zero();
+    test_rebuild_can_prepare_after_pausing_workers();
     test_rebuild_preserves_existing_hot_entry_metadata();
     test_rebuild_skips_hotset_switch_when_samples_match_existing_buffer();
     test_rebuild_reuses_existing_hotset_when_current_samples_are_already_hot();

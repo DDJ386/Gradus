@@ -161,7 +161,7 @@ def plot_combined_all(merged_path: Path, output_dir: Path):
             configure_log_x_axis(ax)
             ax.set_xlim(left=1)
             ax.set_ylim(0, 1.02)
-            ax.set_title(title)
+            ax.set_title(title, fontsize=8, pad=1)
             ax.grid(axis="y", alpha=0.3, linewidth=0.6)
             ax.tick_params(axis="both", labelsize=7)
 
@@ -176,7 +176,7 @@ def plot_combined_all(merged_path: Path, output_dir: Path):
                                    fontsize=7, handlelength=1.1, columnspacing=0.5,
                                    bbox_to_anchor=(0.5, 1.03))
         fig.add_artist(budget_legend)
-        fig.subplots_adjust(left=0.15, right=0.99, bottom=0.29, top=0.78, wspace=0.12)
+        fig.subplots_adjust(left=0.15, right=0.99, bottom=0.29, top=0.80, wspace=0.12)
         output_dir.mkdir(parents=True, exist_ok=True)
         fig.savefig(output_dir / "cxl_tuple_access_cdf_combined_all.pdf")
         plt.close(fig)

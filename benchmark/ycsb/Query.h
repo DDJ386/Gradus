@@ -69,6 +69,7 @@ template <std::size_t N> class makeRMWQuery {
                 } else {
                     key = Zipf::globalZipf().value(random.next_double());
                 }
+                key = context.transform_dynamic_workload_key(key);
 
                 if (crossPartition <= context.crossPartitionProbability
                     && context.partition_num > 1) {
@@ -155,6 +156,7 @@ template <std::size_t N> class makeScanQuery {
                 } else {
                     key = Zipf::globalZipf().value(random.next_double());
                 }
+                key = context.transform_dynamic_workload_key(key);
 
                 if (crossPartition <= context.crossPartitionProbability
                     && context.partition_num > 1) {
@@ -251,6 +253,7 @@ template <std::size_t N> class makeInsertQuery {
                 } else {
                     key = Zipf::globalZipf().value(random.next_double());
                 }
+                key = context.transform_dynamic_workload_key(key);
 
                 // we do not want to insert extra keys into the database
                 // we just want to fix missing holes
@@ -321,6 +324,7 @@ template <std::size_t N> class makeDeleteQuery {
             } else {
                 key = Zipf::globalZipf().value(random.next_double());
             }
+            key = context.transform_dynamic_workload_key(key);
 
             // get the global key based on the generated partition ID
             query.Y_KEY[i] = context.getGlobalKeyID(key, query.parts[0]);

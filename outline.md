@@ -239,3 +239,82 @@ fig4
 
 
 promotion reference bit
+
+我们从 \subsubsection{Hotset Construction \& Transition.} 开始。第一段我们需要重新写。现在这里花了很多篇幅去介绍 slot，然而我现在觉得这没必要，我想把这种实现细节埋藏起来。
+
+第一段我们给一个整体的视图，首先介绍在 sample 后，我们会定期构建新的 hotset（不使用 Reconstructing 这样的描述）并完成切换。具体而言这涉及到几个细分的步骤。首先，在前面我们采样的单位是 host，而这里我们需要获取一个全局的 hotset，因此第一步我们要将所有 host 的 maintenance thread  采样结果进行合并排序，并截取前 k 个作为 hotset。这一步就是合并。到这一步每个 host 都有了相同的 hotset view，下一步就是根据这个 view 完成新 hotset 数据结构的初始化。这一步会遇到一个问题，如果我们使用完全后台并行的方式构建 hotset，即 worker 正常执行事务， maintainance 线程同时在后台构建 hotset，那么对于一个 item，maintainance 线程可能已经完成了其 hotset 中 entry 的初始化，然而前台工作线程在执行事务时修改了这个 item 的状态，例如删除了这个 item，那么 maintainance 线程将无法获知这个消息，随后在切换时，这个已经被删除掉的 item 就会重新出现在 hotset 中，造成不一致。暂时抛开这个问题不谈，假如我们在某一刻构造好了 hotset，我们需要开始进行 hotset 的切换，这时我们有两种办法：一种是所有 worker 都拥有一个指针的引用，这个指针指向 hotset，这样切换时只需要原子地修改这个指针的值即可；另一种方式是 worker 在运行新事务之前主动检查 hotset 是否更新。然而这两种方法是不可行的，原因在于 hotset 中包含了 item 的控制信息（例如 CC metadata），这两种切换方式都会遇到一个问题，那就是有些线程通过 cold 路径访问并维护 item 的并发控制信息，而有些线程则通过新的 hot 路径访问。一个同时可以解决这两个问题的简单方案是在开始构造 hotset 时就将所有 worker 都暂停在一个事务执行完毕，开始执行新事务之前的这个阶段，并在 hotset 构建完毕以后恢复这些线程的执行。然而这样的简单方案会遇到很严重的性能问题，随着 hotset 的尺寸越来越大，构建 hotset 的时间会呈线型增长，因此精确地识别出一些操作可以放在暂停 worker 之前进行，从而降低 worker 被暂停的时间。
+
+\subsubsection{Hotset Construction \& Transition.}
+Periodically, \sysname constructs a new global hotset from local sampling logs and transitions worker execution to this updated view.
+This process begins by merging and sorting the top candidates collected across all host-local maintenance threads, establishing an identical global top-$m$ hotset view on every host.
+Each host then initializes the new hotset data structures based on this shared view.
+However, executing this construction and transition safely introduces two fundamental consistency hazards.
+First, constructing the hotset purely in the background alongside active transactions risks state divergence: if a worker mutates or deletes a tuple while a background thread initializes its hotset entry, the stale initialized entry will resurrect upon activation, corrupting data integrity.
+Second, simply swapping a global hotset pointer or having workers poll for map updates allows threads to cross the transition boundary asynchronously.
+Because hotset entries embed active concurrency control metadata, asynchronous switching causes protocol divergence, where some workers manage a tuple via the software cold path while others concurrently use the new hot path.
+
+A straightforward solution to both hazards is forcing global worker quiescence at transaction boundaries before starting hotset construction, keeping workers paused until the new hotset is fully built and activated.
+However, this naive approach severely degrades performance because the pause duration scales linearly with hotset size.
+To eliminate this bottleneck, \sysname precisely identifies non-conflicting preparation operations that can safely run off-path while workers continue executing, confining the synchronous worker pause strictly to state-mutating transitions.
+
+
+
+With the global top-$m$ view established, maintenance threads on each host compare it against the active hotset $H$ to categorize tuples into retained ($R$), removed ($D$), and inserted ($I$) sets.
+Transitioning worker access to this updated view requires reallocating slot metadata authority between the software cold path and the hardware HCR path.
+Executing these state mutations concurrently with active transactions introduces severe consistency hazards.
+For instance, if a worker accesses a tuple via the software ownership protocol while a background thread simultaneously initializes its HCR slot, their concurrency control mechanisms diverge, inevitably causing dirty reads or state corruption.
+To guarantee strict single-authority invariants, worker threads must reach global quiescence at transaction boundaries before state-mutating updates take place.
+
+To minimize worker stall duration, \sysname decouples non-conflicting preparation steps from the critical path, confining worker pauses strictly to state-mutating operations.
+Off-path, maintenance threads derive a deterministic slot mapping $P$ that assigns reclaimed slots released by $D$ to inserted tuples $I$.
+Concurrently, maintenance threads allocate a new hotset map $H'$ and pre-populate all retained entries $R$ from $H$, allowing workers to continue transaction processing against $H$ without interruption.
+Once off-path preparation finishes, \sysname pauses worker threads at transaction boundaries and confirms global quiescence via a CXL barrier.
+During this synchronous pause, primary nodes initialize HCR metadata for inserted tuples by inheriting state from their cold-path directory entries, while any host holding write ownership flushes its dirty payload to CXL memory using \texttt{clwb} before revoking its cold-path ownership.
+A final CXL barrier confirms slot initialization across all nodes, after which maintenance threads resolve newly initialized slots into $H'$, atomically swap active map pointers to $H'$, and resume worker execution.
+
+
+Crucially, even for operations requiring ownership invalidation, all control protocol handlers (HandleReadReq, HandleWriteReq, and HandleInvAck) are designed to be completely stateless and non-blocking. 
+When a worker thread on a primary host receives a request requiring ownership invalidation, it dispatches invalidation messages to existing owner hosts and returns immediately without waiting for ACKs. 
+Instead of binding context to thread-local memory, Gradus embeds protocol state directly into the records and messages: the record’s metadata maintains invalidation state (e.g., a pending field tracking outstanding invalidation ACKs), while message payloads carry requester context (e.g., originating host_id and thread_id) that is echoed back through returning ACKs. 
+This enables any available worker thread to process an incoming ACK, update the in-record pending state, and, upon receiving the final ACK, route the response using the context embedded in the message. 
+Because handler execution carries no thread-bound state, any active worker thread on the target host can service incoming ownership messages interchangeably. This thread-agnostic property provides the critical foundation for decoupling control message processing from specific thread bindings, allowing threads to cooperatively process incoming messages and significantly reduce message queuing delays.
+
+\begin{table}[t]
+  \centering
+  \caption{Effect of the YCSB key count on the first post-shift
+  hotset-switch pause. The hotset size is fixed at 131,072 records.
+  Pause time is averaged across eight hosts.}
+  \label{tab:key-count-pause}
+  \begin{tabular}{rrrr}
+    \toprule
+    Key count & Precompute (ms) & Pause-all (ms) & Reduction (\%) \\
+    \midrule
+     50,000 & 106.84 & 358.88 & 70.23 \\
+    100,000 & 106.98 & 384.05 & 72.15 \\
+    200,000 & 108.47 & 410.20 & 73.56 \\
+    400,000 & 111.49 & 440.64 & 74.70 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[t]
+  \centering
+  \caption{Effect of the hotset size on the first post-shift
+  hotset-switch pause. The YCSB key count is fixed at 400,000.
+  Hotset size is measured in records, and pause time is averaged
+  across eight hosts.}
+  \label{tab:hotset-size-pause}
+  \begin{tabular}{rrrr}
+    \toprule
+    Hotset size & Precompute (ms) & Pause-all (ms) & Reduction (\%) \\
+    \midrule
+     32,768 &  28.69 & 257.77 & 88.87 \\
+     65,536 &  53.87 & 320.77 & 83.21 \\
+    131,072 & 111.58 & 432.77 & 74.22 \\
+    262,144 & 223.70 & 637.15 & 64.89 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+
+为了测试 hotset switch 的开销 和我们做的优化带来的效果。我们使用 YCSB-A，theta=0.99 搭建了一个动态变化的负载。我们对比的是一种在构建hotset之前就直接将所有worker暂停的保守方案。我们从两个维度作为自变量进行了实验：一个维度是固定 hotset 大小为 1,310,720 record，即 10 MB HCR，key number 为  2,400,000、4,800,000、9,600,000、19,200,000；第二组是固定 key number 为，HCR 容量为 1 MiB、5 MiB、10 MiB、20 MiB

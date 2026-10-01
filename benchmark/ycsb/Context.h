@@ -6,7 +6,10 @@
 
 #include "core/Context.h"
 
+#include <atomic>
+#include <chrono>
 #include <glog/logging.h>
+#include <memory>
 
 namespace star {
 namespace ycsb {
@@ -49,6 +52,44 @@ class Context : public star::Context {
         return ret_key;
     }
 
+    void on_benchmark_start() override {
+        const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        benchmarkStartNs->store(now_ns, std::memory_order_release);
+        workloadShiftLogged->store(false, std::memory_order_release);
+    }
+
+    int64_t benchmark_elapsed_ms() const {
+        const auto start_ns = benchmarkStartNs->load(std::memory_order_acquire);
+        if (start_ns == 0) {
+            return -1;
+        }
+        const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        return (now_ns - start_ns) / 1'000'000;
+    }
+
+    std::size_t transform_dynamic_workload_key(std::size_t key) const {
+        if (workloadShiftTimeS < 0 || workloadShiftKeyOffset == 0) {
+            return key;
+        }
+        const auto elapsed_ms = benchmark_elapsed_ms();
+        if (elapsed_ms < static_cast<int64_t>(workloadShiftTimeS) * 1000) {
+            return key;
+        }
+        if (!workloadShiftLogged->exchange(true, std::memory_order_acq_rel)) {
+            LOG(INFO) << "YCSB workload shifts at elapsed_ms=" << elapsed_ms
+                      << ", key_offset=" << workloadShiftKeyOffset;
+        }
+        return (key + workloadShiftKeyOffset) % keysPerPartition;
+    }
+
+    std::size_t dynamic_workload_key_count() const {
+        return workloadShiftTimeS < 0 ? keysPerPartition : keysPerPartition - workloadShiftKeyOffset;
+    }
+
     Context get_single_partition_context() const {
         Context c = *this;
         c.crossPartitionProbability = 0;
@@ -75,6 +116,11 @@ class Context : public star::Context {
     std::size_t n_nop = 0;
 
     bool isUniform = true;
+
+    int workloadShiftTimeS = -1;
+    std::size_t workloadShiftKeyOffset = 0;
+    std::shared_ptr<std::atomic<int64_t>> benchmarkStartNs = std::make_shared<std::atomic<int64_t>>(0);
+    std::shared_ptr<std::atomic<bool>> workloadShiftLogged = std::make_shared<std::atomic<bool>>(false);
 
     PartitionStrategy strategy = PartitionStrategy::RANGE;
 };

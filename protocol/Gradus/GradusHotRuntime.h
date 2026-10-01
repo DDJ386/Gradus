@@ -348,6 +348,15 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
             return;
         }
 
+        int64_t rebuild_start_elapsed_ms = -1;
+        if constexpr (requires { context.benchmark_elapsed_ms(); }) {
+            rebuild_start_elapsed_ms = context.benchmark_elapsed_ms();
+        }
+        auto pause_start = std::chrono::steady_clock::time_point{};
+        if (!context.gradus_hotset_precompute_before_pause) {
+            pause_start = std::chrono::steady_clock::now();
+            block_local_workers();
+        }
         auto plan = choose_rebuild_plan(context, *shared_state, partitioner);
         const bool insert_only = can_insert_only(context, *shared_state, old_hotset, plan);
         if (!insert_only) {
@@ -365,7 +374,10 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
             target_hotset = build_replacement_hotset_with_retained(context, old_hotset, plan.retained);
         }
 
-        block_local_workers();
+        if (context.gradus_hotset_precompute_before_pause) {
+            pause_start = std::chrono::steady_clock::now();
+            block_local_workers();
+        }
         shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
         initialize_inserted_hot_slots(context, db, *shared_state, plan.inserted);
@@ -373,6 +385,13 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
 
         insert_initialized_candidates(*shared_state, target_hotset, plan.inserted);
         publish_rebuild_result(old_hotset, target_hotset, std::move(plan), insert_only);
+        const auto pause_us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                  std::chrono::steady_clock::now() - pause_start)
+                                  .count();
+        total_pause_us.fetch_add(static_cast<uint64_t>(pause_us), std::memory_order_relaxed);
+        const auto rebuild_count = pause_count.fetch_add(1, std::memory_order_relaxed) + 1;
+        LOG(INFO) << "Gradus hotset switch: rebuild=" << rebuild_count
+                  << ", rebuild_start_elapsed_ms=" << rebuild_start_elapsed_ms << ", pause_us=" << pause_us;
         last_rebuild_time = std::chrono::steady_clock::now();
         return;
     }
@@ -391,6 +410,9 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     }
 
     GradusHotSet<HotMetadata>* hotset() const { return current_hotset.load(std::memory_order_acquire); }
+
+    uint64_t total_pause_time_us() const { return total_pause_us.load(std::memory_order_relaxed); }
+    uint64_t pause_rebuild_count() const { return pause_count.load(std::memory_order_relaxed); }
 
     void shutdown_rebuild_thread(std::size_t coordinator_id) {
         if (gradus_hot_shared_state == nullptr) {
@@ -915,6 +937,8 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     std::atomic<bool> blocking{false};
     std::atomic<std::size_t> blocked_workers{0};
     std::atomic<GradusHotSet<HotMetadata>*> current_hotset{nullptr};
+    std::atomic<uint64_t> total_pause_us{0};
+    std::atomic<uint64_t> pause_count{0};
     GradusHotSharedState<HotMetadata>* gradus_hot_shared_state = nullptr;
     std::vector<GradusHotCandidate> cached_hot_candidates;
 };
@@ -948,7 +972,9 @@ template <typename HotRuntime> class GradusHotRebuildThread {
             auto* runtime = static_cast<HotRuntime*>(context.gradus_hot_runtime);
             LOG(INFO) << "Gradus hotset rebuild thread exits. final hotset size: "
                       << (runtime != nullptr && runtime->hotset() != nullptr ? runtime->hotset()->size() : 0)
-                      << ", capacity: " << context.gradus_hotset_size;
+                      << ", capacity: " << context.gradus_hotset_size
+                      << ", total pause time: " << (runtime != nullptr ? runtime->total_pause_time_us() : 0)
+                      << " us, pause count: " << (runtime != nullptr ? runtime->pause_rebuild_count() : 0);
         };
     }
 

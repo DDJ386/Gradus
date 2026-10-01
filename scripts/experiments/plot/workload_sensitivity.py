@@ -80,7 +80,7 @@ def plot(rows: list[dict], output_dir: Path) -> None:
             combined_figures = tuple(reversed(FIGURES))
             titles = (
                 "TPC-C: varying\ncross-warehouse percentage",
-                "YCSB: varying\nskewness (Zipfian $\\theta$)",
+                "YCSB-A: varying\nskewness (Zipfian $\\theta$)",
             )
             for index, (ax, (benchmark, xlabel, x_value, x_label), title) in enumerate(
                 zip(axes, combined_figures, titles)
