@@ -79,11 +79,11 @@ BASE_MATRIX = {
     "protocol": [
         # "Sundial",
         # "hot_occ-cold_occ",
-        "TwoPLPasha",
+        # "TwoPLPasha",
         # "PashaLog",
         # "hot_occ-cold_occ",
         # "hot_occ-cold_2pl",
-        # "hot_2pl-cold_2pl",
+        "hot_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
         # "hot_wait_die_2pl-cold_2pl",
     ],

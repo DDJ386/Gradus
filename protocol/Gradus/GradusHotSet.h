@@ -110,6 +110,8 @@ template <typename Metadata> class GradusHotSet {
 
     [[nodiscard]] std::size_t size() const { return entries.size(); }
 
+    bool erase(const GradusHotKey& key) { return entries.erase(key) != 0; }
+
   private:
     Map entries;
     std::size_t max_size_{0};
@@ -124,6 +126,8 @@ struct GradusHotCandidate {
     uint64_t score;
     std::size_t owner;
     std::size_t slot;
+    void* table_metadata = nullptr;
+    void* table_value = nullptr;
 };
 
 } // namespace star

@@ -145,7 +145,7 @@ template <typename HotMetadata> class GradusHotSharedState {
                           uint64_t value_offset) {
         auto* metadata = metadata_slot(host_id, slot);
         *metadata = HotMetadata(valid, valid ? ownership : 0);
-        GradusHelper::clwb_no_fence(metadata, sizeof(*metadata));
+        // GradusHelper::clwb_no_fence(metadata, sizeof(*metadata));
 
         auto* value_offset_ptr = value_offset_slot(host_id, slot);
         *value_offset_ptr = valid ? value_offset : 0;
@@ -359,6 +359,7 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         }
         auto plan = choose_rebuild_plan(context, *shared_state, partitioner);
         const bool insert_only = can_insert_only(context, *shared_state, old_hotset, plan);
+        prepare_primary_inserted_candidates(context, db, plan.inserted);
         if (!insert_only) {
             release_local_removed_slots(context, db, *shared_state, old_hotset, plan);
             shared_state->barrier(context.coordinator_id, next_rebuild_epoch(),
@@ -373,6 +374,12 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         } else {
             target_hotset = build_replacement_hotset_with_retained(context, old_hotset, plan.retained);
         }
+        for (const auto& candidate : plan.inserted) {
+            auto* metadata = shared_state->metadata_slot(candidate.owner, candidate.slot);
+            if (target_hotset->find(candidate.key) == nullptr) {
+                CHECK(target_hotset->insert(candidate.key, GradusHotEntry<HotMetadata>(metadata, nullptr)));
+            }
+        }
 
         if (context.gradus_hotset_precompute_before_pause) {
             pause_start = std::chrono::steady_clock::now();
@@ -383,7 +390,7 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         initialize_inserted_hot_slots(context, db, *shared_state, plan.inserted);
         shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
-        insert_initialized_candidates(*shared_state, target_hotset, plan.inserted);
+        finalize_preinserted_candidates(*shared_state, target_hotset, plan.inserted);
         publish_rebuild_result(old_hotset, target_hotset, std::move(plan), insert_only);
         const auto pause_us = std::chrono::duration_cast<std::chrono::microseconds>(
                                   std::chrono::steady_clock::now() - pause_start)
@@ -803,6 +810,19 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     }
 
     template <typename ContextType, typename DatabaseType>
+    void prepare_primary_inserted_candidates(const ContextType& context, const DatabaseType& db,
+                                             std::vector<GradusHotCandidate>& inserted) {
+        for (auto& candidate : inserted) {
+            if (candidate.owner != context.coordinator_id) continue;
+            auto* table = db.find_table(candidate.key.table_id, candidate.partition_id);
+            CHECK(table != nullptr);
+            auto [meta, data] = table->search(candidate.key.key_buffer.data());
+            candidate.table_metadata = meta;
+            candidate.table_value = data;
+        }
+    }
+
+    template <typename ContextType, typename DatabaseType>
     HotSlotSnapshot make_inserted_hot_slot_snapshot_from_owner(const ContextType& context, const DatabaseType& db,
                                                                const GradusHotCandidate& candidate) {
         CHECK(candidate.owner == context.coordinator_id);
@@ -813,7 +833,13 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
 
         auto* table = db.find_table(candidate.key.table_id, candidate.partition_id);
         CHECK(table != nullptr);
-        auto [meta, data] = table->search(candidate.key.key_buffer.data());
+        auto* meta = candidate.table_metadata;
+        auto* data = candidate.table_value;
+        if (meta == nullptr || data == nullptr) {
+            auto result = table->search(candidate.key.key_buffer.data());
+            meta = std::get<0>(result);
+            data = std::get<1>(result);
+        }
         if (meta == nullptr || data == nullptr) {
             return HotSlotSnapshot{candidate.owner, candidate.slot, false, 0, 0};
         }
@@ -878,27 +904,18 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         GradusHelper::sfence();
     }
 
-    bool insert_shared_slot(GradusHotSharedState<HotMetadata>& shared_state, GradusHotSet<HotMetadata>* hotset,
-                            const GradusHotCandidate& candidate) const {
-        auto* metadata = shared_state.metadata_slot(candidate.owner, candidate.slot);
-        if (!metadata->is_valid()) {
-            return false;
-        }
-        const auto value_offset = shared_state.hot_value_offset(candidate.owner, candidate.slot);
-        void* value = cxl_offset_to_pointer(value_offset);
-        if (!hotset->insert(candidate.key, GradusHotEntry<HotMetadata>(metadata, value))) {
-            CHECK(false) << "failed to insert initialized hot candidate";
-        }
-        return true;
-    }
-
-    void insert_initialized_candidates(GradusHotSharedState<HotMetadata>& shared_state, GradusHotSet<HotMetadata>* hotset,
-                                       std::vector<GradusHotCandidate>& inserted) const {
-        CHECK(hotset != nullptr);
+    void finalize_preinserted_candidates(GradusHotSharedState<HotMetadata>& shared_state, GradusHotSet<HotMetadata>* hotset,
+                                         std::vector<GradusHotCandidate>& inserted) const {
         std::size_t initialized_count = 0;
         for (auto& candidate : inserted) {
-            if (insert_shared_slot(shared_state, hotset, candidate)) {
+            auto* entry = hotset->find(candidate.key);
+            auto* metadata = shared_state.metadata_slot(candidate.owner, candidate.slot);
+            if (metadata->is_valid()) {
+                CHECK(entry != nullptr);
+                entry->value = cxl_offset_to_pointer(shared_state.hot_value_offset(candidate.owner, candidate.slot));
                 inserted[initialized_count++] = candidate;
+            } else if (entry != nullptr) {
+                hotset->erase(candidate.key);
             }
         }
         inserted.resize(initialized_count);
