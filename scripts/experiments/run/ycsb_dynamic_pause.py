@@ -11,7 +11,7 @@ from scripts.runners.run_ycsb import run_ycsb
 from scripts.runners.utilities import clear_cxl_memory, kill_exps
 
 
-LOG_DIR = Path("results/logs/ycsb_dynamic_pause_hot2pl")
+LOG_DIR = Path("results/logs/ycsb_dynamic_pause_hot2pl_hotset_retry")
 SUMMARY_PATH = Path("results/ycsb_dynamic_pause.csv")
 KEY_NUMS = (50_000, 100_000, 200_000, 400_000)
 HOTSET_SIZES = (131_072,)

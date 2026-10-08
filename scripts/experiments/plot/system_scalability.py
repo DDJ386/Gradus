@@ -109,15 +109,16 @@ def plot(rows: list[dict], output_dir: Path) -> None:
             ax.set_xlabel("")
             ax.set_ylabel("")
         handles, labels = axes[0][0].get_legend_handles_labels()
-        fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False, bbox_to_anchor=(0.5, 0.995))
-        fig.supxlabel("Host count", y=0.005, fontsize=8)
+        fig.legend(handles, labels, loc="upper center", ncol=len(labels), frameon=False,
+                   bbox_to_anchor=(0.5, 0.98), columnspacing=0.8)
+        fig.supxlabel("Host count", y=0.008, fontsize=8)
         fig.supylabel("Throughput", x=0.035, fontsize=8)
-        fig.subplots_adjust(left=0.18, right=0.995, bottom=0.33, top=0.80, wspace=0.50)
+        fig.subplots_adjust(left=0.18, right=0.995, bottom=0.23, top=0.84, wspace=0.50)
         for index, (ax, workload) in enumerate(zip(axes[0], combined_workloads)):
             position = ax.get_position()
             fig.text(
                 position.x0 + position.width / 2,
-                0.115,
+                0.075,
                 f"({chr(ord('a') + index)}) {WORKLOAD_LABELS[workload]}",
                 ha="center",
                 va="bottom",

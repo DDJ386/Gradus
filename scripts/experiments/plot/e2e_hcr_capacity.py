@@ -82,7 +82,9 @@ def plot(rows: list[dict], output_dir: Path) -> None:
           ax.grid(axis="y", alpha=0.3, linewidth=0.6)
           ax.yaxis.set_major_formatter(THROUGHPUT_FORMATTER)
           ax.tick_params(axis="both", labelsize=7)
-          title_y = -0.16 if panel < 2 else -0.37
+          # Keep panel captions close to the axes so the two rows do not
+          # consume unnecessary vertical space.
+          title_y = -0.10 if panel < 2 else -0.22
           ax.text(0.5, title_y, f"({chr(ord('a') + panel)}) {workload_label}",
                   transform=ax.transAxes, ha="center", va="top", fontsize=8)
 
@@ -91,11 +93,12 @@ def plot(rows: list[dict], output_dir: Path) -> None:
       axes[1, 0].yaxis.set_major_locator(MultipleLocator(250_000))
 
       handles, labels = axes[0, 0].get_legend_handles_labels()
-      fig.legend(handles, labels, loc="outside upper center", ncol=len(PROTOCOLS),
-                 frameon=False, fontsize=7, handlelength=1.5, columnspacing=1)
-      fig.supxlabel("HCR capacity (MB)", y=0.005, fontsize=8)
+      fig.legend(handles, labels, loc="upper center", ncol=len(PROTOCOLS),
+                 bbox_to_anchor=(0.595, 0.965), frameon=False, fontsize=7,
+                 handlelength=1.5, columnspacing=0.8)
+      fig.supxlabel("HCR capacity (MB)", y=0.012, fontsize=8)
       fig.supylabel("Throughput (commits/s)", x=0.03, fontsize=8)
-      fig.subplots_adjust(left=0.20, right=0.99, bottom=0.22, top=0.89, hspace=0.38, wspace=0.20)
+      fig.subplots_adjust(left=0.20, right=0.99, bottom=0.16, top=0.89, hspace=0.24, wspace=0.20)
       fig.savefig(output_dir / "e2e_hcr_capacity_throughput.pdf")
       plt.close(fig)
 

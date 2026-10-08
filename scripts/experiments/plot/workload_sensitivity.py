@@ -98,17 +98,18 @@ def plot(rows: list[dict], output_dir: Path) -> None:
                 loc="upper center",
                 ncol=len(labels),
                 frameon=False,
-                bbox_to_anchor=(0.5, 0.995),
+                bbox_to_anchor=(0.5, 0.98),
+                columnspacing=0.8,
             )
             fig.supylabel("Throughput (commits/s)", x=0.03, fontsize=8)
-            fig.subplots_adjust(left=0.16, right=0.99, bottom=0.44, top=0.83, wspace=0.34)
+            fig.subplots_adjust(left=0.16, right=0.99, bottom=0.32, top=0.84, wspace=0.34)
             position = axes[1].get_position()
             axes[1].set_position([position.x0 - 0.01, position.y0, position.width, position.height])
             for index, (ax, title) in enumerate(zip(axes, titles)):
                 position = ax.get_position()
                 fig.text(
                     position.x0 + position.width / 2,
-                    0.075,
+                    0.045,
                     f"({chr(ord('a') + index)}) {title}",
                     ha="center",
                     va="bottom",

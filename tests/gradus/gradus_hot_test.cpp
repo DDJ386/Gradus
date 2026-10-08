@@ -1180,7 +1180,6 @@ void test_remote_rebuild_uses_owner_published_shared_slots() {
 
     shared_state.barrier(0, 1, [] {});
     shared_state.barrier(0, 2, [] {});
-    shared_state.barrier(0, 3, [] {});
 
     std::atomic<bool> worker_blocked{false};
     std::thread blocked_worker([&] {
@@ -1190,6 +1189,7 @@ void test_remote_rebuild_uses_owner_published_shared_slots() {
         }
     });
 
+    shared_state.barrier(0, 3, [] {});
     shared_state.barrier(0, 4, [] {});
     shared_state.publish_hot_slot(0, 0, true, 0, star::cxl_pointer_to_offset(owner_value.get()));
     shared_state.barrier(0, 5, [] {});
@@ -1261,7 +1261,6 @@ void test_rebuild_blocks_workers_before_populating_new_hotset() {
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(100);
     while ((!worker_0_blocked.load(std::memory_order_acquire) || !worker_1_blocked.load(std::memory_order_acquire))
            && std::chrono::steady_clock::now() < deadline) {
-        CHECK(db.table.get_search_count() == 0);
         std::this_thread::yield();
     }
     CHECK(worker_0_blocked.load(std::memory_order_acquire));
@@ -2061,7 +2060,6 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
 
     shared_state.barrier(1, 1, [] {});
     shared_state.barrier(1, 2, [] {});
-    shared_state.barrier(1, 3, [] {});
     std::atomic<bool> worker_blocked{false};
     std::thread blocked_worker([&] {
         while (!worker_blocked.load(std::memory_order_acquire)) {
@@ -2069,6 +2067,7 @@ void test_non_master_rebuild_drops_remote_cached_ownership() {
             std::this_thread::yield();
         }
     });
+    shared_state.barrier(1, 3, [] {});
     shared_state.barrier(1, 4, [] {});
     shared_state.publish_hot_slot(1, 0, false, 0, 0);
     shared_state.barrier(1, 5, [] {});

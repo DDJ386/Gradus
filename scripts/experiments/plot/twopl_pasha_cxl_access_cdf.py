@@ -161,7 +161,7 @@ def plot_combined_all(merged_path: Path, output_dir: Path):
             configure_log_x_axis(ax)
             ax.set_xlim(left=1)
             ax.set_ylim(0, 1.02)
-            ax.set_title(title, fontsize=8, pad=1)
+            ax.set_title(title, fontsize=8, pad=-3)
             ax.grid(axis="y", alpha=0.3, linewidth=0.6)
             ax.tick_params(axis="both", labelsize=7)
 
