@@ -1,338 +1,220 @@
-//
-// Created by Yi Lu on 8/28/18.
-//
-
 #pragma once
 
-#include "StringPiece.h"
-#include "common/MessagePiece.h"
-#include "common/Time.h"
-#include <chrono>
-#include <functional>
+#include "common/Encoder.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <string>
+
+#include <glog/logging.h>
 
 namespace star {
 
-/*
- * Message header format
- *
- * | source node id (7=> 128) | dest node id (7=> 128) | worker id (8 => 256)
- * | count (15 => 2^15 = 32768) | length (27 => 2^27 = 134217728) |
- *
- * Note that, the header is included in the message size.
- *
- * Message format
- *
- * | Message header (64 bits) | 0xdeadbeef (32 bits) | (message pieces) * |
- *
- *
- * Message piece format
- *
- * | MessagePiece header (32 bits) | binary data |
- *
- * It's the user's responsibility to call flush().
- * For each message, flush() can only be called once which increments the count
- * of messages in message header and makes the size in message
- * header equal to the length of data.
- *
- */
+using HostId = std::uint8_t;
+using WorkerId = std::uint8_t;
+using GroupId = std::uint8_t;
+
+inline constexpr WorkerId kInvalidWorkerId = std::numeric_limits<WorkerId>::max();
+inline constexpr GroupId kInvalidGroupId = std::numeric_limits<GroupId>::max();
 
 class Message {
   public:
-    // TODO: make it a C++ compatible forward iterator
+    static constexpr std::size_t kRoutingHeaderSize = sizeof(std::uint64_t);
+    static constexpr std::size_t kOperationHeaderSize = sizeof(std::uint32_t);
+    static constexpr std::size_t kHeaderSize = kRoutingHeaderSize + kOperationHeaderSize;
 
-    class Iterator {
-      public:
-        Iterator(const char *ptr, const char *eof) : eof(eof), messagePiece(get_message_piece(ptr)) {}
+    Message() = default;
 
-        // Prefix ++ overload
-        Iterator &operator++() {
-            const char *ptr = messagePiece.stringPiece.data() + messagePiece.get_message_length();
-            messagePiece = get_message_piece(ptr);
-            return *this;
+    static Message direct(HostId source_host,
+                          WorkerId source_worker,
+                          HostId destination_host,
+                          WorkerId destination_worker,
+                          std::uint8_t message_type,
+                          std::uint8_t table_id,
+                          std::uint16_t partition_id) {
+        CHECK_NE(source_worker, kInvalidWorkerId);
+        CHECK_NE(destination_worker, kInvalidWorkerId);
+        return Message(source_host,
+                       source_worker,
+                       destination_host,
+                       kInvalidGroupId,
+                       destination_worker,
+                       message_type,
+                       table_id,
+                       partition_id);
+    }
+
+    static Message anycast(HostId source_host,
+                           WorkerId source_worker,
+                           HostId destination_host,
+                           GroupId destination_group,
+                           std::uint8_t message_type,
+                           std::uint8_t table_id,
+                           std::uint16_t partition_id) {
+        CHECK_NE(source_worker, kInvalidWorkerId);
+        CHECK_NE(destination_group, kInvalidGroupId);
+        return Message(source_host,
+                       source_worker,
+                       destination_host,
+                       destination_group,
+                       kInvalidWorkerId,
+                       message_type,
+                       table_id,
+                       partition_id);
+    }
+
+    void append_bytes(const void* source, std::size_t size) {
+        CHECK(validate());
+        CHECK_LE(bytes_.size() + size, kMessageLengthMask);
+        bytes_.append(static_cast<const char*>(source), size);
+        set_message_length(bytes_.size());
+    }
+
+    bool assign_bytes(const void* source, std::size_t size) {
+        bytes_.assign(static_cast<const char*>(source), size);
+        return validate();
+    }
+
+    static std::size_t encoded_size(const void* source, std::size_t available_size) {
+        if (available_size < kRoutingHeaderSize) {
+            return 0;
         }
-
-        // Postfix ++ overload
-        Iterator operator++(int) {
-            Iterator iterator = *this;
-            ++(*this);
-            return iterator;
+        std::uint64_t header = 0;
+        std::memcpy(&header, source, sizeof(header));
+        const auto size = static_cast<std::size_t>(header & kMessageLengthMask);
+        if (size < kHeaderSize || size > available_size) {
+            return 0;
         }
+        return size;
+    }
 
-        bool operator==(const Iterator &that) const { return messagePiece == that.messagePiece && eof == that.eof; }
+    Decoder decoder() const {
+        CHECK(validate());
+        return Decoder(StringPiece(bytes_.data() + kHeaderSize, bytes_.size() - kHeaderSize));
+    }
 
-        bool operator!=(const Iterator &that) const { return !(*this == that); }
+    StringPiece payload() const {
+        CHECK(validate());
+        return StringPiece(bytes_.data() + kHeaderSize, bytes_.size() - kHeaderSize);
+    }
 
-        MessagePiece &operator*() { return messagePiece; }
-
-      private:
-        uint32_t get_message_length(const char *ptr) {
-            return MessagePiece::get_message_length(*reinterpret_cast<const MessagePiece::header_type *>(ptr));
+    bool validate() const {
+        if (bytes_.size() < kHeaderSize || bytes_.size() > kMessageLengthMask) {
+            return false;
         }
-
-        MessagePiece get_message_piece(const char *ptr) {
-            DCHECK(ptr <= eof);
-            if (ptr == eof) {
-                return MessagePiece(StringPiece());
-            }
-            return MessagePiece(StringPiece(ptr, get_message_length(ptr)));
+        if (message_length() != bytes_.size()) {
+            return false;
         }
-
-      private:
-        const char *eof;
-        MessagePiece messagePiece;
-    };
-
-    using header_type = uint64_t;
-    using deadbeef_type = uint32_t;
-    using source_cluster_worker_id_type = int32_t;
-    using transaction_id_type = int64_t;
-    using iterator_type = Iterator;
-
-    Message() : data(get_prefix_size(), 0) {
-        set_message_length(data.size());
-        get_deadbeef_ref() = DEADBEEF;
-        gen_time = Time::now();
-        set_put_to_in_queue_time(gen_time);
-        set_put_to_out_queue_time(gen_time);
+        if (source_worker_id() == kInvalidWorkerId) {
+            return false;
+        }
+        const bool has_group = destination_group_id() != kInvalidGroupId;
+        const bool has_worker = destination_worker_id() != kInvalidWorkerId;
+        return has_group != has_worker;
     }
 
-    virtual ~Message() {}
+    bool is_direct() const { return destination_worker_id() != kInvalidWorkerId; }
+    bool is_anycast() const { return destination_group_id() != kInvalidGroupId; }
 
-    void set_put_to_in_queue_time(uint64_t ts) { put_to_in_queue_time = ts; }
-    uint64_t get_put_to_in_queue_time() { return put_to_in_queue_time; }
-    void set_gen_time(uint64_t ts) { gen_time = ts; }
-    uint64_t get_gen_time() { return gen_time; }
-    void set_put_to_out_queue_time(uint64_t t) { put_to_out_queue_time = t; }
-    uint64_t get_put_to_out_queue_time() { return put_to_out_queue_time; }
-    std::chrono::steady_clock::time_point get_flush_time() { return time; }
-
-    void resize(std::size_t size) {
-        DCHECK(data.size() == get_prefix_size());
-        data.resize(size);
-        set_message_length(data.size());
-        get_deadbeef_ref() = DEADBEEF;
+    HostId source_host_id() const { return routing_field<HostId>(kSourceHostOffset, kHostMask); }
+    WorkerId source_worker_id() const { return routing_field<WorkerId>(kSourceWorkerOffset, kWorkerMask); }
+    HostId destination_host_id() const { return routing_field<HostId>(kDestinationHostOffset, kHostMask); }
+    GroupId destination_group_id() const {
+        return routing_field<GroupId>(kDestinationGroupOffset, kGroupMask);
+    }
+    WorkerId destination_worker_id() const {
+        return routing_field<WorkerId>(kDestinationWorkerOffset, kWorkerMask);
+    }
+    std::uint32_t message_length() const {
+        return static_cast<std::uint32_t>(routing_header() & kMessageLengthMask);
     }
 
-    virtual char *get_raw_ptr() { return &data[0]; }
-
-    void clear() {
-        data = std::string(get_prefix_size(), 0);
-        set_message_length(data.size());
-        get_deadbeef_ref() = DEADBEEF;
+    std::uint8_t message_type() const {
+        return static_cast<std::uint8_t>((operation_header() >> kMessageTypeOffset) & kOperationByteMask);
+    }
+    std::uint8_t table_id() const {
+        return static_cast<std::uint8_t>((operation_header() >> kTableIdOffset) & kOperationByteMask);
+    }
+    std::uint16_t partition_id() const {
+        return static_cast<std::uint16_t>(operation_header() & kPartitionIdMask);
     }
 
-    void clear_message_pieces() {
-        data.resize(get_prefix_size());
-        set_message_length(data.size());
-        set_message_count(0);
-        get_deadbeef_ref() = DEADBEEF;
-    }
-
-    void flush() {
-        auto message_count = get_message_count();
-        set_message_count(message_count + 1);
-        set_message_length(data.length());
-        time = std::chrono::steady_clock::now();
-    }
-
-    bool check_size() { return get_message_length() == data.size(); }
-
-    bool check_deadbeef() {
-        auto deadbeef = get_deadbeef_ref();
-        return deadbeef == DEADBEEF;
-    }
-
-    Iterator begin() {
-        auto eof = &data[0] + data.size();
-        return Iterator(&data[0] + get_prefix_size(), eof);
-    }
-
-    Iterator end() {
-        auto eof = &data[0] + data.size();
-        return Iterator(eof, eof);
-    }
-
-  public:
-    void set_is_replica(bool is_replica) {
-        clear_source_node_id();
-        get_header_ref() |= (is_replica << IS_REPLICA_OFFSET);
-    }
-    // Whether this message is designated to a replica
-    uint64_t get_is_replica() { return (get_header_ref() >> IS_REPLICA_OFFSET) & IS_REPLICA_MASK; }
-
-    void set_source_node_id(uint64_t source_node_id) {
-        DCHECK(source_node_id < (1 << 7));
-        clear_source_node_id();
-        get_header_ref() |= (source_node_id << SOURCE_NODE_ID_OFFSET);
-    }
-
-    uint64_t get_source_node_id() { return (get_header_ref() >> SOURCE_NODE_ID_OFFSET) & SOURCE_NODE_ID_MASK; }
-
-    virtual void set_dest_node_id(uint64_t dest_node_id) {
-        DCHECK(dest_node_id < (1 << 7));
-        clear_dest_node_id();
-        get_header_ref() |= (dest_node_id << DEST_NODE_ID_OFFSET);
-    }
-
-    virtual uint64_t get_dest_node_id() { return (get_header_ref() >> DEST_NODE_ID_OFFSET) & DEST_NODE_ID_MASK; }
-
-    void set_worker_id(uint64_t worker_id) {
-        DCHECK(worker_id < (1 << 8));
-        clear_worker_id();
-        get_header_ref() |= (worker_id << WORKER_ID_OFFSET);
-    }
-
-    uint64_t get_worker_id() { return (get_header_ref() >> WORKER_ID_OFFSET) & WORKER_ID_MASK; }
-
-    uint64_t get_message_count() { return (get_header_ref() >> MESSAGE_COUNT_OFFSET) & MESSAGE_COUNT_MASK; }
-
-    virtual uint64_t get_message_length() { return (get_header_ref() >> MESSAGE_LENGTH_OFFSET) & MESSAGE_LENGTH_MASK; }
-
-    int32_t get_source_cluster_worker_id() {
-        return *reinterpret_cast<uint32_t *>(&data[0] + sizeof(header_type) + sizeof(deadbeef_type));
-    }
-
-    void set_source_cluster_worker_id(int32_t id) {
-        *reinterpret_cast<uint32_t *>(&data[0] + sizeof(header_type) + sizeof(deadbeef_type)) = id;
-    }
-
-    uint64_t get_transaction_id() const {
-        return *reinterpret_cast<const uint64_t *>(&data[0] + sizeof(header_type) + sizeof(deadbeef_type) +
-                                                   sizeof(source_cluster_worker_id_type));
-    }
-
-    void set_transaction_id(uint64_t tid) {
-        *reinterpret_cast<uint64_t *>(&data[0] + sizeof(header_type) + sizeof(deadbeef_type) +
-                                      sizeof(source_cluster_worker_id_type)) = tid;
-    }
-
-    size_t size_as_of_transaction_id() const {
-        return sizeof(header_type) + sizeof(deadbeef_type) + sizeof(source_cluster_worker_id_type) +
-               sizeof(transaction_id_type);
-    }
-
-    size_t size_as_of_messaeg_gen_time() const { return size_as_of_transaction_id() + sizeof(uint64_t); }
-
-    size_t size_as_of_messaeg_send_time() const { return size_as_of_messaeg_gen_time() + sizeof(uint64_t); }
-
-    size_t size_as_of_messaeg_recv_time() const { return size_as_of_messaeg_send_time() + sizeof(uint64_t); }
-
-    size_t size_as_of_messaeg_resp_time() const { return size_as_of_messaeg_recv_time() + sizeof(uint64_t); }
-
-    uint64_t get_message_gen_time() const {
-        return *reinterpret_cast<const uint64_t *>(&data[0] + size_as_of_transaction_id());
-    }
-
-    uint64_t get_message_send_time() const {
-        return *reinterpret_cast<const uint64_t *>(&data[0] + size_as_of_messaeg_gen_time());
-    }
-
-    uint64_t get_message_recv_time() const {
-        return *reinterpret_cast<const uint64_t *>(&data[0] + size_as_of_messaeg_send_time());
-    }
-
-    uint64_t get_message_resp_time() const {
-        return *reinterpret_cast<const uint64_t *>(&data[0] + size_as_of_messaeg_recv_time());
-    }
-
-    void set_message_gen_time(uint64_t t) { *reinterpret_cast<uint64_t *>(&data[0] + size_as_of_transaction_id()) = t; }
-
-    void set_message_send_time(uint64_t t) {
-        *reinterpret_cast<uint64_t *>(&data[0] + size_as_of_messaeg_gen_time()) = t;
-    }
-
-    void set_message_recv_time(uint64_t t) {
-        *reinterpret_cast<uint64_t *>(&data[0] + size_as_of_messaeg_send_time()) = t;
-    }
-
-    void set_message_resp_time(uint64_t t) {
-        *reinterpret_cast<uint64_t *>(&data[0] + size_as_of_messaeg_recv_time()) = t;
-    }
+    const char* data() const { return bytes_.data(); }
+    std::size_t size() const { return bytes_.size(); }
 
   private:
-    void clear_is_replica_bit() { get_header_ref() &= ~(IS_REPLICA_MASK << IS_REPLICA_OFFSET); }
+    static constexpr std::uint64_t kHostMask = (std::uint64_t{1} << 7) - 1;
+    static constexpr std::uint64_t kWorkerMask = (std::uint64_t{1} << 8) - 1;
+    static constexpr std::uint64_t kGroupMask = (std::uint64_t{1} << 8) - 1;
+    static constexpr std::uint64_t kMessageLengthMask = (std::uint64_t{1} << 26) - 1;
+    static constexpr std::uint32_t kOperationByteMask = 0xff;
+    static constexpr std::uint32_t kPartitionIdMask = 0xffff;
 
-    void clear_source_node_id() { get_header_ref() &= ~(SOURCE_NODE_ID_MASK << SOURCE_NODE_ID_OFFSET); }
+    static constexpr std::size_t kSourceHostOffset = 57;
+    static constexpr std::size_t kSourceWorkerOffset = 49;
+    static constexpr std::size_t kDestinationHostOffset = 42;
+    static constexpr std::size_t kDestinationGroupOffset = 34;
+    static constexpr std::size_t kDestinationWorkerOffset = 26;
+    static constexpr std::size_t kMessageTypeOffset = 24;
+    static constexpr std::size_t kTableIdOffset = 16;
 
-    void clear_dest_node_id() { get_header_ref() &= ~(DEST_NODE_ID_MASK << DEST_NODE_ID_OFFSET); }
+    Message(HostId source_host,
+            WorkerId source_worker,
+            HostId destination_host,
+            GroupId destination_group,
+            WorkerId destination_worker,
+            std::uint8_t message_type,
+            std::uint8_t table_id,
+            std::uint16_t partition_id)
+        : bytes_(kHeaderSize, '\0') {
+        CHECK_LE(source_host, kHostMask);
+        CHECK_LE(destination_host, kHostMask);
 
-    void clear_worker_id() { get_header_ref() &= ~(WORKER_ID_MASK << WORKER_ID_OFFSET); }
-
-    void clear_message_count() { get_header_ref() &= ~(MESSAGE_COUNT_MASK << MESSAGE_COUNT_OFFSET); }
-
-    void clear_message_length() { get_header_ref() &= ~(MESSAGE_LENGTH_MASK << MESSAGE_LENGTH_OFFSET); }
-
-    void set_message_count(uint64_t message_count) {
-        DCHECK(message_count < (1 << 15));
-        clear_message_count();
-        get_header_ref() |= (message_count << MESSAGE_COUNT_OFFSET);
+        std::uint64_t routing = (std::uint64_t{source_host} << kSourceHostOffset)
+                                | (std::uint64_t{source_worker} << kSourceWorkerOffset)
+                                | (std::uint64_t{destination_host} << kDestinationHostOffset)
+                                | (std::uint64_t{destination_group} << kDestinationGroupOffset)
+                                | (std::uint64_t{destination_worker} << kDestinationWorkerOffset)
+                                | kHeaderSize;
+        std::uint32_t operation = (std::uint32_t{message_type} << kMessageTypeOffset)
+                                  | (std::uint32_t{table_id} << kTableIdOffset) | partition_id;
+        std::memcpy(bytes_.data(), &routing, sizeof(routing));
+        std::memcpy(bytes_.data() + kRoutingHeaderSize, &operation, sizeof(operation));
+        CHECK(validate());
     }
 
-    void set_message_length(uint64_t message_length) {
-        DCHECK(message_length < (1 << 27));
-        clear_message_length();
-        get_header_ref() |= (message_length << MESSAGE_LENGTH_OFFSET);
+    std::uint64_t routing_header() const {
+        if (bytes_.size() < kRoutingHeaderSize) {
+            return 0;
+        }
+        std::uint64_t header = 0;
+        std::memcpy(&header, bytes_.data(), sizeof(header));
+        return header;
     }
 
-  private:
-    uint64_t &get_header_ref() { return *reinterpret_cast<uint64_t *>(&data[0]); }
-
-    uint32_t &get_deadbeef_ref() { return *reinterpret_cast<uint32_t *>(&data[0] + sizeof(header_type)); }
-
-  public:
-    std::string data;
-    std::chrono::steady_clock::time_point time;
-    uint64_t gen_time;
-    uint64_t put_to_in_queue_time;
-    uint64_t put_to_out_queue_time;
-
-  public:
-    static constexpr uint32_t get_prefix_size() {
-        return sizeof(header_type) + sizeof(deadbeef_type) + sizeof(source_cluster_worker_id_type) +
-               sizeof(transaction_id_type) + sizeof(uint64_t) * 4;
+    std::uint32_t operation_header() const {
+        if (bytes_.size() < kHeaderSize) {
+            return 0;
+        }
+        std::uint32_t header = 0;
+        std::memcpy(&header, bytes_.data() + kRoutingHeaderSize, sizeof(header));
+        return header;
     }
 
-    static uint64_t get_message_length(uint64_t v) { return (v >> MESSAGE_LENGTH_OFFSET) & MESSAGE_LENGTH_MASK; }
+    template <class T> T routing_field(std::size_t offset, std::uint64_t mask) const {
+        return static_cast<T>((routing_header() >> offset) & mask);
+    }
 
-  public:
-    static constexpr uint64_t SOURCE_NODE_ID_MASK = 0x7f;
-    static constexpr uint64_t SOURCE_NODE_ID_OFFSET = 57;
+    void set_message_length(std::size_t size) {
+        auto header = routing_header();
+        header &= ~kMessageLengthMask;
+        header |= size;
+        std::memcpy(bytes_.data(), &header, sizeof(header));
+    }
 
-    static constexpr uint64_t DEST_NODE_ID_MASK = 0x7f;
-    static constexpr uint64_t DEST_NODE_ID_OFFSET = 50;
-
-    static constexpr uint64_t WORKER_ID_MASK = 0xff;
-    static constexpr uint64_t WORKER_ID_OFFSET = 42;
-
-    static constexpr uint64_t MESSAGE_COUNT_MASK = 0x7fff;
-    static constexpr uint64_t MESSAGE_COUNT_OFFSET = 27;
-
-    static constexpr uint64_t MESSAGE_LENGTH_MASK = 0x3ffffffull;
-    static constexpr uint64_t MESSAGE_LENGTH_OFFSET = 1;
-
-    static constexpr uint64_t IS_REPLICA_MASK = 0x1l;
-    static constexpr uint64_t IS_REPLICA_OFFSET = 0;
-
-    static constexpr uint32_t DEADBEEF = 0xDEADBEEF;
+    std::string bytes_;
 };
 
-class GrouppedMessage : public Message {
-  public:
-    GrouppedMessage() { clear(); }
-    GrouppedMessage(const std::string &group_data, uint64_t dest_node) : group_data(group_data), dest_node(dest_node) {}
-    void addMessage(Message *message) { group_data.append(message->get_raw_ptr(), message->get_message_length()); }
-    virtual char *get_raw_ptr() override { return &group_data[0]; }
-    virtual size_t get_message_length() override { return group_data.size(); }
-    virtual uint64_t get_dest_node_id() override { return dest_node; }
-    virtual void set_dest_node_id(uint64_t dest_node) override { this->dest_node = dest_node; }
-    void clear() {
-        group_data.clear();
-        dest_node = std::numeric_limits<uint64_t>::max();
-    }
-
-  private:
-    std::string group_data;
-    uint64_t dest_node;
-};
 } // namespace star

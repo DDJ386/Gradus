@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <glog/logging.h>
 
@@ -14,12 +15,14 @@
 // https://en.wikipedia.org/wiki/Percentile
 
 namespace star {
-inline bool warmed_up = false;
+extern bool warmed_up;
 template <class T> class Percentile {
   public:
-    Percentile() : rand((uint64_t)this) {}
     using element_type = T;
-    void add(const element_type &value) {
+
+    Percentile() : rand((uint64_t)this) {}
+
+    void add(const element_type& value) {
         if (warmed_up == false || rand.uniform_dist(0, 100) > 10) // record 2% of the data
             return;
         isSorted_ = false;
@@ -27,7 +30,7 @@ template <class T> class Percentile {
         sum += value;
     }
 
-    void add(const std::vector<element_type> &v) {
+    void add(const std::vector<element_type>& v) {
         isSorted_ = false;
         std::copy(v.begin(), v.end(), std::back_inserter(data_));
     }
@@ -53,7 +56,7 @@ template <class T> class Percentile {
         return data_[i];
     }
 
-    void save_cdf(const std::string &path) {
+    void save_cdf(const std::string& path) {
         if (data_.size() == 0) {
             return;
         }

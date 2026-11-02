@@ -69,7 +69,7 @@ fn main() -> anyhow::Result<()> {
 
             let (_, rfd) = cmsg::recv(&stream)?;
             let rfd = rfd.unwrap();
-            cmsg::send(&stream, 0, Some(event.rfd()))?;
+            cmsg::send(&stream, Some(0), Some(event.rfd()))?;
 
             let mut poll = Poll::new(command.poll, rfd.as_fd())?;
 
@@ -82,7 +82,7 @@ fn main() -> anyhow::Result<()> {
             let stream = UnixStream::connect(&command.path)?;
             let mut event = EventNotifier::new(!command.pipe)?;
 
-            cmsg::send(&stream, 0, Some(event.rfd()))?;
+            cmsg::send(&stream, Some(0), Some(event.rfd()))?;
             let (_, rfd) = cmsg::recv(&stream)?;
             let rfd = rfd.unwrap();
 

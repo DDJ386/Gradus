@@ -34,21 +34,21 @@ class Random : public star::Random {
     }
 
     std::string rand_last_name(int n) {
-        const auto &last_names = customer_last_names();
-        const auto &s1 = last_names[n / 100];
-        const auto &s2 = last_names[n / 10 % 10];
-        const auto &s3 = last_names[n % 10];
+        const auto& last_names = customer_last_names();
+        const auto& s1 = last_names[n / 100];
+        const auto& s2 = last_names[n / 10 % 10];
+        const auto& s3 = last_names[n % 10];
         return s1 + s2 + s3;
     }
 
   private:
-    static const std::vector<std::string> &customer_last_names() {
-        static std::vector<std::string> last_names = {"BAR", "OUGHT", "ABLE",  "PRI",   "PRES",
-                                                      "ESE", "ANTI",  "CALLY", "ATION", "EING"};
+    static const std::vector<std::string>& customer_last_names() {
+        static std::vector<std::string> last_names = {
+            "BAR", "OUGHT", "ABLE", "PRI", "PRES", "ESE", "ANTI", "CALLY", "ATION", "EING"};
         return last_names;
     }
 
-    static const std::string &numeric() {
+    static const std::string& numeric() {
         static std::string numeric_ = "0123456789";
         return numeric_;
     };

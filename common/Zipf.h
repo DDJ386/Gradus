@@ -37,12 +37,12 @@ class Zipf {
         return v;
     }
 
-    static Zipf &globalZipf() {
+    static Zipf& globalZipf() {
         static Zipf z;
         return z;
     }
 
-    static Zipf &globalZipfForStraggler() {
+    static Zipf& globalZipfForStraggler() {
         static Zipf z;
         return z;
     }

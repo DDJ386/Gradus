@@ -13,14 +13,16 @@
 
 class BufferedFileWriter {
   public:
-    BufferedFileWriter(const char *filename, std::size_t emulated_persist_latency = 0)
+    BufferedFileWriter(const char* filename, std::size_t emulated_persist_latency = 0)
         : emulated_persist_latency(emulated_persist_latency) {
-        fd = open(filename, O_WRONLY | O_CREAT | O_TRUNC, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+        fd = open(filename,
+                  O_WRONLY | O_CREAT | O_TRUNC,
+                  S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
         CHECK(fd >= 0);
         bytes_total = 0;
     }
 
-    void write(const char *str, long size) {
+    void write(const char* str, long size) {
         if (bytes_total + size < BUFFER_SIZE) {
             memcpy(buffer + bytes_total, str, size);
             bytes_total += size;

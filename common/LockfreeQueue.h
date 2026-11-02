@@ -10,24 +10,13 @@
 
 namespace star {
 
-/*
- * boost::lockfree::spsc_queue does not support move only objects, e.g.,
- * std::unique_ptr<T>. As a result, only Message* can be pushed into
- * MessageQueue. Usage: std::unique_ptr<Message> ptr; MessageQueue q;
- * q.push(ptr.release());
- *
- * std::unique_ptr<Message> ptr1(q.front());
- * q.pop();
- *
- */
-
 template <class T, std::size_t N = 102400>
 class LockfreeQueue : public boost::lockfree::spsc_queue<T, boost::lockfree::capacity<N>> {
   public:
     using element_type = T;
     using base_type = boost::lockfree::spsc_queue<T, boost::lockfree::capacity<N>>;
 
-    void push(const T &value) {
+    void push(const T& value) {
         while (base_type::write_available() == 0) {
             std::this_thread::yield();
         }

@@ -5,8 +5,9 @@
 
 #pragma once
 
-#include "stdint.h"
 #include <boost/interprocess/offset_ptr.hpp>
+#include <cstddef>
+#include <cstdint>
 #include <glog/logging.h>
 
 namespace star {
@@ -21,7 +22,7 @@ class CCSet {
             rows[i] = nullptr;
     }
 
-    char *get_element(uint64_t index) { return rows[index].get(); }
+    char* get_element(uint64_t index) { return rows[index].get(); }
 
     uint64_t size() { return cur_size; }
 
@@ -33,7 +34,7 @@ class CCSet {
             rows[i] = nullptr;
     }
 
-    bool insert(char *row) {
+    bool insert(char* row) {
         /* check for duplicates */
         for (int i = 0; i < cur_size; i++)
             if (rows[i].get() == row)
@@ -46,7 +47,7 @@ class CCSet {
         return true;
     }
 
-    bool remove(char *row) {
+    bool remove(char* row) {
         int index = -1;
         bool ret = false;
 

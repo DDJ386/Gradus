@@ -1,7 +1,9 @@
 #pragma once
 
-#include <cstdint>
 #include <atomic>
+#include <cstdint>
+#include <boost/interprocess/offset_ptr.hpp>
+
 
 #include "cxlalloc.h"
 #include "protocol/Pasha/MigrationManager.h"
@@ -36,13 +38,15 @@ struct TwoPLPashaSharedDataSCC {
     // TODO: should be moved to HWcc ultimately
     char migration_policy_meta[MigrationManager::migration_policy_meta_size];
 
-    char data[];
+    // Row values are allocated in CXL by the table storage. Migration only
+    // changes ownership metadata, so keep a pointer to that existing value.
+    boost::interprocess::offset_ptr<char> data{nullptr};
 };
 
 struct TwoPLPashaMetadataLocal {
     TwoPLPashaMetadataLocal()
-        : tid(0), is_valid(false), is_migrated(false), is_data_modified_since_moved_out(true), migrated_row(nullptr),
-          scc_data(nullptr) {
+        : tid(0), is_valid(false), is_migrated(false), is_data_modified_since_moved_out(true),
+          migrated_row(nullptr), scc_data(nullptr) {
         // this spinlock will only be shared within a single process
         pthread_spin_init(&latch, PTHREAD_PROCESS_PRIVATE);
     }
@@ -61,18 +65,18 @@ struct TwoPLPashaMetadataLocal {
 
     bool is_data_modified_since_moved_out{true}; // conservatively set this as true by default
 
-    char *migrated_row{nullptr};
+    char* migrated_row{nullptr};
 
-    TwoPLPashaSharedDataSCC *scc_data{nullptr};
+    TwoPLPashaSharedDataSCC* scc_data{nullptr};
 };
 
 struct TwoPLPashaMetadataShared {
-    TwoPLPashaMetadataShared(TwoPLPashaSharedDataSCC *scc_data) {
+    TwoPLPashaMetadataShared(TwoPLPashaSharedDataSCC* scc_data) {
         uint64_t scc_data_cxl_offset = 0;
 
         bool ret = cxlalloc_pointer_to_offset(scc_data, &scc_data_cxl_offset);
         DCHECK(ret == true);
-
+        CHECK(scc_data_cxl_offset <= SCC_DATA_MASK);
         atomic_word.store(scc_data_cxl_offset << SCC_DATA_OFFSET, std::memory_order_release);
     }
 
@@ -102,11 +106,12 @@ struct TwoPLPashaMetadataShared {
         atomic_word.store(v_after_unlock, std::memory_order_release);
     }
 
-    TwoPLPashaSharedDataSCC *get_scc_data() {
-        uint64_t scc_data_cxl_offset = atomic_word.load(std::memory_order_acquire) & (SCC_DATA_MASK << SCC_DATA_OFFSET);
-        void *scc_data_ptr = cxlalloc_offset_to_pointer(scc_data_cxl_offset);
+    TwoPLPashaSharedDataSCC* get_scc_data() {
+        uint64_t scc_data_cxl_offset =
+            atomic_word.load(std::memory_order_acquire) & (SCC_DATA_MASK << SCC_DATA_OFFSET);
+        void* scc_data_ptr = cxlalloc_offset_to_pointer(scc_data_cxl_offset);
 
-        return reinterpret_cast<TwoPLPashaSharedDataSCC *>(scc_data_ptr);
+        return reinterpret_cast<TwoPLPashaSharedDataSCC*>(scc_data_ptr);
     }
 
     // next-key information
@@ -143,7 +148,8 @@ struct TwoPLPashaMetadataShared {
 
     // read lock
     uint64_t get_reader_count() {
-        return (atomic_word.load(std::memory_order_acquire) >> READ_LOCK_BITS_OFFSET) & READ_LOCK_BITS_MASK;
+        return (atomic_word.load(std::memory_order_acquire) >> READ_LOCK_BITS_OFFSET)
+               & READ_LOCK_BITS_MASK;
     }
 
     void set_reader_count(uint64_t reader_count) {
@@ -174,11 +180,17 @@ struct TwoPLPashaMetadataShared {
 
     void clear_write_locked() { clear_bit(WRITE_LOCK_BIT_OFFSET); }
 
-    bool is_data_modified_since_moved_in() { return is_bit_set(is_data_modified_since_moved_in_bit_index); }
+    bool is_data_modified_since_moved_in() {
+        return is_bit_set(is_data_modified_since_moved_in_bit_index);
+    }
 
-    void set_is_data_modified_since_moved_in() { set_bit(is_data_modified_since_moved_in_bit_index); }
+    void set_is_data_modified_since_moved_in() {
+        set_bit(is_data_modified_since_moved_in_bit_index);
+    }
 
-    void clear_is_data_modified_since_moved_in() { clear_bit(is_data_modified_since_moved_in_bit_index); }
+    void clear_is_data_modified_since_moved_in() {
+        clear_bit(is_data_modified_since_moved_in_bit_index);
+    }
 
     // SCC
     void clear_all_scc_bits() {
@@ -232,6 +244,8 @@ inline uint64_t TwoPLPashaMetadataLocalInit(bool is_tuple_valid) {
 
 class MetaInitFuncTwoPLPasha {
   public:
-    uint64_t operator()(bool is_tuple_valid = true) { return TwoPLPashaMetadataLocalInit(is_tuple_valid); }
+    uint64_t operator()(bool is_tuple_valid = true) {
+        return TwoPLPashaMetadataLocalInit(is_tuple_valid);
+    }
 };
-}
+} // namespace star

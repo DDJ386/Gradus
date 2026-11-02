@@ -16,32 +16,22 @@ struct BalanceQuery {
     uint64_t account_id;
     bool cross_partition;
     int parts[5];
-    int granules[5][10];
-    int part_granule_count[5];
     int num_parts = 0;
 
     int32_t get_part(int i) {
         DCHECK(i < num_parts);
         return parts[i];
     }
-
-    int32_t get_part_granule_count(int i) { return part_granule_count[i]; }
-
-    int32_t get_granule(int i, int j) {
-        DCHECK(i < num_parts);
-        DCHECK(j < part_granule_count[i]);
-        return granules[i][j];
-    }
-
     int number_of_parts() { return num_parts; }
 };
 
 class makeBalanceQuery {
   public:
-    BalanceQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID, Random &random) const {
+    BalanceQuery operator()(const Context& context,
+                            uint32_t partitionID,
+                            Random& random) const {
         BalanceQuery query;
         query.num_parts = 1;
-        query.part_granule_count[0] = 0;
         int crossPartition = random.uniform_dist(1, 100);
 
         // always pick the local partition
@@ -52,7 +42,8 @@ class makeBalanceQuery {
 
         // generate an account ID in a partition
         if (context.isUniform) {
-            account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+            account_id =
+                random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
         } else {
             account_id = Zipf::globalZipf().value(random.next_double());
         }
@@ -71,33 +62,22 @@ struct DepositCheckingQuery {
     float amount;
     bool cross_partition;
     int parts[5];
-    int granules[5][10];
-    int part_granule_count[5];
     int num_parts = 0;
 
     int32_t get_part(int i) {
         DCHECK(i < num_parts);
         return parts[i];
     }
-
-    int32_t get_part_granule_count(int i) { return part_granule_count[i]; }
-
-    int32_t get_granule(int i, int j) {
-        DCHECK(i < num_parts);
-        DCHECK(j < part_granule_count[i]);
-        return granules[i][j];
-    }
-
     int number_of_parts() { return num_parts; }
 };
 
 class makeDepositCheckingQuery {
   public:
-    DepositCheckingQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID,
-                                    Random &random) const {
+    DepositCheckingQuery operator()(const Context& context,
+                                    uint32_t partitionID,
+                                    Random& random) const {
         DepositCheckingQuery query;
         query.num_parts = 1;
-        query.part_granule_count[0] = 0;
         int crossPartition = random.uniform_dist(1, 100);
 
         // always pick the local partition
@@ -108,7 +88,8 @@ class makeDepositCheckingQuery {
 
         // generate an account ID in a partition
         if (context.isUniform) {
-            account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+            account_id =
+                random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
         } else {
             account_id = Zipf::globalZipf().value(random.next_double());
         }
@@ -130,33 +111,22 @@ struct TransactSavingQuery {
     float amount; // can be negative
     bool cross_partition;
     int parts[5];
-    int granules[5][10];
-    int part_granule_count[5];
     int num_parts = 0;
 
     int32_t get_part(int i) {
         DCHECK(i < num_parts);
         return parts[i];
     }
-
-    int32_t get_part_granule_count(int i) { return part_granule_count[i]; }
-
-    int32_t get_granule(int i, int j) {
-        DCHECK(i < num_parts);
-        DCHECK(j < part_granule_count[i]);
-        return granules[i][j];
-    }
-
     int number_of_parts() { return num_parts; }
 };
 
 class makeTransactSavingQuery {
   public:
-    TransactSavingQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID,
-                                   Random &random) const {
+    TransactSavingQuery operator()(const Context& context,
+                                   uint32_t partitionID,
+                                   Random& random) const {
         TransactSavingQuery query;
         query.num_parts = 1;
-        query.part_granule_count[0] = 0;
         int crossPartition = random.uniform_dist(1, 100);
 
         // always pick the local partition
@@ -167,7 +137,8 @@ class makeTransactSavingQuery {
 
         // generate an account ID in a partition
         if (context.isUniform) {
-            account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+            account_id =
+                random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
         } else {
             account_id = Zipf::globalZipf().value(random.next_double());
         }
@@ -189,31 +160,21 @@ struct AmalgamateQuery {
     uint64_t second_account_id;
     bool cross_partition;
     int parts[5];
-    int granules[5][10];
-    int part_granule_count[5];
     int num_parts = 0;
 
     int32_t get_part(int i) {
         DCHECK(i < num_parts);
         return parts[i];
     }
-
-    int32_t get_part_granule_count(int i) { return part_granule_count[i]; }
-
-    int32_t get_granule(int i, int j) {
-        DCHECK(i < num_parts);
-        DCHECK(j < part_granule_count[i]);
-        return granules[i][j];
-    }
-
     int number_of_parts() { return num_parts; }
 };
 
 class makeAmalgamateQuery {
   public:
-    AmalgamateQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID, Random &random) const {
+    AmalgamateQuery operator()(const Context& context,
+                               uint32_t partitionID,
+                               Random& random) const {
         AmalgamateQuery query;
-        query.part_granule_count[0] = 0;
         int crossPartition = random.uniform_dist(1, 100);
 
         // the first account is always chosen from local partition
@@ -243,10 +204,12 @@ class makeAmalgamateQuery {
 
         // generate two distinct account IDs
         if (context.isUniform) {
-            first_account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+            first_account_id =
+                random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
             first_account_id = context.getGlobalAccountID(first_account_id, query.parts[0]);
             while (true) {
-                second_account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+                second_account_id =
+                    random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
                 second_account_id = context.getGlobalAccountID(second_account_id, query.parts[1]);
                 if (second_account_id != first_account_id) {
                     break;
@@ -276,32 +239,22 @@ struct WriteCheckQuery {
     float amount; // can be negative
     bool cross_partition;
     int parts[5];
-    int granules[5][10];
-    int part_granule_count[5];
     int num_parts = 0;
 
     int32_t get_part(int i) {
         DCHECK(i < num_parts);
         return parts[i];
     }
-
-    int32_t get_part_granule_count(int i) { return part_granule_count[i]; }
-
-    int32_t get_granule(int i, int j) {
-        DCHECK(i < num_parts);
-        DCHECK(j < part_granule_count[i]);
-        return granules[i][j];
-    }
-
     int number_of_parts() { return num_parts; }
 };
 
 class makeWriteCheckQuery {
   public:
-    WriteCheckQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID, Random &random) const {
+    WriteCheckQuery operator()(const Context& context,
+                               uint32_t partitionID,
+                               Random& random) const {
         WriteCheckQuery query;
         query.num_parts = 1;
-        query.part_granule_count[0] = 0;
         int crossPartition = random.uniform_dist(1, 100);
 
         // always pick the local partition
@@ -312,7 +265,8 @@ class makeWriteCheckQuery {
 
         // generate an account ID in a partition
         if (context.isUniform) {
-            account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+            account_id =
+                random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
         } else {
             account_id = Zipf::globalZipf().value(random.next_double());
         }
@@ -335,32 +289,21 @@ struct SendPaymentQuery {
     float amount;
     bool cross_partition;
     int parts[5];
-    int granules[5][10];
-    int part_granule_count[5];
     int num_parts = 0;
 
     int32_t get_part(int i) {
         DCHECK(i < num_parts);
         return parts[i];
     }
-
-    int32_t get_part_granule_count(int i) { return part_granule_count[i]; }
-
-    int32_t get_granule(int i, int j) {
-        DCHECK(i < num_parts);
-        DCHECK(j < part_granule_count[i]);
-        return granules[i][j];
-    }
-
     int number_of_parts() { return num_parts; }
 };
 
 class makeSendPaymentQuery {
   public:
-    SendPaymentQuery operator()(const Context &context, uint32_t partitionID, uint32_t granuleID,
-                                Random &random) const {
+    SendPaymentQuery operator()(const Context& context,
+                                uint32_t partitionID,
+                                Random& random) const {
         SendPaymentQuery query;
-        query.part_granule_count[0] = 0;
         int crossPartition = random.uniform_dist(1, 100);
 
         // the first account is always chosen from local partition
@@ -390,10 +333,12 @@ class makeSendPaymentQuery {
 
         // generate two distinct account IDs
         if (context.isUniform) {
-            first_account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+            first_account_id =
+                random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
             first_account_id = context.getGlobalAccountID(first_account_id, query.parts[0]);
             while (true) {
-                second_account_id = random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
+                second_account_id =
+                    random.uniform_dist(0, static_cast<uint64_t>(context.accountsPerPartition) - 1);
                 second_account_id = context.getGlobalAccountID(second_account_id, query.parts[1]);
                 if (second_account_id != first_account_id) {
                     break;

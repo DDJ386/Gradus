@@ -1,3 +1,51 @@
 BasedOnStyle: LLVM
+
+Language: Cpp
+
+# Indentation
+TabWidth: 4
 IndentWidth: 4
+UseTab: Never
+
+# Brace wrapping style (effective only when BreakBeforeBraces: Custom)
+BraceWrapping:
+  AfterClass: false        # Do not break after class definitions
+  AfterFunction: false     # Do not break after function definitions
+  AfterStruct: false       # Do not break after struct definitions 
+  AfterEnum: false         # Do not break after enum definitions
+  AfterUnion: false        # Do not break after union definitions
+  AfterNamespace: false    # Do not break after namespace definitions
+  BeforeElse: false        # Do not break before else
+  BeforeWhile: false       # Do not break before while
+  BeforeCatch: false       # Do not break before catch
+  SplitEmptyRecord: false  # Do not split empty records
+
+# Line breaks and braces
+BreakBeforeBraces: Attach   # Place opening brace attached to previous line 
+
+# Line length
 ColumnLimit: 120
+
+# Alignment and spacing
+AlignConsecutiveMacros: true           # Align consecutive macro definitions
+AlignConsecutiveAssignments: false     # Do not align consecutive assignments
+AlignConsecutiveDeclarations: false    # Do not align consecutive declarations
+AlignTrailingComments: true            # Align trailing comments
+AllowShortFunctionsOnASingleLine: Inline  # Keep short functions on one line
+AllowShortIfStatementsOnASingleLine: false  # Break short if statements to multiple lines
+AllowShortLoopsOnASingleLine: false         # Break short loops to multiple lines
+
+# Pointer/reference alignment
+PointerAlignment: Left            # Attach * and & to the type (left)
+
+# Comment formatting
+ReflowComments: true              # Reflow comments
+SpacesBeforeTrailingComments: 1   # Spaces before trailing comments
+
+# Other settings
+BinPackParameters: true          # Do not bin-pack parameters; one per line when wrapped
+BinPackArguments: true           # Do not bin-pack arguments
+AlwaysBreakAfterReturnType: None       # Do not force break after return type
+PenaltyReturnTypeOnItsOwnLine: 128  # Penalty for putting return type on its own line
+BreakBeforeBinaryOperators: NonAssignment  # Break before non-assignment binary operators
+Standard: c++20

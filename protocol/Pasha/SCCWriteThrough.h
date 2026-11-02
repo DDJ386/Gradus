@@ -17,14 +17,15 @@ namespace star {
  */
 class SCCWriteThrough : public SCCManager {
   public:
-    void init_scc_metadata(void *scc_meta, std::size_t cur_host_id) {
-        MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
+    void init_scc_metadata(void* scc_meta, std::size_t cur_host_id) {
+        MetaType* meta = reinterpret_cast<MetaType*>(scc_meta);
         clear_all_bits(*meta);
         set_bit(*meta, cur_host_id);
     }
 
-    void do_read(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) {
-        MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
+    void
+    do_read(void* scc_meta, std::size_t cur_host_id, void* dst, const void* src, uint64_t size) {
+        MetaType* meta = reinterpret_cast<MetaType*>(scc_meta);
 
         if (is_bit_set(*meta, cur_host_id) == false) {
             clflush(src, size);
@@ -41,8 +42,9 @@ class SCCWriteThrough : public SCCManager {
         std::memcpy(dst, src, size);
     }
 
-    void do_write(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) {
-        MetaType *meta = reinterpret_cast<MetaType *>(scc_meta);
+    void
+    do_write(void* scc_meta, std::size_t cur_host_id, void* dst, const void* src, uint64_t size) {
+        MetaType* meta = reinterpret_cast<MetaType*>(scc_meta);
 
         // should always hold for 2PL and Sundial
         CHECK(is_bit_set(*meta, cur_host_id) == true);
@@ -61,21 +63,21 @@ class SCCWriteThrough : public SCCManager {
     static constexpr uint64_t bits_per_word = sizeof(MetaType) * 8;
 
     // Function to set a bit at a given position in the bitmap
-    static void set_bit(MetaType &bitmap, int bit_index) {
+    static void set_bit(MetaType& bitmap, int bit_index) {
         CHECK(bit_index < bits_per_word);
         bitmap |= (1 << bit_index); // Set the specific bit to 1
     }
 
     // Function to clear a bit at a given position in the bitmap
-    static void clear_bit(MetaType &bitmap, int bit_index) {
+    static void clear_bit(MetaType& bitmap, int bit_index) {
         CHECK(bit_index < bits_per_word);
         bitmap &= ~(1 << bit_index); // Clear the specific bit to 0
     }
 
-    static void clear_all_bits(MetaType &bitmap) { bitmap = 0; }
+    static void clear_all_bits(MetaType& bitmap) { bitmap = 0; }
 
     // Function to check if a bit is set (returns true if set, false if clear)
-    static bool is_bit_set(MetaType &bitmap, int bit_index) {
+    static bool is_bit_set(MetaType& bitmap, int bit_index) {
         CHECK(bit_index < bits_per_word);
         return (bitmap & (1 << bit_index)) != 0;
     }

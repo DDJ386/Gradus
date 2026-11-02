@@ -12,16 +12,18 @@ namespace star {
 namespace smallbank {
 struct Storage {
     savings::key savings_key;
-    savings::value savings_value;
+    savings::value* savings_value{nullptr};
 
     checking::key first_checking_key;
-    checking::value first_checking_value;
+    checking::value* first_checking_value{nullptr};
 
     checking::key second_checking_key;
-    checking::value second_checking_value;
+    checking::value* second_checking_value{nullptr};
 
     void cleanup() {
-        // do nothing
+        savings_value = nullptr;
+        first_checking_value = nullptr;
+        second_checking_value = nullptr;
     }
 };
 

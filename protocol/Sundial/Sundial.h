@@ -29,25 +29,25 @@ template <class Database> class Sundial {
     using MessageFactoryType = SundialMessageFactory;
     using MessageHandlerType = SundialMessageHandler;
 
-    Sundial(DatabaseType &db, const ContextType &context, Partitioner &partitioner)
+    Sundial(DatabaseType& db, const ContextType& context, Partitioner& partitioner)
         : db(db), context(context), partitioner(partitioner) {}
 
-    std::pair<uint64_t, uint64_t> search(std::size_t table_id, std::size_t partition_id, const void *key,
-                                         void *value) const {
-        ITable *table = db.find_table(table_id, partition_id);
+    std::pair<uint64_t, uint64_t>
+    search(std::size_t table_id, std::size_t partition_id, const void* key, void* value) const {
+        ITable* table = db.find_table(table_id, partition_id);
         auto value_bytes = table->value_size();
         auto row = table->search(key);
         return SundialHelper::read(row, value, value_bytes);
     }
 
-    void abort(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &writeSet = txn.writeSet;
-        auto &readSet = txn.readSet;
-        auto &insertSet = txn.insertSet;
-        auto &deleteSet = txn.deleteSet;
+    void abort(TransactionType& txn, MessageBuffers& buffers) {
+        auto& writeSet = txn.writeSet;
+        auto& readSet = txn.readSet;
+        auto& insertSet = txn.insertSet;
+        auto& deleteSet = txn.deleteSet;
 
-        auto isKeyInWriteSet = [](const std::vector<SundialRWKey> &writeSet, const void *key) {
-            for (auto &writeKey : writeSet) {
+        auto isKeyInWriteSet = [](const std::vector<SundialRWKey>& writeSet, const void* key) {
+            for (auto& writeKey : writeSet) {
                 if (writeKey.get_key() == key) {
                     return true;
                 }
@@ -55,7 +55,7 @@ template <class Database> class Sundial {
             return false;
         };
         for (auto i = 0u; i < readSet.size(); ++i) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             if (readKey.get_write_lock_bit()) {
                 DCHECK(isKeyInWriteSet(writeSet, readKey.get_key()));
             }
@@ -63,7 +63,7 @@ template <class Database> class Sundial {
 
         // rollback inserts
         for (auto i = 0u; i < insertSet.size(); i++) {
-            auto &insertKey = insertSet[i];
+            auto& insertKey = insertSet[i];
 
             if (insertKey.get_processed() == false)
                 continue;
@@ -83,7 +83,7 @@ template <class Database> class Sundial {
 
         // rollback deletes - just release the write locks
         for (auto i = 0u; i < deleteSet.size(); i++) {
-            auto &deleteKey = deleteSet[i];
+            auto& deleteKey = deleteSet[i];
 
             if (deleteKey.get_processed() == false)
                 continue;
@@ -103,11 +103,11 @@ template <class Database> class Sundial {
 
         // unlock locked records
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             // only unlock locked records
             auto read_set_pos = writeKey.get_read_set_pos();
-            if (!writeKey.get_write_lock_bit() &&
-                (read_set_pos == -1 || readSet[read_set_pos].get_write_lock_bit() == false))
+            if (!writeKey.get_write_lock_bit()
+                && (read_set_pos == -1 || readSet[read_set_pos].get_write_lock_bit() == false))
                 continue;
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
@@ -118,32 +118,39 @@ template <class Database> class Sundial {
                 SundialHelper::unlock(row, txn.transaction_id);
             } else {
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size += MessageFactoryType::new_unlock_message(*messages[coordinatorID], *table,
-                                                                           writeKey.get_key(), txn.transaction_id, i);
+                txn.network_size += MessageFactoryType::new_unlock_message(
+                    buffers, coordinatorID, buffers.worker_id(), *table, writeKey.get_key(), txn.transaction_id, i);
             }
         }
 
         sync_messages(txn, false);
     }
 
-    bool commit(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    bool commit(TransactionType& txn, MessageBuffers& buffers) {
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_prepare_time(us); });
             // lock write set
-            if (txn.abort_lock || lock_write_set(txn, messages)) {
-                abort(txn, messages);
-                return false;
-            }
-
-            if (txn.get_logger()) {
-                // commit phase 2, read validation and redo
-                if (!validate_read_set_and_redo(txn, messages)) {
-                    abort(txn, messages);
+            {
+                ScopedTimer acquire_lock_timer(
+                    [&, this](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
+                if (txn.abort_lock || lock_write_set(txn, buffers)) {
+                    abort(txn, buffers);
                     return false;
                 }
-            } else {
-                CHECK(0);
+            }
+
+            {
+                ScopedTimer read_validation_timer(
+                    [&, this](uint64_t us) { txn.record_read_validation_time(us); });
+                if (txn.get_logger()) {
+                    // commit phase 2, read validation and redo
+                    if (!validate_read_set_and_redo(txn, buffers)) {
+                        abort(txn, buffers);
+                        return false;
+                    }
+                } else {
+                    CHECK(0);
+                }
             }
         }
 
@@ -156,22 +163,26 @@ template <class Database> class Sundial {
 
         {
             // don't write commit log record for read-only transactions
-            if (txn.writeSet.size() != 0 || txn.insertSet.size() != 0 || txn.deleteSet.size() != 0) {
+            if (txn.writeSet.size() != 0 || txn.insertSet.size() != 0
+                || txn.deleteSet.size() != 0) {
                 ScopedTimer t([&, this](uint64_t us) { txn.record_commit_persistence_time(us); });
                 // Passed validation, persist commit record
                 if (txn.get_logger()) {
                     std::ostringstream ss;
                     ss << commit_tid << true;
                     auto output = ss.str();
-                    auto lsn = txn.get_logger()->write(output.c_str(), output.size(), true, txn.startTime);
+                    auto lsn =
+                        txn.get_logger()->write(output.c_str(), output.size(), true, txn.startTime);
                 }
             }
         }
 
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
+
         // commit inserts
-        auto &insertSet = txn.insertSet;
+        auto& insertSet = txn.insertSet;
         for (auto i = 0u; i < insertSet.size(); i++) {
-            auto &insertKey = insertSet[i];
+            auto& insertKey = insertSet[i];
             CHECK(insertKey.get_processed() == true);
 
             auto tableId = insertKey.get_table_id();
@@ -180,7 +191,7 @@ template <class Database> class Sundial {
             if (partitioner.has_master_partition(partitionId)) {
                 auto key = insertKey.get_key();
                 auto row = table->search(key);
-                SundialHelper::mark_tuple_as_valid(row);
+                SundialHelper::commit_insert(row, insertKey.get_value(), table->value_size(), commit_tid);
             } else {
                 // does not support remote insert & delete
                 CHECK(0);
@@ -188,9 +199,9 @@ template <class Database> class Sundial {
         }
 
         // commit deletes
-        auto &deleteSet = txn.deleteSet;
+        auto& deleteSet = txn.deleteSet;
         for (auto i = 0u; i < deleteSet.size(); i++) {
-            auto &deleteKey = deleteSet[i];
+            auto& deleteKey = deleteSet[i];
             CHECK(deleteKey.get_processed() == true);
 
             auto tableId = deleteKey.get_table_id();
@@ -209,25 +220,26 @@ template <class Database> class Sundial {
         // write and replicate
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_write_back_time(us); });
-            write_and_replicate(txn, commit_tid, messages);
+            write_and_replicate(txn, commit_tid, buffers);
         }
 
         // release locks
         {
             ScopedTimer t([&, this](uint64_t us) { txn.record_commit_unlock_time(us); });
-            release_lock(txn, commit_tid, messages);
+            release_lock(txn, commit_tid, buffers);
         }
 
+        commit_work_timer.end();
         return true;
     }
 
   private:
-    bool lock_write_set(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    bool lock_write_set(TransactionType& txn, MessageBuffers& buffers) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -235,7 +247,8 @@ template <class Database> class Sundial {
                 auto read_set_pos = writeKey.get_read_set_pos();
                 if (txn.readSet[read_set_pos].get_write_lock_bit()) {
                     writeKey.set_write_lock_bit(); // Already locked
-                    txn.commit_ts = std::max(txn.commit_ts, txn.readSet[read_set_pos].get_rts() + 1);
+                    txn.commit_ts =
+                        std::max(txn.commit_ts, txn.readSet[read_set_pos].get_rts() + 1);
                     continue;
                 }
             }
@@ -251,7 +264,8 @@ template <class Database> class Sundial {
                 auto wts = rwts.first;
                 auto rts = rwts.second;
                 auto read_set_pos = writeKey.get_read_set_pos();
-                if (success == false || (read_set_pos != -1 && txn.readSet[read_set_pos].get_wts() != wts)) {
+                if (success == false
+                    || (read_set_pos != -1 && txn.readSet[read_set_pos].get_wts() != wts)) {
                     txn.abort_lock = true;
                     break;
                 } else {
@@ -262,9 +276,13 @@ template <class Database> class Sundial {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
                 DCHECK(txn.transaction_id != 0);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size += MessageFactoryType::new_write_lock_message(
-                    *messages[coordinatorID], *table, txn.transaction_id, writeKey.get_key(), key_offset);
+                txn.network_size += MessageFactoryType::new_write_lock_message(buffers,
+                                                                               coordinatorID,
+                                                                               buffers.worker_id(),
+                                                                               *table,
+                                                                               txn.transaction_id,
+                                                                               writeKey.get_key(),
+                                                                               key_offset);
             }
         }
         CHECK(txn.pendingResponses == 0);
@@ -273,13 +291,14 @@ template <class Database> class Sundial {
         return txn.abort_lock;
     }
 
-    bool validate_read_set_and_redo(TransactionType &txn, std::vector<std::unique_ptr<Message>> &messages) {
+    bool validate_read_set_and_redo(TransactionType& txn,
+                                    MessageBuffers& buffers) {
         DCHECK(txn.get_logger());
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
-        auto isKeyInWriteSet = [](const std::vector<SundialRWKey> &writeSet, const void *key) {
-            for (auto &writeKey : writeSet) {
+        auto isKeyInWriteSet = [](const std::vector<SundialRWKey>& writeSet, const void* key) {
+            for (auto& writeKey : writeSet) {
                 if (writeKey.get_key() == key) {
                     return true;
                 }
@@ -289,7 +308,7 @@ template <class Database> class Sundial {
 
         if (txn.is_single_partition()) {
             for (auto i = 0u; i < readSet.size(); i++) {
-                auto &readKey = readSet[i];
+                auto& readKey = readSet[i];
 
                 if (readKey.get_local_index_read_bit()) {
                     continue; // read only index does not need to validate
@@ -326,7 +345,7 @@ template <class Database> class Sundial {
             if (txn.abort_read_validation == false && txn.abort_lock == false) {
                 // Redo logging for writes
                 for (size_t i = 0; i < writeSet.size(); ++i) {
-                    auto &writeKey = writeSet[i];
+                    auto& writeKey = writeSet[i];
                     auto tableId = writeKey.get_table_id();
                     auto partitionId = writeKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -337,16 +356,16 @@ template <class Database> class Sundial {
 
                     std::ostringstream ss;
                     int log_type = 0; // 0 stands for write
-                    ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                       << std::string((char *)value, value_size);
+                    ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                       << std::string((char*)value, value_size);
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
                 }
 
                 // Redo logging for inserts
-                auto &insertSet = txn.insertSet;
+                auto& insertSet = txn.insertSet;
                 for (size_t i = 0; i < insertSet.size(); ++i) {
-                    auto &insertKey = insertSet[i];
+                    auto& insertKey = insertSet[i];
                     auto tableId = insertKey.get_table_id();
                     auto partitionId = insertKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -359,16 +378,16 @@ template <class Database> class Sundial {
                     std::ostringstream ss;
 
                     int log_type = 1; // 1 stands for insert
-                    ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                       << std::string((char *)value, value_size);
+                    ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                       << std::string((char*)value, value_size);
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
                 }
 
                 // Redo logging for deletes
-                auto &deleteSet = txn.deleteSet;
+                auto& deleteSet = txn.deleteSet;
                 for (size_t i = 0; i < deleteSet.size(); ++i) {
-                    auto &deleteKey = deleteSet[i];
+                    auto& deleteKey = deleteSet[i];
                     auto tableId = deleteKey.get_table_id();
                     auto partitionId = deleteKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -382,18 +401,20 @@ template <class Database> class Sundial {
 
                     int log_type = 2; // 2 stands for delete
                     ss << log_type << tableId << partitionId
-                       << std::string((char *)key,
+                       << std::string((char*)key,
                                       key_size); // do not need to log value for deletes
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
                 }
             }
         } else {
-            std::vector<std::vector<SundialRWKey>> readSetGroupByCoordinator(context.coordinator_num);
-            std::vector<std::vector<SundialRWKey>> writeSetGroupByCoordinator(context.coordinator_num);
+            std::vector<std::vector<SundialRWKey>> readSetGroupByCoordinator(
+                context.coordinator_num);
+            std::vector<std::vector<SundialRWKey>> writeSetGroupByCoordinator(
+                context.coordinator_num);
 
             for (auto i = 0u; i < readSet.size(); ++i) {
-                auto &readKey = readSet[i];
+                auto& readKey = readSet[i];
                 if (readKey.get_local_index_read_bit()) {
                     continue; // read only index does not need to validate
                 }
@@ -411,18 +432,19 @@ template <class Database> class Sundial {
             }
 
             for (auto i = 0u; i < writeSet.size(); ++i) {
-                auto &writeKey = writeSet[i];
+                auto& writeKey = writeSet[i];
                 auto partitionId = writeKey.get_partition_id();
                 auto coordinatorId = partitioner.master_coordinator(partitionId);
                 writeSetGroupByCoordinator[coordinatorId].push_back(writeKey);
             }
 
-            for (size_t i = 0; i < context.coordinator_num && txn.abort_read_validation == false; ++i) {
-                auto &readSet = readSetGroupByCoordinator[i];
-                auto &writeSet = writeSetGroupByCoordinator[i];
+            for (size_t i = 0; i < context.coordinator_num && txn.abort_read_validation == false;
+                 ++i) {
+                auto& readSet = readSetGroupByCoordinator[i];
+                auto& writeSet = writeSetGroupByCoordinator[i];
                 if (i == partitioner.get_coordinator_id()) {
                     for (size_t j = 0; j < readSet.size(); ++j) {
-                        auto &readKey = readSet[j];
+                        auto& readKey = readSet[j];
                         if (readKey.get_local_index_read_bit()) {
                             continue; // read only index does not need to
                                       // validate
@@ -454,7 +476,7 @@ template <class Database> class Sundial {
 
                     // Redo logging for writes
                     for (size_t j = 0; j < writeSet.size(); ++j) {
-                        auto &writeKey = writeSet[j];
+                        auto& writeKey = writeSet[j];
                         auto tableId = writeKey.get_table_id();
                         auto partitionId = writeKey.get_partition_id();
                         auto table = db.find_table(tableId, partitionId);
@@ -465,33 +487,30 @@ template <class Database> class Sundial {
 
                         std::ostringstream ss;
                         int log_type = 0; // 0 stands for write
-                        ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                           << std::string((char *)value, value_size);
+                        ss << log_type << tableId << partitionId
+                           << std::string((char*)key, key_size)
+                           << std::string((char*)value, value_size);
                         auto output = ss.str();
-                        txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
+                        txn.get_logger()->write(
+                            output.c_str(), output.size(), false, txn.startTime);
                     }
                 } else {
                     if (readSet.empty() && writeSet.empty())
                         continue;
                     txn.pendingResponses++;
                     auto coordinatorID = i;
-                    messages[coordinatorID]->set_transaction_id(txn.transaction_id);
                     txn.network_size += MessageFactoryType::new_read_validation_and_redo_message(
-                        *messages[coordinatorID], readSet, writeSet, txn.commit_ts, db);
+                        buffers, coordinatorID, buffers.worker_id(), readSet, writeSet, txn.commit_ts, db);
                 }
-            }
-
-            if (txn.pendingResponses == 0) {
-                txn.local_validated = true;
             }
 
             sync_messages(txn);
 
             if (txn.abort_read_validation == false) {
                 // Redo logging for inserts
-                auto &insertSet = txn.insertSet;
+                auto& insertSet = txn.insertSet;
                 for (size_t i = 0; i < insertSet.size(); ++i) {
-                    auto &insertKey = insertSet[i];
+                    auto& insertKey = insertSet[i];
                     auto tableId = insertKey.get_table_id();
                     auto partitionId = insertKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -504,16 +523,16 @@ template <class Database> class Sundial {
                     std::ostringstream ss;
 
                     int log_type = 1; // 1 stands for insert
-                    ss << log_type << tableId << partitionId << std::string((char *)key, key_size)
-                       << std::string((char *)value, value_size);
+                    ss << log_type << tableId << partitionId << std::string((char*)key, key_size)
+                       << std::string((char*)value, value_size);
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
                 }
 
                 // Redo logging for deletes
-                auto &deleteSet = txn.deleteSet;
+                auto& deleteSet = txn.deleteSet;
                 for (size_t i = 0; i < deleteSet.size(); ++i) {
-                    auto &deleteKey = deleteSet[i];
+                    auto& deleteKey = deleteSet[i];
                     auto tableId = deleteKey.get_table_id();
                     auto partitionId = deleteKey.get_partition_id();
                     auto table = db.find_table(tableId, partitionId);
@@ -527,7 +546,7 @@ template <class Database> class Sundial {
 
                     int log_type = 2; // 2 stands for delete
                     ss << log_type << tableId << partitionId
-                       << std::string((char *)key,
+                       << std::string((char*)key,
                                       key_size); // do not need to log value for deletes
                     auto output = ss.str();
                     txn.get_logger()->write(output.c_str(), output.size(), false, txn.startTime);
@@ -538,9 +557,9 @@ template <class Database> class Sundial {
         return !txn.abort_read_validation;
     }
 
-    uint64_t generate_tid(TransactionType &txn) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    uint64_t generate_tid(TransactionType& txn) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
 
         uint64_t next_tid = 0;
 
@@ -576,15 +595,16 @@ template <class Database> class Sundial {
         return next_tid;
     }
 
-    void write_and_replicate(TransactionType &txn, uint64_t commit_tid,
-                             std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
+    void write_and_replicate(TransactionType& txn,
+                             uint64_t commit_tid,
+                             MessageBuffers& buffers) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
         auto logger = txn.get_logger();
         std::vector<bool> persist_commit_record(writeSet.size(), false);
         std::vector<bool> coordinator_covered(this->context.coordinator_num, false);
-        std::vector<std::vector<bool>> persist_replication(writeSet.size(),
-                                                           std::vector<bool>(this->context.coordinator_num, false));
+        std::vector<std::vector<bool>> persist_replication(
+            writeSet.size(), std::vector<bool>(this->context.coordinator_num, false));
         std::vector<bool> coordinator_covered_for_replication(this->context.coordinator_num, false);
 
         if (txn.get_logger()) {
@@ -592,7 +612,7 @@ template <class Database> class Sundial {
             // to the coordinator We traverse backwards and set the sync flag
             // for the first write whose coordinator_covered is not true
             for (auto i = (int)writeSet.size() - 1; i >= 0; i--) {
-                auto &writeKey = writeSet[i];
+                auto& writeKey = writeSet[i];
                 auto tableId = writeKey.get_table_id();
                 auto partitionId = writeKey.get_partition_id();
                 auto table = db.find_table(tableId, partitionId);
@@ -618,7 +638,8 @@ template <class Database> class Sundial {
                     }
 
                     // remote replication
-                    if (k != txn.coordinator_id && coordinator_covered_for_replication[k] == false) {
+                    if (k != txn.coordinator_id
+                        && coordinator_covered_for_replication[k] == false) {
                         coordinator_covered_for_replication[k] = true;
                         persist_replication[i][k] = true;
                     }
@@ -627,7 +648,7 @@ template <class Database> class Sundial {
         }
 
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -647,10 +668,15 @@ template <class Database> class Sundial {
             } else {
                 txn.pendingResponses++;
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size += MessageFactoryType::new_write_message(
-                    *messages[coordinatorID], *table, writeKey.get_key(), writeKey.get_value(), txn.commit_ts,
-                    txn.transaction_id, persist_commit_record[i]);
+                txn.network_size += MessageFactoryType::new_write_message(buffers,
+                                                                          coordinatorID,
+                                                                          buffers.worker_id(),
+                                                                          *table,
+                                                                          writeKey.get_key(),
+                                                                          writeKey.get_value(),
+                                                                          txn.commit_ts,
+                                                                          txn.transaction_id,
+                                                                          persist_commit_record[i]);
             }
 
             // value replicate
@@ -680,10 +706,14 @@ template <class Database> class Sundial {
                 } else {
                     txn.pendingResponses++;
                     auto coordinatorID = k;
-                    messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                    txn.network_size += MessageFactoryType::new_replication_message(
-                        *messages[coordinatorID], *table, writeKey.get_key(), writeKey.get_value(), txn.commit_ts,
-                        persist_replication[i][k]);
+                    txn.network_size += MessageFactoryType::new_replication_message(buffers,
+                                                                                    coordinatorID,
+                                                                                    buffers.worker_id(),
+                                                                                    *table,
+                                                                                    writeKey.get_key(),
+                                                                                    writeKey.get_value(),
+                                                                                    txn.commit_ts,
+                                                                                    persist_replication[i][k]);
                 }
             }
 
@@ -692,11 +722,13 @@ template <class Database> class Sundial {
         sync_messages(txn);
     }
 
-    void release_lock(TransactionType &txn, uint64_t commit_tid, std::vector<std::unique_ptr<Message>> &messages) {
-        auto &readSet = txn.readSet;
-        auto &writeSet = txn.writeSet;
-        auto isKeyInWriteSet = [](const std::vector<SundialRWKey> &writeSet, const void *key) {
-            for (auto &writeKey : writeSet) {
+    void release_lock(TransactionType& txn,
+                      uint64_t commit_tid,
+                      MessageBuffers& buffers) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
+        auto isKeyInWriteSet = [](const std::vector<SundialRWKey>& writeSet, const void* key) {
+            for (auto& writeKey : writeSet) {
                 if (writeKey.get_key() == key) {
                     return true;
                 }
@@ -704,13 +736,13 @@ template <class Database> class Sundial {
             return false;
         };
         for (auto i = 0u; i < readSet.size(); ++i) {
-            auto &readKey = readSet[i];
+            auto& readKey = readSet[i];
             if (readKey.get_write_lock_bit()) {
                 DCHECK(isKeyInWriteSet(writeSet, readKey.get_key()));
             }
         }
         for (auto i = 0u; i < writeSet.size(); i++) {
-            auto &writeKey = writeSet[i];
+            auto& writeKey = writeSet[i];
             auto tableId = writeKey.get_table_id();
             auto partitionId = writeKey.get_partition_id();
             auto table = db.find_table(tableId, partitionId);
@@ -723,17 +755,15 @@ template <class Database> class Sundial {
                 SundialHelper::unlock(row, txn.transaction_id);
             } else {
                 auto coordinatorID = partitioner.master_coordinator(partitionId);
-                messages[coordinatorID]->set_transaction_id(txn.transaction_id);
-                txn.network_size += MessageFactoryType::new_unlock_message(*messages[coordinatorID], *table,
-                                                                           writeKey.get_key(), txn.transaction_id, i);
+                txn.network_size += MessageFactoryType::new_unlock_message(
+                    buffers, coordinatorID, buffers.worker_id(), *table, writeKey.get_key(), txn.transaction_id, i);
             }
         }
 
         sync_messages(txn, false);
     }
 
-    void sync_messages(TransactionType &txn, bool wait_response = true) {
-        txn.message_flusher();
+    void sync_messages(TransactionType& txn, bool wait_response = true) {
         if (wait_response) {
             while (txn.pendingResponses > 0) {
                 txn.remote_request_handler(0);
@@ -742,9 +772,9 @@ template <class Database> class Sundial {
     }
 
   private:
-    DatabaseType &db;
-    const ContextType &context;
-    Partitioner &partitioner;
+    DatabaseType& db;
+    const ContextType& context;
+    Partitioner& partitioner;
     uint64_t max_tid = 0;
 };
 

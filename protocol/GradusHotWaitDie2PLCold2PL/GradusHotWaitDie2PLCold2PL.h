@@ -1,0 +1,1096 @@
+#pragma once
+
+#include "benchmark/tpcc/Schema.h"
+#include "common/CXLMemory.h"
+#include "common/Message.h"
+#include "common/SpinLock.h"
+#include "common/Time.h"
+#include "core/Partitioner.h"
+#include "core/Table.h"
+#include "protocol/Gradus/GradusHelper.h"
+#include "protocol/Gradus/GradusPromotionRuntime.h"
+#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLHot.h"
+#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMessage.h"
+#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLMetadata.h"
+#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLRWKey.h"
+#include "protocol/GradusHotWaitDie2PLCold2PL/GradusHotWaitDie2PLCold2PLTransaction.h"
+
+#include <algorithm>
+#include <atomic>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <glog/logging.h>
+
+#include <chrono>
+#include <mutex>
+#include <shared_mutex>
+#include <thread>
+#include <tuple>
+#include <unistd.h>
+#include <vector>
+
+namespace star {
+
+template <class Database> class GradusHotWaitDie2PLCold2PL {
+  public:
+    using DatabaseType = Database;
+    using ContextType = typename DatabaseType::ContextType;
+    using MessageType = GradusHotWaitDie2PLCold2PLMessage;
+    using TransactionType = GradusHotWaitDie2PLCold2PLTransaction;
+
+    using MessageFactoryType = GradusHotWaitDie2PLCold2PLMessageFactory;
+    using MessageHandlerType = GradusHotWaitDie2PLCold2PLMessageHandler;
+
+    GradusHotWaitDie2PLCold2PL(DatabaseType& db, const ContextType& context, const Partitioner& partitioner)
+        : db(db), context(context), partitioner(partitioner) {}
+
+    void abort(TransactionType& txn, MessageBuffers& buffers) {
+
+        sync_messages(txn);
+
+        DLOG(INFO) << "Aborting transaction " << txn.transaction_id << " due to abort source "
+                   << static_cast<uint32_t>(txn.get_abort_source()) << ".";
+
+        auto& writeSet = txn.writeSet;
+        auto& readSet = txn.readSet;
+        auto& insertSet = txn.insertSet;
+        auto& deleteSet = txn.deleteSet;
+
+        for (auto& readKey : readSet) {
+            auto* undo_value = readKey.get_undo_value();
+            if (undo_value == nullptr) {
+                continue;
+            }
+            auto* table = db.find_table(readKey.get_table_id(), readKey.get_partition_id());
+            CHECK(readKey.get_value() != nullptr);
+            std::memcpy(readKey.get_value(), undo_value, table->value_size());
+        }
+
+        auto release_hot_write_lock = [](GradusHotWaitDie2PLCold2PLRWKey& rw_key) {
+            auto* hot_entry = rw_key.get_hot_entry();
+            if (hot_entry == nullptr) {
+                return;
+            }
+            if (rw_key.get_write_lock_bit()) {
+                auto& hot_metadata = hot_entry->hot_metadata();
+                std::unique_lock hot_latch(hot_metadata);
+                hot_metadata.unlock_row();
+            }
+        };
+
+        // rollback inserts
+        for (auto i = 0u; i < insertSet.size(); i++) {
+            auto& insertKey = insertSet[i];
+            if (insertKey.get_hot_entry() != nullptr && insertKey.get_write_lock_bit()) {
+                auto& hot_metadata = insertKey.get_hot_entry()->hot_metadata();
+                std::unique_lock hot_latch(hot_metadata);
+                hot_metadata.unlock_row();
+            }
+
+            if (!insertKey.get_materialized())
+                continue;
+
+            auto tableId = insertKey.get_table_id();
+            auto partitionId = insertKey.get_partition_id();
+            auto table = db.find_table(tableId, partitionId);
+            auto key = insertKey.get_key();
+            auto meta = insertKey.get_meta();
+            auto data = insertKey.get_value();
+            CHECK(meta != nullptr);
+            CHECK(data != nullptr);
+
+            if (partitioner.has_master_partition(partitionId)) {
+                auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                table->remove(key);
+                if (insertKey.get_write_lock_bit()) {
+                    lmeta.unlock_row();
+                }
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataLocal), CXLCCType::Local);
+                context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
+            } else {
+                auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                rmeta.set_valid(false);
+                CHECK(insertKey.get_write_lock_bit());
+                rmeta.unlock_row();
+                table->remove(key);
+                context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataRemote), CXLCCType::Local);
+
+                auto primary_node_id = partitioner.master_coordinator(partitionId);
+                txn.pendingResponses++;
+                txn.distributed_transaction = true;
+                txn.network_size += GradusHotWaitDie2PLCold2PLMessageFactory::new_remove_request_message(
+                    buffers, primary_node_id, buffers.group_id(), *table, key);
+            }
+        }
+
+        // release locks
+        for (auto i = 0u; i < readSet.size(); i++) {
+            auto& readKey = readSet[i];
+            if (readKey.get_local_index_read_bit()) {
+                continue;
+            }
+            if (readKey.get_hot_entry() != nullptr) {
+                auto& hot_metadata = readKey.get_hot_entry()->hot_metadata();
+                std::unique_lock hot_latch(hot_metadata);
+                if (readKey.get_write_lock_bit()) {
+                    hot_metadata.unlock_row();
+                    readKey.clear_write_lock_bit();
+                }
+                if (readKey.get_read_lock_bit()) {
+                    hot_metadata.unlock_row_read();
+                    readKey.clear_read_lock_bit();
+                }
+                continue;
+            }
+
+            auto meta = readKey.get_meta();
+            if (readKey.get_write_lock_bit()) {
+                CHECK(meta != nullptr);
+                if (partitioner.has_master_partition(readKey.get_partition_id())) {
+                    auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                    lmeta.unlock_row();
+                } else {
+                    auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                    rmeta.unlock_row();
+                }
+                readKey.clear_write_lock_bit();
+            }
+            if (readKey.get_read_lock_bit()) {
+                CHECK(meta != nullptr);
+                if (partitioner.has_master_partition(readKey.get_partition_id())) {
+                    auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                    lmeta.unlock_row_read();
+                } else {
+                    auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                    rmeta.unlock_row_read();
+                }
+                readKey.clear_read_lock_bit();
+            }
+        }
+        for (auto i = 0u; i < writeSet.size(); i++) {
+            auto& writeKey = writeSet[i];
+            if (writeKey.get_read_set_pos() != -1) {
+                continue;
+            }
+            if (writeKey.get_hot_entry() != nullptr) {
+                release_hot_write_lock(writeKey);
+                writeKey.clear_write_lock_bit();
+                continue;
+            }
+            // only unlock locked records
+            if (!writeKey.get_write_lock_bit())
+                continue;
+
+            auto tableId = writeKey.get_table_id();
+            auto partitionId = writeKey.get_partition_id();
+            auto table = db.find_table(tableId, partitionId);
+            auto key = writeKey.get_key();
+            auto meta = writeKey.get_meta();
+            auto data = writeKey.get_value();
+
+            CHECK(meta != nullptr);
+
+            if (partitioner.has_master_partition(partitionId)) {
+                auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                lmeta.unlock_row();
+            } else {
+                auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                rmeta.unlock_row();
+            }
+            writeKey.clear_write_lock_bit();
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted write for table_id: " << tableId
+                       << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(writeKey.get_key());
+        }
+        for (auto i = 0u; i < deleteSet.size(); i++) {
+            auto& deleteKey = deleteSet[i];
+            if (deleteKey.get_read_set_pos() != -1) {
+                continue;
+            }
+            if (deleteKey.get_hot_entry() != nullptr) {
+                release_hot_write_lock(deleteKey);
+                deleteKey.clear_write_lock_bit();
+                continue;
+            }
+            // only unlock locked records
+            if (!deleteKey.get_write_lock_bit())
+                continue;
+            auto tableId = deleteKey.get_table_id();
+            auto partitionId = deleteKey.get_partition_id();
+            auto table = db.find_table(tableId, partitionId);
+            auto key = deleteKey.get_key();
+            auto meta = deleteKey.get_meta();
+            auto data = deleteKey.get_value();
+
+            CHECK(meta != nullptr);
+
+            if (partitioner.has_master_partition(partitionId)) {
+                auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                lmeta.unlock_row();
+            } else {
+                auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                rmeta.unlock_row();
+            }
+            deleteKey.clear_write_lock_bit();
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has aborted delete for table_id: " << tableId
+                       << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(deleteKey.get_key());
+        }
+        sync_messages(txn);
+    }
+
+    bool commit(TransactionType& txn, MessageBuffers& buffers) {
+        ScopedTimer commit_prepare_timer([&](uint64_t us) { txn.record_commit_prepare_time(us); });
+
+        preprocess(txn);
+
+        DLOG(INFO) << "Trying to commit transaction " << txn.transaction_id;
+
+        if (acquire_write_locks(txn, buffers)) {
+            commit_prepare_timer.end();
+            abort(txn, buffers);
+            return false;
+        }
+
+        DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired all locks.";
+
+        if (validate_read_set(txn, buffers)) {
+            commit_prepare_timer.end();
+            abort(txn, buffers);
+            return false;
+        }
+
+        DLOG(INFO) << "Transaction " << txn.transaction_id << " has validated read set.";
+
+        commit_prepare_timer.end();
+
+        ScopedTimer commit_work_timer([&](uint64_t us) { txn.record_commit_work_time(us); });
+        commit_and_release_lock(txn, buffers);
+        commit_work_timer.end();
+
+        DLOG(INFO) << "Transaction " << txn.transaction_id << " committed successfully.";
+        return true;
+    }
+
+  private:
+    void preprocess(TransactionType& txn) {
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
+        auto& deleteSet = txn.deleteSet;
+
+        for (auto& writeKey : writeSet) {
+            auto read_set_pos = writeKey.get_read_set_pos();
+            if (read_set_pos != -1) {
+                CHECK(read_set_pos < readSet.size());
+                auto& readKey = readSet[read_set_pos];
+                if (readKey.get_hot_entry() != nullptr) {
+                    writeKey.set_hot_entry(readKey.get_hot_entry());
+                    writeKey.set_tid(readKey.get_tid());
+                    if (writeKey.get_value() == nullptr) {
+                        writeKey.set_value(readKey.get_value());
+                    }
+                    CHECK(writeKey.get_value() == readKey.get_value());
+                    if (readKey.get_write_lock_bit()) {
+                        writeKey.set_write_lock_bit();
+                    }
+                    continue;
+                }
+                writeKey.set_meta(readKey.get_meta());
+                if (writeKey.get_value() == nullptr) {
+                    writeKey.set_value(readKey.get_value());
+                }
+                CHECK(writeKey.get_value() == readKey.get_value());
+                if (readKey.get_write_lock_bit()) {
+                    writeKey.set_write_lock_bit();
+                    writeKey.set_tid(readKey.get_tid());
+                }
+                continue;
+            }
+            auto* hotset = static_cast<GradusHotWaitDie2PLCold2PLHotRuntime*>(context.gradus_hot_runtime)->hotset();
+            if (hotset == nullptr) {
+                continue;
+            }
+            auto table_id = writeKey.get_table_id();
+            auto partition_id = writeKey.get_partition_id();
+            auto table = db.find_table(table_id, partition_id);
+            if (!hotset->contains_table(table_id)) {
+                continue;
+            }
+            GradusHotWaitDie2PLCold2PLHotKey hot_key(writeKey.get_key(), table->key_size(), table->tableID());
+            auto* hot_entry = hotset->find(hot_key);
+            writeKey.set_hot_entry(hot_entry);
+
+            DCHECK(std::ranges::find_if(txn.readSet,
+                                        [&](const auto& rkey) {
+                                            return (rkey.get_table_id() == table_id)
+                                                   && (rkey.get_partition_id() == partition_id)
+                                                   && (table->compare_key(rkey.get_key(), writeKey.get_key()) == 0);
+                                        })
+                   == txn.readSet.end());
+        }
+
+        for (auto& deleteKey : deleteSet) {
+            auto read_set_pos = deleteKey.get_read_set_pos();
+            if (read_set_pos != -1) {
+                CHECK(read_set_pos < readSet.size());
+                auto& readKey = readSet[read_set_pos];
+                if (readKey.get_hot_entry() != nullptr) {
+                    deleteKey.set_hot_entry(readKey.get_hot_entry());
+                    deleteKey.set_tid(readKey.get_tid());
+                    deleteKey.set_value(readKey.get_value());
+                    if (readKey.get_write_lock_bit()) {
+                        deleteKey.set_write_lock_bit();
+                    }
+                    continue;
+                }
+                deleteKey.set_meta(readKey.get_meta());
+                deleteKey.set_value(readKey.get_value());
+                if (readKey.get_write_lock_bit()) {
+                    deleteKey.set_write_lock_bit();
+                    deleteKey.set_tid(readKey.get_tid());
+                }
+                continue;
+            }
+            auto* hotset = static_cast<GradusHotWaitDie2PLCold2PLHotRuntime*>(context.gradus_hot_runtime)->hotset();
+            if (hotset == nullptr) {
+                continue;
+            }
+            auto table_id = deleteKey.get_table_id();
+            auto partition_id = deleteKey.get_partition_id();
+            auto table = db.find_table(table_id, partition_id);
+            if (!hotset->contains_table(table_id)) {
+                continue;
+            }
+            GradusHotWaitDie2PLCold2PLHotKey hot_key(deleteKey.get_key(), table->key_size(), table->tableID());
+            auto* hot_entry = hotset->find(hot_key);
+            deleteKey.set_hot_entry(hot_entry);
+
+            DCHECK(std::ranges::find_if(txn.readSet,
+                                        [&](const auto& rkey) {
+                                            return (rkey.get_table_id() == table_id)
+                                                   && (rkey.get_partition_id() == partition_id)
+                                                   && (table->compare_key(rkey.get_key(), deleteKey.get_key()) == 0);
+                                        })
+                   == txn.readSet.end());
+        }
+
+        auto sort_function = [&](const auto& a, const auto& b) {
+            if (a.get_table_id() != b.get_table_id()) {
+                return a.get_table_id() < b.get_table_id();
+            } else if (a.get_partition_id() != b.get_partition_id()) {
+                return a.get_partition_id() < b.get_partition_id();
+            } else {
+                auto table = db.find_table(a.get_table_id(), a.get_partition_id());
+                return table->compare_key(a.get_key(), b.get_key()) < 0;
+            }
+        };
+
+        std::sort(writeSet.begin(), writeSet.end(), sort_function);
+        std::sort(deleteSet.begin(), deleteSet.end(), sort_function);
+    }
+
+    // if any lock fails, return true, indicating abort
+    bool acquire_write_locks(TransactionType& txn, MessageBuffers& buffers) {
+        ScopedTimer acquire_lock_timer([&](uint64_t us) { txn.record_commit_acquire_lock_time(us); });
+
+        // if (check_prelocked_set(txn, txn.writeSet) || check_prelocked_set(txn, txn.deleteSet)) {
+        //     CHECK(false);
+        //     if (!txn.has_abort_source()) {
+        //         txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+        //     }
+        //     return true;
+        // }
+
+        return false;
+    }
+
+    bool check_prelocked_set(TransactionType& txn, std::vector<GradusHotWaitDie2PLCold2PLRWKey>& set) {
+        if (txn.has_abort_source()) {
+            return true;
+        }
+
+        for (auto& rw_key : set) {
+            if (!rw_key.get_write_lock_bit()) {
+                txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                return true;
+            }
+
+            if (rw_key.get_hot_entry() != nullptr) {
+                auto* hot_entry = rw_key.get_hot_entry();
+                std::shared_lock hot_latch(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().is_row_write_locked()) {
+                    txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                    return true;
+                }
+                mark_matching_read_key_write_locked(txn, rw_key);
+                continue;
+            }
+
+            auto meta = rw_key.get_meta();
+            CHECK(meta != nullptr);
+            if (partitioner.has_master_partition(rw_key.get_partition_id())) {
+                auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                std::shared_lock lg(lmeta);
+                if (!lmeta.is_row_write_locked()) {
+                    txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                    return true;
+                }
+            } else {
+                auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                std::shared_lock lg(rmeta);
+                if (!rmeta.is_row_write_locked()) {
+                    txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_ACQUIRE_WRITE_LOCKS_UNKNOWN);
+                    return true;
+                }
+            }
+            mark_matching_read_key_write_locked(txn, rw_key);
+        }
+        return false;
+    }
+
+    bool validate_read_set(TransactionType& txn, MessageBuffers& buffers) {
+        auto& insertSet = txn.insertSet;
+
+        ScopedTimer insert_prepare_timer([&](uint64_t us) { txn.record_insert_prepare_time(us); });
+        for (auto i = 0u; i < insertSet.size(); ++i) {
+            auto& insertKey = insertSet[i];
+            if (insertKey.get_hot_entry() != nullptr) {
+                auto* hot_entry = insertKey.get_hot_entry();
+                std::unique_lock hot_latch(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().try_lock_row(txn, hot_latch)) {
+                    txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_INSERT);
+                    return true;
+                }
+                if (hot_entry->hot_metadata().is_valid()) {
+                    hot_entry->hot_metadata().unlock_row();
+                    txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::INSERT);
+                    return true;
+                }
+                insertKey.set_tid(0);
+                insertKey.set_write_lock_bit();
+            }
+            auto tableId = insertKey.get_table_id();
+            auto partitionId = insertKey.get_partition_id();
+            auto table = db.find_table(tableId, partitionId);
+
+            CHECK(insertKey.get_processed());
+
+            if (!partitioner.has_master_partition(partitionId)) {
+                auto primary_node_id = partitioner.master_coordinator(partitionId);
+                txn.pendingResponses++;
+                txn.distributed_transaction = true;
+                insertKey.set_hotset_sample_bit();
+                txn.network_size +=
+                    GradusHotWaitDie2PLCold2PLMessageFactory::new_insert_request_message(
+                        buffers, primary_node_id, buffers.group_id(), *table, insertKey.get_key(), i);
+                continue;
+            }
+            sync_messages(txn);
+            if (txn.has_abort_source()) {
+                return true;
+            }
+
+            auto key = insertKey.get_key();
+            auto value = insertKey.get_value();
+            bool success = table->insert(key, value, true);
+            if (!success) {
+                txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::INSERT);
+                return true;
+            }
+
+            auto [meta, data] = table->search(key);
+            CHECK(meta != nullptr);
+            CHECK(data != nullptr);
+            insertKey.set_meta(meta);
+            insertKey.set_value(data);
+            insertKey.set_materialized();
+        }
+        sync_messages(txn);
+        if (txn.has_abort_source()) {
+            return true;
+        }
+        insert_prepare_timer.end();
+
+        return false;
+    }
+
+    bool lock_set(TransactionType& txn, std::vector<GradusHotWaitDie2PLCold2PLRWKey>& set,
+                  MessageBuffers& buffers) {
+        if (txn.has_abort_source()) {
+            return true;
+        }
+        DLOG(INFO) << "Locking set for transaction: " << txn.transaction_id << ", set size: " << set.size();
+        for (auto i = 0; i < set.size(); ++i) {
+            auto& rw_key = set[i];
+            if (rw_key.get_hot_entry() != nullptr) {
+                if (rw_key.get_write_lock_bit()) {
+                    mark_matching_read_key_write_locked(txn, rw_key);
+                    continue;
+                }
+                auto* hot_entry = rw_key.get_hot_entry();
+                std::unique_lock hot_latch(hot_entry->hot_metadata());
+                if (!hot_entry->hot_metadata().try_lock_row(txn, hot_latch)) {
+                    txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::LOCK_HOTSET_WRITE);
+                    return true;
+                }
+                rw_key.set_write_lock_bit();
+                mark_matching_read_key_write_locked(txn, rw_key);
+                continue;
+            }
+
+            auto table_id = rw_key.get_table_id();
+            auto partition_id = rw_key.get_partition_id();
+            auto table = db.find_table(table_id, partition_id);
+            auto key = rw_key.get_key();
+
+            if (rw_key.get_write_lock_bit()) {
+                continue;
+            }
+
+            // get write ownership and lock the record
+            auto meta = rw_key.get_meta();
+            CHECK(meta != nullptr);
+
+            bool has_master_partition = partitioner.has_master_partition(partition_id);
+            bool lock_success = false;
+            if (!has_master_partition) {
+                auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                std::unique_lock lg(rmeta);
+
+                bool has_exclusive_ownership = [&]() -> bool {
+                    if (rmeta.get_ownership() == GradusHotWaitDie2PLCold2PLMetadataRemote::Ownership::EXCLUSIVE) {
+                        return true;
+                    }
+                    return false;
+                }();
+
+                if (!has_exclusive_ownership) {
+                    txn.pendingResponses++;
+                    txn.distributed_transaction = true;
+                    DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                               << ", pendingResponses: " << txn.pendingResponses;
+                    std::size_t primary_node_id = partitioner.master_coordinator(partition_id);
+                    rw_key.set_hotset_sample_bit();
+                    CHECK(!(rw_key.get_write_request_bit() && rw_key.get_delete_request_bit()));
+                    CHECK(rw_key.get_write_request_bit() || rw_key.get_delete_request_bit());
+                    if (rw_key.get_delete_request_bit()) {
+                        txn.network_size +=
+                            GradusHotWaitDie2PLCold2PLMessageFactory::new_delete_request_message(
+                                buffers, primary_node_id, buffers.group_id(), *table, key, i);
+                    } else if (rw_key.get_write_request_bit()) {
+                        txn.network_size +=
+                            GradusHotWaitDie2PLCold2PLMessageFactory::new_write_request_message(
+                                buffers, primary_node_id, buffers.group_id(), *table, key, i);
+                    } else {
+                        CHECK(false);
+                    }
+                    continue;
+                }
+                lock_success = rmeta.try_lock_row();
+            } else {
+                sync_messages(txn);
+                if (txn.has_abort_source()) {
+                    return true;
+                }
+
+                auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                std::unique_lock lg(lmeta);
+
+                auto coordinator_id = this->context.coordinator_id;
+
+                bool has_exclusive_ownership = [&]() -> bool {
+                    if (lmeta.has_ownership(coordinator_id) && lmeta.is_exclusive()) {
+                        return true;
+                    }
+                    if (lmeta.has_ownership(coordinator_id) && lmeta.ownership_count() == 1) {
+                        // if there is no other sharer, we can directly upgrade to exclusive ownership without sending
+                        // invalidation buffers
+                        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+                            return false;
+                        }
+                        lmeta.set_exclusive();
+                        return true;
+                    }
+                    if (lmeta.ownership_count() == 0) {
+                        // if there is no current owner, we can directly acquire the ownership without sending
+                        // invalidation buffers
+                        if (!lmeta.is_valid() || lmeta.get_pending() != 0 || lmeta.is_row_locked()) {
+                            return false;
+                        }
+                        lmeta.set_ownership(coordinator_id);
+                        lmeta.set_exclusive();
+                        return true;
+                    }
+                    return false;
+                }();
+                if (!has_exclusive_ownership) {
+                    if (lmeta.get_pending() != 0) {
+                        // TODO: we can optimize this by preemptible ownership
+                        DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                                   << " because there is already a pending conflicting request for table_id: "
+                                   << table_id << ", partition_id: " << partition_id
+                                   << ", key: " << table->get_plain_key(key);
+                        txn.set_abort_source(GradusHotWaitDie2PLCold2PLAbortSource::OWNERSHIP);
+                        return true;
+                    }
+                    if (lmeta.is_exclusive()) {
+                        txn.pendingResponses++;
+                        txn.distributed_transaction = true;
+                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                                   << ", pendingResponses: " << txn.pendingResponses;
+                        std::size_t owner = lmeta.get_owner();
+
+                        CHECK(owner != context.coordinator_id);
+
+                        DLOG(INFO) << "Executor sending invalidate request to owner " << owner
+                                   << " for write request from " << context.coordinator_id << ", transaction "
+                                   << txn.transaction_id << ", key: " << table->get_plain_key(key)
+                                   << ", key_offset: " << i;
+
+                        lmeta.inc_pending();
+                        GradusHotWaitDie2PLCold2PLRequestType req_type =
+                            rw_key.get_delete_request_bit() ? GradusHotWaitDie2PLCold2PLRequestType::DELETE : GradusHotWaitDie2PLCold2PLRequestType::WRITE;
+                        rw_key.set_hotset_sample_bit();
+                        txn.network_size += GradusHotWaitDie2PLCold2PLMessageFactory::new_invalidate_request_message(
+                            buffers, owner, buffers.group_id(), *table, key, req_type, &lmeta,
+                            buffers.host_id(), buffers.worker_id(), i);
+                        continue;
+                    }
+                    if (!lmeta.has_ownership(this->context.coordinator_id) || lmeta.ownership_count() > 1) {
+                        txn.pendingResponses++;
+                        txn.distributed_transaction = true;
+                        DLOG(INFO) << "pending responses incremented for transaction " << txn.transaction_id
+                                   << ", pendingResponses: " << txn.pendingResponses;
+
+                        std::size_t pending = 0;
+                        for (std::size_t node_id = 0; node_id < lmeta.ownership_size(); ++node_id) {
+                            if (node_id == context.coordinator_id || !lmeta.has_ownership(node_id))
+                                continue;
+                            pending += 1;
+                            GradusHotWaitDie2PLCold2PLRequestType req_type =
+                                rw_key.get_delete_request_bit() ? GradusHotWaitDie2PLCold2PLRequestType::DELETE : GradusHotWaitDie2PLCold2PLRequestType::WRITE;
+                            rw_key.set_hotset_sample_bit();
+                            txn.network_size += GradusHotWaitDie2PLCold2PLMessageFactory::new_invalidate_request_message(
+                                buffers, node_id, buffers.group_id(), *table, key, req_type, &lmeta,
+                                buffers.host_id(), buffers.worker_id(), i);
+                        }
+                        CHECK(pending > 0);
+                        lmeta.set_pending(pending);
+                        CHECK(lmeta.get_pending() != 0);
+                        continue;
+                    }
+                }
+                CHECK(lmeta.ownership_count() == 1 && lmeta.has_ownership(this->context.coordinator_id)
+                      && lmeta.is_exclusive());
+                lock_success = lmeta.try_lock_row();
+            }
+
+            if (!lock_success) {
+                txn.set_abort_source(has_master_partition ? GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL
+                                                          : GradusHotWaitDie2PLCold2PLAbortSource::LOCK_COMMIT_REMOTE);
+                DLOG(INFO) << "Abort transaction " << txn.transaction_id
+                           << " because failed to acquire write lock for table_id: " << table_id
+                           << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+                return true;
+            }
+
+            if (partitioner.has_master_partition(partition_id)) {
+                auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                rw_key.set_tid(lmeta.load_tid());
+            } else {
+                auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                rw_key.set_tid(rmeta.load_tid());
+            }
+
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has acquired lock for table_id: " << table_id
+                       << ", partition_id: " << partition_id << ", key: " << table->get_plain_key(key);
+            rw_key.set_write_lock_bit();
+            mark_matching_read_key_write_locked(txn, rw_key);
+        }
+        sync_messages(txn);
+        if (txn.has_abort_source()) {
+            return true;
+        }
+        return false;
+    }
+
+    void mark_matching_read_key_write_locked(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& rw_key) {
+        auto read_set_pos = rw_key.get_read_set_pos();
+        if (read_set_pos == -1) {
+            return;
+        }
+        CHECK(read_set_pos < txn.readSet.size());
+        txn.readSet[read_set_pos].set_write_lock_bit();
+    }
+
+    void commit_and_release_lock(TransactionType& txn, MessageBuffers& buffers) {
+        CHECK(txn.commit_tid != 0);
+
+        auto& readSet = txn.readSet;
+        auto& writeSet = txn.writeSet;
+        auto& deleteSet = txn.deleteSet;
+
+        for (auto i = 0u; i < readSet.size(); ++i) {
+            auto& readKey = readSet[i];
+            if (readKey.get_local_index_read_bit()) {
+                continue;
+            }
+
+            if (readKey.get_hot_entry() != nullptr) {
+                if (readKey.get_write_lock_bit()) {
+                    CHECK(!(readKey.get_write_request_bit() && readKey.get_delete_request_bit()));
+                    CHECK(readKey.get_write_request_bit() || readKey.get_delete_request_bit());
+                    auto table = db.find_table(readKey.get_table_id(), readKey.get_partition_id());
+                    if (readKey.get_write_request_bit()) {
+                        commit_hot_write(txn, readKey, table);
+                    } else if (readKey.get_delete_request_bit()) {
+                        commit_hot_delete(txn, readKey, table, buffers);
+                    } else {
+                        CHECK(false);
+                    }
+                    readKey.clear_write_lock_bit();
+                }
+                if (readKey.get_read_lock_bit()) {
+                    ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+                    auto& hot_metadata = readKey.get_hot_entry()->hot_metadata();
+                    std::unique_lock hot_latch(hot_metadata);
+                    hot_metadata.unlock_row_read();
+                    readKey.clear_read_lock_bit();
+                }
+                continue;
+            }
+
+            auto meta = readKey.get_meta();
+            if (readKey.get_write_lock_bit()) {
+                CHECK(!(readKey.get_write_request_bit() && readKey.get_delete_request_bit()));
+                CHECK(readKey.get_write_request_bit() || readKey.get_delete_request_bit());
+                CHECK(meta != nullptr);
+                auto table = db.find_table(readKey.get_table_id(), readKey.get_partition_id());
+                if (readKey.get_write_request_bit()) {
+                    DLOG(INFO) << "Committing write for table_id: " << readKey.get_table_id()
+                               << ", partition_id: " << readKey.get_partition_id()
+                               << " for transaction " << txn.transaction_id
+                               << ", key: " << table->get_plain_key(readKey.get_key());
+                    commit_cold_write(txn, readKey, table);
+                    DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed write for table_id: "
+                               << readKey.get_table_id() << ", partition_id: " << readKey.get_partition_id()
+                               << ", key: " << table->get_plain_key(readKey.get_key());
+                } else if (readKey.get_delete_request_bit()) {
+                    DLOG(INFO) << "Committing delete for table_id: " << readKey.get_table_id()
+                               << ", partition_id: " << readKey.get_partition_id()
+                               << " for transaction " << txn.transaction_id
+                               << ", key: " << table->get_plain_key(readKey.get_key());
+                    commit_cold_delete(txn, readKey, table, buffers);
+                } else {
+                    CHECK(false);
+                }
+                readKey.clear_write_lock_bit();
+            }
+
+            if (readKey.get_read_lock_bit()) {
+                CHECK(meta != nullptr);
+                ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+                if (partitioner.has_master_partition(readKey.get_partition_id())) {
+                    auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                    lmeta.unlock_row_read();
+                } else {
+                    auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                    rmeta.unlock_row_read();
+                }
+                readKey.clear_read_lock_bit();
+            }
+        }
+
+        for (auto i = 0u; i < writeSet.size(); ++i) {
+            auto& writeKey = writeSet[i];
+            if (writeKey.get_read_set_pos() != -1) {
+                continue;
+            }
+            auto tableId = writeKey.get_table_id();
+            auto partitionId = writeKey.get_partition_id();
+            auto table = db.find_table(tableId, partitionId);
+
+            CHECK(writeKey.get_write_lock_bit());
+
+            if (writeKey.get_hot_entry() != nullptr) {
+                commit_hot_write(txn, writeKey, table);
+                continue;
+            }
+
+            // write
+            DLOG(INFO) << "Committing write for table_id: " << tableId << ", partition_id: " << partitionId
+                       << " for transaction " << txn.transaction_id
+                       << ", key: " << table->get_plain_key(writeKey.get_key());
+            commit_cold_write(txn, writeKey, table);
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed write for table_id: " << tableId
+                       << ", partition_id: " << partitionId << ", key: " << table->get_plain_key(writeKey.get_key());
+        }
+
+        for (auto i = 0u; i < deleteSet.size(); ++i) {
+            auto& deleteKey = deleteSet[i];
+            if (deleteKey.get_read_set_pos() != -1) {
+                continue;
+            }
+            auto tableId = deleteKey.get_table_id();
+            auto partitionId = deleteKey.get_partition_id();
+            auto table = db.find_table(tableId, partitionId);
+
+            CHECK(deleteKey.get_write_lock_bit());
+
+            if (deleteKey.get_hot_entry() != nullptr) {
+                commit_hot_delete(txn, deleteKey, table, buffers);
+                continue;
+            }
+
+            DLOG(INFO) << "Committing delete for table_id: " << tableId << ", partition_id: " << partitionId
+                       << " for transaction " << txn.transaction_id
+                       << ", key: " << table->get_plain_key(deleteKey.get_key());
+            commit_cold_delete(txn, deleteKey, table, buffers);
+        }
+
+        auto& insertSet = txn.insertSet;
+        for (auto i = 0u; i < insertSet.size(); ++i) {
+            auto& insertKey = insertSet[i];
+            if (!insertKey.get_materialized()) {
+                CHECK(false);
+                continue;
+            }
+
+            auto tableId = insertKey.get_table_id();
+            auto partitionId = insertKey.get_partition_id();
+            auto table = db.find_table(tableId, partitionId);
+
+            auto key = insertKey.get_key();
+            auto meta = insertKey.get_meta();
+            CHECK(meta == insertKey.get_meta());
+            CHECK(meta != nullptr) << "Metadata should have been created for the inserted record.";
+
+            if (partitioner.has_master_partition(partitionId)) {
+                auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+                lmeta.store_tid(txn.commit_tid);
+                lmeta.set_valid(true);
+                write_back_timer.end();
+            } else {
+                auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+
+                ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+                rmeta.store_tid(txn.commit_tid);
+                rmeta.set_valid(true);
+                write_back_timer.end();
+            }
+
+            if (insertKey.get_hot_entry() != nullptr) {
+                commit_hot_insert(txn, insertKey, table);
+            }
+        }
+
+        sync_messages(txn);
+
+        DLOG(INFO) << "Transaction " << txn.transaction_id << " has committed and released all locks.";
+    }
+
+    void commit_hot_write(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& writeKey, ITable* table) {
+        auto* hot_entry = writeKey.get_hot_entry();
+        CHECK(hot_entry != nullptr);
+        CHECK(writeKey.get_write_lock_bit());
+        CHECK(hot_entry->hot_metadata().is_row_locked());
+        gradus_demote_hot_local_value<GradusHotWaitDie2PLCold2PLMetadataLocal>(context, *hot_entry,
+                                                                              table->value_size());
+        auto* data = hot_entry->value;
+        CHECK(data != nullptr);
+
+        {
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            GradusHelper::clwb(data, table->value_size());
+        }
+        {
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(true);
+            hot_metadata.clear_ownership();
+            hot_metadata.set_ownership(context.coordinator_id);
+            hot_metadata.unlock_row();
+        }
+    }
+
+    void commit_cold_write(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& writeKey, ITable*) {
+        auto partitionId = writeKey.get_partition_id();
+        auto meta = writeKey.get_meta();
+        CHECK(meta != nullptr);
+
+        if (partitioner.has_master_partition(partitionId)) {
+            auto value = writeKey.get_value();
+            auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+
+            CHECK(lmeta.is_row_locked());
+            CHECK(value != nullptr);
+
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            write_back_timer.end();
+
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            if (lmeta.get_local_ptr() == value) {
+                lmeta.set_dirty();
+            }
+            lmeta.store_tid(txn.commit_tid);
+            lmeta.unlock_row();
+            unlock_timer.end();
+        } else {
+            auto value = writeKey.get_value();
+            auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+
+            CHECK(rmeta.is_row_locked());
+            CHECK(value != nullptr);
+
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            write_back_timer.end();
+
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            if (rmeta.get_local_ptr() == value) {
+                rmeta.set_dirty();
+            }
+            rmeta.store_tid(txn.commit_tid);
+            rmeta.unlock_row();
+            unlock_timer.end();
+        }
+    }
+
+    void commit_hot_delete(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& deleteKey, ITable* table,
+                           MessageBuffers& buffers) {
+        auto* hot_entry = deleteKey.get_hot_entry();
+        CHECK(hot_entry != nullptr);
+        CHECK(deleteKey.get_write_lock_bit());
+        CHECK(hot_entry->hot_metadata().is_row_locked());
+
+        {
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            hot_entry->value = nullptr;
+
+            auto key = deleteKey.get_key();
+            auto [meta, data] = table->search(key);
+            if (meta != nullptr && data != nullptr) {
+                if (partitioner.has_master_partition(table->partitionID())) {
+                    auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+                    {
+                        std::unique_lock latch(lmeta);
+                        lmeta.set_valid(false);
+                        gradus_detach_for_delete(context, lmeta);
+                        lmeta.store_tid(txn.commit_tid);
+                    }
+                    table->remove(key);
+                    context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataLocal), CXLCCType::Local);
+                    context.global_ebr_meta->add_retired_object(data, table->value_size(), CXLCCType::SWcc);
+                } else {
+                    auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+                    rmeta.set_valid(false);
+                    table->remove(key);
+                    context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataRemote), CXLCCType::Local);
+                    std::size_t primary_node_id = partitioner.master_coordinator(table->partitionID());
+                    txn.pendingResponses++;
+                    txn.distributed_transaction = true;
+                    deleteKey.set_hotset_sample_bit();
+                    txn.network_size += GradusHotWaitDie2PLCold2PLMessageFactory::new_remove_request_message(
+                        buffers, primary_node_id, buffers.group_id(), *table, key);
+                }
+            }
+        }
+        {
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(false);
+            hot_metadata.clear_ownership();
+            hot_metadata.unlock_row();
+        }
+    }
+
+    void commit_cold_delete(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& deleteKey, ITable* table,
+                            MessageBuffers& buffers) {
+        auto partitionId = deleteKey.get_partition_id();
+        if (partitioner.has_master_partition(partitionId)) {
+            auto key = deleteKey.get_key();
+            auto meta = deleteKey.get_meta();
+            CHECK(meta != nullptr);
+            auto& lmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataLocal*>(meta);
+            auto [stored_meta, cxl_data] = table->search(key);
+            CHECK(stored_meta == meta);
+            CHECK(cxl_data != nullptr);
+
+            {
+                std::unique_lock latch(lmeta);
+                CHECK(lmeta.is_row_locked());
+                lmeta.set_valid(false);
+                gradus_detach_for_delete(context, lmeta);
+            }
+
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            table->remove(key);
+            context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataLocal), CXLCCType::Local);
+            context.global_ebr_meta->add_retired_object(cxl_data, table->value_size(), CXLCCType::SWcc);
+            write_back_timer.end();
+
+            ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
+            lmeta.store_tid(txn.commit_tid);
+            lmeta.unlock_row();
+            unlock_timer.end();
+        } else {
+            auto key = deleteKey.get_key();
+            auto meta = deleteKey.get_meta();
+            CHECK(meta != nullptr);
+            auto& rmeta = *static_cast<GradusHotWaitDie2PLCold2PLMetadataRemote*>(meta);
+            CHECK(rmeta.is_row_locked());
+
+            ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            rmeta.set_valid(false);
+            rmeta.unlock_row();
+            table->remove(key);
+            context.global_ebr_meta->add_retired_object(meta, sizeof(GradusHotWaitDie2PLCold2PLMetadataRemote), CXLCCType::Local);
+            std::size_t primary_node_id = partitioner.master_coordinator(partitionId);
+            txn.pendingResponses++;
+            txn.distributed_transaction = true;
+            deleteKey.set_hotset_sample_bit();
+            txn.network_size += GradusHotWaitDie2PLCold2PLMessageFactory::new_remove_request_message(
+                buffers, primary_node_id, buffers.group_id(), *table, key);
+            write_back_timer.end();
+        }
+    }
+
+    void commit_hot_insert(TransactionType& txn, GradusHotWaitDie2PLCold2PLRWKey& insertKey, ITable* table) {
+        auto* hot_entry = insertKey.get_hot_entry();
+        CHECK(hot_entry != nullptr);
+        CHECK(insertKey.get_write_lock_bit());
+
+        auto [meta, data] = table->search(insertKey.get_key());
+        CHECK(meta != nullptr && data != nullptr);
+        hot_entry->value = data;
+        GradusHelper::clwb(data, table->value_size());
+        {
+            auto& hot_metadata = hot_entry->hot_metadata();
+            std::unique_lock hot_latch(hot_metadata);
+            hot_metadata.set_valid(true);
+            hot_metadata.clear_ownership();
+            hot_metadata.set_ownership(context.coordinator_id);
+            hot_metadata.unlock_row();
+        }
+    }
+
+    void sync_messages(TransactionType& txn, bool wait_response = true) {
+        DLOG(INFO) << "Flushing buffers for transaction " << txn.transaction_id;
+
+        if (wait_response && txn.pendingResponses > 0) {
+            DLOG(INFO) << "Transaction " << txn.transaction_id
+                       << " start waiting for responses. Pending responses: " << txn.pendingResponses;
+            while (txn.pendingResponses > 0) {
+                txn.remote_request_handler(0);
+            }
+            DLOG(INFO) << "Transaction " << txn.transaction_id << " finished waiting for responses.";
+        }
+    }
+
+    const DatabaseType& db;
+    const ContextType& context;
+    const Partitioner& partitioner;
+};
+} // namespace star

@@ -97,14 +97,14 @@ impl EventNotifier {
         value
     }
 
-    pub fn rfd(&self) -> BorrowedFd {
+    pub fn rfd(&self) -> BorrowedFd<'_> {
         match self {
             EventNotifier::Event(fd) => fd.as_fd(),
             EventNotifier::Pipe { read, .. } => read.as_fd(),
         }
     }
 
-    pub fn wfd(&self) -> BorrowedFd {
+    pub fn wfd(&self) -> BorrowedFd<'_> {
         match self {
             EventNotifier::Event(fd) => fd.as_fd(),
             EventNotifier::Pipe { write, .. } => write.as_fd(),

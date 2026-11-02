@@ -1,44 +1,28 @@
-#!/usr/bin/env python3
+import re
 
-import sys
-import csv
-import fileinput
-import pandas as pd
-import os
-
-def get_row(input):
-        tputs = list()
-        tputs.append(input[0])
-
-        # tput, CXL_usage_index, CXL_usage_data, CXL_usage_transport
-        for line in fileinput.FileInput(input[1]):
-                tokens = line.strip().split()
-                if len(tokens) > 7 and tokens[3] == "Coordinator.h:610]":
-                        tputs.append(float(tokens[7]))
-
-        return tputs
-
-def parse_results(input_list, output_file_name, header_row):
-        row = list()
-        rows = list()
-
-        # write header row first
-        rows.append(header_row)
-
-        # read all the files and construct the row
-        for input in input_list:
-                row = get_row(input)
-                rows.append(row)
-
-        # convert rows into columns
-        rows = zip(*rows)
-
-        with open(output_file_name, "w") as output_file:
-                output_writer = csv.writer(output_file)
-                output_writer.writerows(rows)
-
-def append_motor_numbers(output_file_name, motor_csv_name):
-        orig_df = pd.read_csv(output_file_name)
-        motor_df = pd.read_csv(motor_csv_name, usecols=['Motor'])
-        orig_df = pd.concat([orig_df, motor_df], axis=1)
-        orig_df.to_csv(output_file_name, index=False)
+THROUGHPUT_RE = re.compile(r"average commit:\s*(?P<throughput>[^\s,]+)")
+ABORT_RATE_RE = re.compile(r"abort_rate:\s*(?P<abort_rate>[^\s,]+)")
+LOCAL_WORK_RE = re.compile(r"avg local_work:\s*(?P<local_work>[^\s,]+)\s*us")
+LOCAL_PROCESS_RE = re.compile(r"avg local_process:\s*(?P<local_process>[^\s,]+)\s*us")
+MESSAGE_WAIT_RE = re.compile(r"avg message_wait:\s*(?P<message_wait>[^\s,]+)\s*us")
+TXN_COMMIT_LATENCY_RE = re.compile(
+    r"txn commit latency:\s*(?P<p50_latency>[^\s]+)\s*us\s*\(50%\).*?"
+    r"(?P<p99_latency>[^\s]+)\s*us\s*\(99%\)"
+)
+DISTRIBUTED_TRANSACTION_RE = re.compile(
+    r"distributed_transaction:\s*(?P<distributed_transaction>[^\s,]+)\s*"
+    r"\((?P<distributed_transaction_rate>[^\s,%]+)%\)"
+)
+ACCESS_RE = re.compile(
+    r"access:\s*(?P<access>\d+),\s*access_with_req:\s*(?P<access_with_req>\d+)\s*"
+    r"\((?P<access_with_req_rate>[^\s,%]+)%\)"
+)
+FINAL_HOTSET_RE = re.compile(
+    r"final hotset size:\s*(?P<final_hotset_size>\d+),\s*capacity:\s*(?P<final_hotset_capacity>\d+)"
+)
+PROMOTION_SUMMARY_RE = re.compile(
+    r"Gradus promotion summary: promotion_count=(?P<promotion_count>\d+)\s+"
+    r"promoted_bytes=(?P<promoted_bytes>\d+)\s+demotion_count=(?P<demotion_count>\d+)\s+"
+    r"demoted_bytes=(?P<demoted_bytes>\d+)\s+local_value_accesses=(?P<local_value_accesses>\d+)\s+"
+    r"cxl_value_accesses=(?P<cxl_value_accesses>\d+)"
+)

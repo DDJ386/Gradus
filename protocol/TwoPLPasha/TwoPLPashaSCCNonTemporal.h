@@ -18,22 +18,36 @@ namespace star {
  */
 class TwoPLPashaSCCNonTemporal : public SCCManager {
   public:
-    void init_scc_metadata(void *scc_meta, std::size_t cur_host_id) override {}
+    void init_scc_metadata(void* scc_meta, std::size_t cur_host_id) override {}
 
-    void do_read(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) override {
+    void do_read(void* scc_meta,
+                 std::size_t cur_host_id,
+                 void* dst,
+                 const void* src,
+                 uint64_t size) override {
         memcpy(dst, src, size);
     }
 
-    void do_write(void *scc_meta, std::size_t cur_host_id, void *dst, const void *src, uint64_t size) override {
+    void do_write(void* scc_meta,
+                  std::size_t cur_host_id,
+                  void* dst,
+                  const void* src,
+                  uint64_t size) override {
         memcpy(dst, src, size);
     }
 
-    void prepare_read(void *scc_meta, std::size_t cur_host_id, void *scc_data, uint64_t size) override {
-        clflush(scc_data, size);
+    void
+    prepare_read(void* scc_meta, std::size_t cur_host_id, void* scc_data, uint64_t size) override {
+        auto* data = static_cast<TwoPLPashaSharedDataSCC*>(scc_data);
+        clflush(data, sizeof(TwoPLPashaSharedDataSCC));
+        clflush(data->data.get(), size - sizeof(TwoPLPashaSharedDataSCC));
     }
 
-    void finish_write(void *scc_meta, std::size_t cur_host_id, void *scc_data, uint64_t size) override {
-        clwb(scc_data, size);
+    void
+    finish_write(void* scc_meta, std::size_t cur_host_id, void* scc_data, uint64_t size) override {
+        auto* data = static_cast<TwoPLPashaSharedDataSCC*>(scc_data);
+        clwb(data, sizeof(TwoPLPashaSharedDataSCC));
+        clwb(data->data.get(), size - sizeof(TwoPLPashaSharedDataSCC));
     }
 };
 

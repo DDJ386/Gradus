@@ -5,21 +5,29 @@
 #pragma once
 
 #include "SpinLock.h"
+#include "common/CXLMemory.h"
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <functional>
 #include <glog/logging.h>
+#include <mutex>
+#include <type_traits>
 #include <unordered_map>
+#include <utility>
 
 namespace star {
 
-template <std::size_t N, class KeyType, class ValueType> class HashMap {
+template <std::size_t N, class KeyType, class ValueType, template <typename> class Allocator = std::allocator>
+class HashMap {
   public:
-    using hasher = typename std::unordered_map<KeyType, ValueType>::hasher;
+    using hasher = std::hash<KeyType>;
+    using allocator_t = Allocator<std::pair<const KeyType, ValueType>>;
+    using hashmap_t = std::unordered_map<KeyType, ValueType, std::hash<KeyType>, std::equal_to<KeyType>, allocator_t>;
 
-    bool remove(const KeyType &key) {
+    bool remove(const KeyType& key) {
         return _applyAt(
-            [&key](std::unordered_map<KeyType, ValueType> &map) {
+            [&key](hashmap_t& map) {
                 auto it = map.find(key);
                 if (it == map.end()) {
                     return false;
@@ -31,16 +39,16 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
             bucketNo(key));
     }
 
-    bool contains(const KeyType &key) {
-        return _applyAt(
-            [&key](const std::unordered_map<KeyType, ValueType> &map) { return map.find(key) != map.end(); },
-            bucketNo(key));
+    bool contains(const KeyType& key) {
+        return _applyAt([&key](const hashmap_t& map) { return map.count(key); },
+                        bucketNo(key));
     }
 
-    bool insert(const KeyType &key, const ValueType &value) {
+    bool insert(const KeyType& key, const ValueType& value)
+    requires(std::is_copy_assignable_v<ValueType> && std::is_copy_constructible_v<ValueType>) {
         return _applyAt(
-            [&key, &value](std::unordered_map<KeyType, ValueType> &map) {
-                if (map.find(key) != map.end()) {
+            [&key, &value](hashmap_t& map) {
+                if (map.contains(key)) {
                     return false;
                 }
                 map[key] = value;
@@ -49,23 +57,46 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
             bucketNo(key));
     }
 
-    ValueType &operator[](const KeyType &key) {
-        return _applyAtRef([&key](std::unordered_map<KeyType, ValueType> &map) -> ValueType & { return map[key]; },
+    template <class... Args> bool emplace(Args... args) {
+        const auto& key = std::get<0>(std::forward_as_tuple(args...));
+        return _applyAt(
+            [&key, &args...](hashmap_t& map) {
+                if (map.contains(key)) {
+                    return false;
+                }
+                map.emplace(std::forward<Args>(args)...);
+                return true;
+            },
+            bucketNo(key));
+    }
+
+    template <class... Args>
+    bool try_emplace(const KeyType& key, Args&&... args) {
+        return _applyAt(
+            [&key, &args...](hashmap_t& map) {
+                auto [it, inserted] = map.try_emplace(key, std::forward<Args>(args)...);
+                return inserted;
+            },
+            bucketNo(key));
+    }
+
+    ValueType& operator[](const KeyType& key) {
+        return _applyAtRef([&key](hashmap_t& map) -> ValueType& { return map[key]; },
                            bucketNo(key));
     }
 
     std::size_t size() {
-        return _fold(0, [](std::size_t totalSize, const std::unordered_map<KeyType, ValueType> &map) {
+        return _fold(0, [](std::size_t totalSize, const hashmap_t& map) {
             return totalSize + map.size();
         });
     }
 
     void clear() {
-        _map([](std::unordered_map<KeyType, ValueType> &map) { map.clear(); });
+        _map([](hashmap_t& map) { map.clear(); });
     }
 
-    void iterate_non_const(std::function<void(const KeyType &, ValueType &)> processor,
-                           std::function<void()> unlock_processor) {
+    void iterate_non_const(std::function<void(const KeyType&, ValueType&)> processor,
+                           const std::function<void()>& unlock_processor) {
         std::vector<std::size_t> bucket_counts(N);
         std::size_t max_bucket_count = 0;
         for (std::size_t i = 0; i < N; ++i) {
@@ -93,8 +124,8 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
         }
     }
 
-    void iterate(std::function<void(const KeyType &, const ValueType &)> processor,
-                 std::function<void()> unlock_processor) {
+    void iterate(std::function<void(const KeyType&, const ValueType&)> processor,
+                 const std::function<void()>& unlock_processor) {
         std::vector<std::size_t> bucket_counts(N);
         std::size_t max_bucket_count = 0;
         for (std::size_t i = 0; i < N; ++i) {
@@ -123,51 +154,50 @@ template <std::size_t N, class KeyType, class ValueType> class HashMap {
     }
 
   private:
-    template <class ApplyFunc> auto &_applyAtRef(ApplyFunc applyFunc, std::size_t i) {
+    template <class ApplyFunc> auto& _applyAtRef(ApplyFunc applyFunc, std::size_t i) {
         DCHECK(i < N) << "index " << i << " is greater than " << N;
-        locks_[i].lock();
-        auto &result = applyFunc(maps_[i]);
-        locks_[i].unlock();
+        std::lock_guard<SpinLock> lg(locks_[i]);
+        auto& result = applyFunc(maps_[i]);
         return result;
     }
 
     template <class ApplyFunc> auto _applyAt(ApplyFunc applyFunc, std::size_t i) {
         DCHECK(i < N) << "index " << i << " is greater than " << N;
-        locks_[i].lock();
+        std::lock_guard<SpinLock> lg(locks_[i]);
         auto result = applyFunc(maps_[i]);
-        locks_[i].unlock();
         return result;
     }
 
     template <class MapFunc> void _map(MapFunc mapFunc) {
         for (auto i = 0u; i < N; i++) {
-            locks_[i].lock();
+            std::lock_guard<SpinLock> lg(locks_[i]);
             mapFunc(maps_[i]);
-            locks_[i].unlock();
         }
     }
 
-    template <class T, class FoldFunc> auto _fold(const T &firstValue, FoldFunc foldFunc) {
+    template <class T, class FoldFunc> auto _fold(const T& firstValue, FoldFunc foldFunc) {
         T finalValue = firstValue;
         for (auto i = 0u; i < N; i++) {
-            locks_[i].lock();
+            std::lock_guard<SpinLock> lg(locks_[i]);
             finalValue = foldFunc(finalValue, maps_[i]);
-            locks_[i].unlock();
         }
         return finalValue;
     }
 
-    auto bucketNo(const KeyType &key) { return hasher_(key) % N; }
+    auto bucketNo(const KeyType& key) { return hasher_(key) % N; }
 
   private:
     hasher hasher_;
-    std::unordered_map<KeyType, ValueType> maps_[N];
+    hashmap_t maps_[N];
     SpinLock locks_[N];
 };
 
-template <class KeyType, class ValueType> class UnsafeHashMap {
+template <class KeyType, class ValueType, template <typename> class Allocator = std::allocator> class UnsafeHashMap {
   public:
-    bool remove(const KeyType &key) {
+    using allocator_t = Allocator<std::pair<const KeyType, ValueType>>;
+    using hashmap_t = std::unordered_map<KeyType, ValueType, std::hash<KeyType>, std::equal_to<KeyType>, allocator_t>;
+
+    bool remove(const KeyType& key) {
         auto it = map.find(key);
         if (it == map.end()) {
             return false;
@@ -177,7 +207,7 @@ template <class KeyType, class ValueType> class UnsafeHashMap {
         }
     }
 
-    ValueType *search(const KeyType &key) {
+    ValueType* search(const KeyType& key) {
         auto it = map.find(key);
         if (it == map.end()) {
             return nullptr;
@@ -185,26 +215,30 @@ template <class KeyType, class ValueType> class UnsafeHashMap {
         return &it->second;
     }
 
-    bool contains(const KeyType &key) { return map.find(key) != map.end(); }
+    bool contains(const KeyType& key) { return map.contains(key); }
 
-    bool insert(const KeyType &key, const ValueType &value) {
-        if (map.find(key) != map.end()) {
+    bool insert(const KeyType& key, const ValueType& value) {
+        if (map.contains(key)) {
             return false;
         }
         map[key] = value;
         return true;
     }
 
-    ValueType &operator[](const KeyType &key) { return map[key]; }
+    ValueType& operator[](const KeyType& key) { return map[key]; }
 
     std::size_t size() { return map.size(); }
 
     void clear() { map.clear(); }
 
-    void iterate(std::function<void(const KeyType &, const ValueType &)> processor) { CHECK(false); }
-
   private:
-    std::unordered_map<KeyType, ValueType> map;
+    hashmap_t map;
 };
+
+template <std::size_t N, class KeyType, class ValueType>
+using CXLSWccHashMap = HashMap<N, KeyType, ValueType, CXLSWccAllocator>;
+
+template <std::size_t N, class KeyType, class ValueType>
+using CXLHWccHashMap = HashMap<N, KeyType, ValueType, CXLHWccAllocator>;
 
 } // namespace star

@@ -14,17 +14,18 @@
 #include <string>
 #include <thread>
 
+#include "common/Time.h"
+#include "common/BufferedFileWriter.h"
 #include "common/LockfreeQueue.h"
 #include "common/Percentile.h"
-
-#include "BufferedFileWriter.h"
-#include "Time.h"
 
 namespace star {
 
 class DirectFileWriter {
   public:
-    DirectFileWriter(const char *filename, std::size_t block_size, std::size_t emulated_persist_latency = 0)
+    DirectFileWriter(const char* filename,
+                     std::size_t block_size,
+                     std::size_t emulated_persist_latency = 0)
         : block_size(block_size) {
         CHECK(emulated_persist_latency == 0);
         long flags = O_WRONLY | O_CREAT | O_TRUNC | O_DIRECT;
@@ -34,7 +35,7 @@ class DirectFileWriter {
 
     ~DirectFileWriter() {}
 
-    void write(const char *str, long size) { ::write(fd, str, roundUp(size, block_size)); }
+    void write(const char* str, long size) { ::write(fd, str, roundUp(size, block_size)); }
 
     std::size_t roundUp(std::size_t numToRound, std::size_t multiple) {
         if (multiple == 0)
@@ -62,7 +63,9 @@ class DirectFileWriter {
 
 class BufferedDirectFileWriter {
   public:
-    BufferedDirectFileWriter(const char *filename, std::size_t block_size, std::size_t emulated_persist_latency = 0)
+    BufferedDirectFileWriter(const char* filename,
+                             std::size_t block_size,
+                             std::size_t emulated_persist_latency = 0)
         : block_size(block_size), emulated_persist_latency(emulated_persist_latency) {
         long flags = O_WRONLY | O_CREAT | O_TRUNC;
         if (emulated_persist_latency == 0) {
@@ -73,12 +76,12 @@ class BufferedDirectFileWriter {
         CHECK(fd >= 0);
         CHECK(BUFFER_SIZE % block_size == 0);
         bytes_total = 0;
-        CHECK(posix_memalign((void **)&buffer, block_size, BUFFER_SIZE) == 0);
+        CHECK(posix_memalign((void**)&buffer, block_size, BUFFER_SIZE) == 0);
     }
 
     ~BufferedDirectFileWriter() { free(buffer); }
 
-    void write(const char *str, long size) {
+    void write(const char* str, long size) {
         if (bytes_total + size < BUFFER_SIZE) {
             memcpy(buffer + bytes_total, str, size);
             bytes_total += size;
@@ -164,20 +167,23 @@ class BufferedDirectFileWriter {
   private:
     int fd;
     size_t block_size;
-    char *buffer;
+    char* buffer;
     std::size_t bytes_total;
     std::size_t emulated_persist_latency;
 };
 
 class WALLogger {
   public:
-    WALLogger(const std::string &filename, std::size_t emulated_persist_latency)
+    WALLogger(const std::string& filename, std::size_t emulated_persist_latency)
         : filename(filename), emulated_persist_latency(emulated_persist_latency) {}
 
     virtual ~WALLogger() {}
 
     virtual size_t write(
-        const char *str, long size, bool persist, std::chrono::steady_clock::time_point txn_start_time,
+        const char* str,
+        long size,
+        bool persist,
+        std::chrono::steady_clock::time_point txn_start_time,
         std::function<void()> on_blocking = []() {}) = 0;
     virtual void sync(
         size_t lsn, std::function<void()> on_blocking = []() {}) = 0;
@@ -193,7 +199,8 @@ class WALLogger {
 
 class BlackholeLogger : public WALLogger {
   public:
-    BlackholeLogger(const std::string &filename, std::size_t emulated_persist_latency = 0,
+    BlackholeLogger(const std::string& filename,
+                    std::size_t emulated_persist_latency = 0,
                     std::size_t block_size = 4096)
         : WALLogger(filename, emulated_persist_latency),
           writer(filename.c_str(), block_size, emulated_persist_latency) {}
@@ -201,7 +208,10 @@ class BlackholeLogger : public WALLogger {
     ~BlackholeLogger() override {}
 
     size_t write(
-        const char *str, long size, bool persist, std::chrono::steady_clock::time_point txn_start_time,
+        const char* str,
+        long size,
+        bool persist,
+        std::chrono::steady_clock::time_point txn_start_time,
         std::function<void()> on_blocking = []() {}) override {
         return 0;
     }
@@ -217,16 +227,19 @@ class BlackholeLogger : public WALLogger {
 
 class GroupCommitLogger : public WALLogger {
   public:
-    GroupCommitLogger(const std::string &filename, std::size_t group_commit_txn_cnt,
-                      std::size_t group_commit_latency = 10, std::size_t emulated_persist_latency = 0,
+    GroupCommitLogger(const std::string& filename,
+                      std::size_t group_commit_txn_cnt,
+                      std::size_t group_commit_latency = 10,
+                      std::size_t emulated_persist_latency = 0,
                       std::size_t block_size = 4096)
-        : WALLogger(filename, emulated_persist_latency), writer(filename.c_str(), block_size, emulated_persist_latency),
-          write_lsn(0), sync_lsn(0), group_commit_latency_us(group_commit_latency),
-          group_commit_txn_cnt(group_commit_txn_cnt), last_sync_time(Time::now()), waiting_syncs(0) {
+        : WALLogger(filename, emulated_persist_latency),
+          writer(filename.c_str(), block_size, emulated_persist_latency), write_lsn(0), sync_lsn(0),
+          group_commit_latency_us(group_commit_latency), group_commit_txn_cnt(group_commit_txn_cnt),
+          last_sync_time(Time::now()), waiting_syncs(0) {
         std::thread([this]() {
             while (true) {
-                if (waiting_syncs.load() >= this->group_commit_txn_cnt ||
-                    (Time::now() - last_sync_time) / 1000 >= group_commit_latency_us) {
+                if (waiting_syncs.load() >= this->group_commit_txn_cnt
+                    || (Time::now() - last_sync_time) / 1000 >= group_commit_latency_us) {
                     do_sync();
                 }
                 std::this_thread::sleep_for(std::chrono::microseconds(2));
@@ -237,7 +250,10 @@ class GroupCommitLogger : public WALLogger {
     ~GroupCommitLogger() override {}
 
     std::size_t write(
-        const char *str, long size, bool persist, std::chrono::steady_clock::time_point txn_start_time,
+        const char* str,
+        long size,
+        bool persist,
+        std::chrono::steady_clock::time_point txn_start_time,
         std::function<void()> on_blocking = []() {}) override {
         uint64_t end_lsn;
         {
@@ -256,8 +272,8 @@ class GroupCommitLogger : public WALLogger {
     void do_sync() {
         std::lock_guard<std::mutex> g(mtx);
         auto waiting_sync_cnt = waiting_syncs.load();
-        if (waiting_sync_cnt < group_commit_txn_cnt &&
-            (Time::now() - last_sync_time) / 1000 < group_commit_latency_us) {
+        if (waiting_sync_cnt < group_commit_txn_cnt
+            && (Time::now() - last_sync_time) / 1000 < group_commit_latency_us) {
             return;
         }
 
@@ -290,17 +306,19 @@ class GroupCommitLogger : public WALLogger {
 
     void print_sync_stats() override {
         LOG(INFO) << "Log Hardening Time " << this->sync_time.nth(50) / 1000 << " us (50th), "
-                  << this->sync_time.nth(75) / 1000 << " us (75th), " << this->sync_time.nth(90) / 1000
-                  << " us (90th), " << this->sync_time.nth(95) / 1000 << " us (95th). "
+                  << this->sync_time.nth(75) / 1000 << " us (75th), "
+                  << this->sync_time.nth(90) / 1000 << " us (90th), "
+                  << this->sync_time.nth(95) / 1000 << " us (95th). "
                   << "Log Hardenning Batch Size " << this->sync_batch_size.nth(50) << " (50th), "
-                  << this->sync_batch_size.nth(75) << " (75th), " << this->sync_batch_size.nth(90) << " (90th), "
-                  << this->sync_batch_size.nth(95) << " (95th). "
+                  << this->sync_batch_size.nth(75) << " (75th), " << this->sync_batch_size.nth(90)
+                  << " (90th), " << this->sync_batch_size.nth(95) << " (95th). "
                   << "Log Hardenning Bytes " << this->sync_batch_bytes.nth(50) << " (50th), "
-                  << this->sync_batch_bytes.nth(75) << " (75th), " << this->sync_batch_bytes.nth(90) << " (90th), "
-                  << this->sync_batch_bytes.nth(95) << " (95th). "
+                  << this->sync_batch_bytes.nth(75) << " (75th), " << this->sync_batch_bytes.nth(90)
+                  << " (90th), " << this->sync_batch_bytes.nth(95) << " (95th). "
                   << "Log Grouping Time " << this->grouping_time.nth(50) / 1000 << " us (50th), "
-                  << this->grouping_time.nth(75) / 1000 << " us (75th), " << this->grouping_time.nth(90) / 1000
-                  << " us (90th), " << this->grouping_time.nth(95) / 1000 << " us (95th). ";
+                  << this->grouping_time.nth(75) / 1000 << " us (75th), "
+                  << this->grouping_time.nth(90) / 1000 << " us (90th), "
+                  << this->grouping_time.nth(95) / 1000 << " us (95th). ";
     }
 
   private:
@@ -329,12 +347,14 @@ struct LogBuffer {
 };
 
 static constexpr uint64_t max_log_buffer_queue_size = 128;
-using LockfreeLogBufferQueue = LockfreeQueue<LogBuffer *, max_log_buffer_queue_size>;
+using LockfreeLogBufferQueue = LockfreeQueue<LogBuffer*, max_log_buffer_queue_size>;
 
 class PashaGroupCommitLoggerSlave : public WALLogger {
   public:
-    PashaGroupCommitLoggerSlave(LockfreeLogBufferQueue *log_buffer_queue_ptr, std::atomic<uint64_t> *cxl_global_epoch)
-        : WALLogger("nothing", 0), log_buffer_queue(*log_buffer_queue_ptr), cxl_global_epoch(cxl_global_epoch) {
+    PashaGroupCommitLoggerSlave(LockfreeLogBufferQueue* log_buffer_queue_ptr,
+                                std::atomic<uint64_t>* cxl_global_epoch)
+        : WALLogger("nothing", 0), log_buffer_queue(*log_buffer_queue_ptr),
+          cxl_global_epoch(cxl_global_epoch) {
         cur_log_buffer = new LogBuffer;
         CHECK(cur_log_buffer != nullptr);
     }
@@ -342,13 +362,17 @@ class PashaGroupCommitLoggerSlave : public WALLogger {
     ~PashaGroupCommitLoggerSlave() override { delete cur_log_buffer; }
 
     std::size_t write(
-        const char *str, long size, bool persist, std::chrono::steady_clock::time_point txn_start_time,
+        const char* str,
+        long size,
+        bool persist,
+        std::chrono::steady_clock::time_point txn_start_time,
         std::function<void()> on_blocking = []() {}) override {
         uint64_t cur_epoch = cxl_global_epoch->load();
 
         CHECK(cur_log_buffer != nullptr);
 
-        if (((cur_log_buffer->size + size) > LogBuffer::max_buffer_size) || (cur_epoch > last_epoch)) {
+        if (((cur_log_buffer->size + size) > LogBuffer::max_buffer_size)
+            || (cur_epoch > last_epoch)) {
             if (cur_log_buffer->size > 0) {
                 log_buffer_queue.push(cur_log_buffer);
                 cur_log_buffer = new LogBuffer;
@@ -361,9 +385,9 @@ class PashaGroupCommitLoggerSlave : public WALLogger {
         cur_log_buffer->size += size;
 
         if (persist == true) {
-            auto latency =
-                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - txn_start_time)
-                    .count();
+            auto latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                               std::chrono::steady_clock::now() - txn_start_time)
+                               .count();
             cur_log_buffer->txn_start_times.push_back(Time::now() - latency);
         }
 
@@ -380,23 +404,27 @@ class PashaGroupCommitLoggerSlave : public WALLogger {
     uint64_t get_global_epoch() override { return cxl_global_epoch->load(); }
 
   private:
-    LogBuffer *cur_log_buffer{nullptr};
-    LockfreeLogBufferQueue &log_buffer_queue;
-    std::atomic<uint64_t> *cxl_global_epoch{nullptr};
+    LogBuffer* cur_log_buffer{nullptr};
+    LockfreeLogBufferQueue& log_buffer_queue;
+    std::atomic<uint64_t>* cxl_global_epoch{nullptr};
     uint64_t last_epoch{0};
 };
 
 class PashaGroupCommitLogger : public WALLogger {
   public:
-    PashaGroupCommitLogger(const std::string &filename, std::vector<LockfreeLogBufferQueue *> *log_buffer_queues_ptr,
-                           std::atomic<uint64_t> *cxl_global_epoch, std::atomic<bool> &stopFlag,
-                           std::size_t group_commit_txn_cnt, std::size_t group_commit_latency = 10,
-                           std::size_t emulated_persist_latency = 0, std::size_t block_size = 4096)
+    PashaGroupCommitLogger(const std::string& filename,
+                           std::vector<LockfreeLogBufferQueue*>* log_buffer_queues_ptr,
+                           std::atomic<uint64_t>* cxl_global_epoch,
+                           std::atomic<bool>& stopFlag,
+                           std::size_t group_commit_txn_cnt,
+                           std::size_t group_commit_latency = 10,
+                           std::size_t emulated_persist_latency = 0,
+                           std::size_t block_size = 4096)
         : WALLogger(filename, emulated_persist_latency),
           file_writer(filename.c_str(), block_size, emulated_persist_latency),
           log_buffer_queues(*log_buffer_queues_ptr), cxl_global_epoch(cxl_global_epoch),
-          group_commit_latency_us(group_commit_latency), disk_sync_cnt(0), disk_sync_size(0), committed_txn_cnt(0),
-          last_sync_time(Time::now()), stopFlag(stopFlag) {
+          group_commit_latency_us(group_commit_latency), disk_sync_cnt(0), disk_sync_size(0),
+          committed_txn_cnt(0), last_sync_time(Time::now()), stopFlag(stopFlag) {
         CHECK(emulated_persist_latency == 0);
     }
 
@@ -415,13 +443,16 @@ class PashaGroupCommitLogger : public WALLogger {
     }
 
     std::size_t write(
-        const char *str, long size, bool persist, std::chrono::steady_clock::time_point txn_start_time,
+        const char* str,
+        long size,
+        bool persist,
+        std::chrono::steady_clock::time_point txn_start_time,
         std::function<void()> on_blocking = []() {}) override {
         CHECK(0);
     }
 
     void do_sync() {
-        LockfreeLogBufferQueue *cur_log_buffer_queue = nullptr;
+        LockfreeLogBufferQueue* cur_log_buffer_queue = nullptr;
         auto begin_time = std::chrono::steady_clock::now(); // used for calculating
                                                             // queuing up time
         uint64_t flushed_log_buffer_num = 0;
@@ -434,7 +465,7 @@ class PashaGroupCommitLogger : public WALLogger {
                 }
 
                 // get the buffer
-                LogBuffer *log_buffer = cur_log_buffer_queue->front();
+                LogBuffer* log_buffer = cur_log_buffer_queue->front();
                 CHECK(log_buffer != nullptr);
 
                 // release the slot
@@ -447,13 +478,15 @@ class PashaGroupCommitLogger : public WALLogger {
                 auto sync_end_time = std::chrono::steady_clock::now();
 
                 // calculate queuing up time
-                auto queuing_up_time =
-                    std::chrono::duration_cast<std::chrono::microseconds>(sync_start_time - begin_time).count();
+                auto queuing_up_time = std::chrono::duration_cast<std::chrono::microseconds>(
+                                           sync_start_time - begin_time)
+                                           .count();
                 queuing_latency.add(queuing_up_time);
 
                 // collect disk sync stats
-                auto sync_latency =
-                    std::chrono::duration_cast<std::chrono::microseconds>(sync_end_time - sync_start_time).count();
+                auto sync_latency = std::chrono::duration_cast<std::chrono::microseconds>(
+                                        sync_end_time - sync_start_time)
+                                        .count();
                 disk_sync_latency.add(sync_latency);
                 disk_sync_cnt++;
                 disk_sync_size += log_buffer->size;
@@ -469,7 +502,8 @@ class PashaGroupCommitLogger : public WALLogger {
                 // refresh begin time here because VM has clock drift between
                 // threads
                 flushed_log_buffer_num++;
-                if (flushed_log_buffer_num >= (max_log_buffer_queue_size * log_buffer_queues.size())) {
+                if (flushed_log_buffer_num
+                    >= (max_log_buffer_queue_size * log_buffer_queues.size())) {
                     begin_time = std::chrono::steady_clock::now();
                 }
 
@@ -486,18 +520,20 @@ class PashaGroupCommitLogger : public WALLogger {
     void close() override { file_writer.close(); }
 
     void print_sync_stats() override {
-        LOG(INFO) << "Group Commit Stats: " << txn_latency.nth(50) << " us (50%) " << txn_latency.nth(75)
-                  << " us (75%) " << txn_latency.nth(95) << " us (95%) " << txn_latency.nth(99) << " us (99%) "
-                  << txn_latency.avg() << " us (avg)"
+        LOG(INFO) << "Group Commit Stats: " << txn_latency.nth(50) << " us (50%) "
+                  << txn_latency.nth(75) << " us (75%) " << txn_latency.nth(95) << " us (95%) "
+                  << txn_latency.nth(99) << " us (99%) " << txn_latency.avg() << " us (avg)"
                   << " committed_txn_cnt " << committed_txn_cnt;
 
-        LOG(INFO) << "Queuing Stats: " << queuing_latency.nth(50) << " us (50%) " << queuing_latency.nth(75)
-                  << " us (75%) " << queuing_latency.nth(95) << " us (95%) " << queuing_latency.nth(99) << " us (99%) "
+        LOG(INFO) << "Queuing Stats: " << queuing_latency.nth(50) << " us (50%) "
+                  << queuing_latency.nth(75) << " us (75%) " << queuing_latency.nth(95)
+                  << " us (95%) " << queuing_latency.nth(99) << " us (99%) "
                   << queuing_latency.avg() << " us (avg)";
 
-        LOG(INFO) << "Disk Sync Stats: " << disk_sync_latency.nth(50) << " us (50%) " << disk_sync_latency.nth(75)
-                  << " us (75%) " << disk_sync_latency.nth(95) << " us (95%) " << disk_sync_latency.nth(99)
-                  << " us (99%) " << disk_sync_latency.avg() << " us (avg)"
+        LOG(INFO) << "Disk Sync Stats: " << disk_sync_latency.nth(50) << " us (50%) "
+                  << disk_sync_latency.nth(75) << " us (75%) " << disk_sync_latency.nth(95)
+                  << " us (95%) " << disk_sync_latency.nth(99) << " us (99%) "
+                  << disk_sync_latency.avg() << " us (avg)"
                   << " disk_sync_cnt " << disk_sync_cnt << " disk_sync_size " << disk_sync_size
                   << " current global epoch " << this->cxl_global_epoch->load();
     }
@@ -505,8 +541,8 @@ class PashaGroupCommitLogger : public WALLogger {
   private:
     std::mutex mutex;
     DirectFileWriter file_writer;
-    std::vector<LockfreeLogBufferQueue *> &log_buffer_queues;
-    std::atomic<uint64_t> *cxl_global_epoch{nullptr};
+    std::vector<LockfreeLogBufferQueue*>& log_buffer_queues;
+    std::atomic<uint64_t>* cxl_global_epoch{nullptr};
     std::size_t group_commit_latency_us{0};
 
     // statistics
@@ -518,12 +554,13 @@ class PashaGroupCommitLogger : public WALLogger {
     Percentile<uint64_t> txn_latency;
 
     std::atomic<std::size_t> last_sync_time{0};
-    std::atomic<bool> &stopFlag;
+    std::atomic<bool>& stopFlag;
 };
 
 class SimpleWALLogger : public WALLogger {
   public:
-    SimpleWALLogger(const std::string &filename, std::size_t emulated_persist_latency = 0,
+    SimpleWALLogger(const std::string& filename,
+                    std::size_t emulated_persist_latency = 0,
                     std::size_t block_size = 4096)
         : WALLogger(filename, emulated_persist_latency),
           writer(filename.c_str(), block_size, emulated_persist_latency) {}
@@ -531,7 +568,10 @@ class SimpleWALLogger : public WALLogger {
     ~SimpleWALLogger() override {}
 
     std::size_t write(
-        const char *str, long size, bool persist, std::chrono::steady_clock::time_point txn_start_time,
+        const char* str,
+        long size,
+        bool persist,
+        std::chrono::steady_clock::time_point txn_start_time,
         std::function<void()> on_blocking = []() {}) override {
         std::lock_guard<std::mutex> g(mtx);
         writer.write(str, size);

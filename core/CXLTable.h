@@ -6,6 +6,7 @@
 
 #include "common/CCHashTable.h"
 #include "common/btree_olc_cxl/BTreeOLC_CXL.h"
+#include "core/Context.h"
 
 #include <boost/interprocess/offset_ptr.hpp>
 
@@ -13,54 +14,63 @@ namespace star {
 
 class CXLTableBase {
   public:
+    CXLTableBase(const Context& context) : context(context) {}
     virtual ~CXLTableBase() = default;
 
-    virtual void *search(const void *key) = 0;
+    virtual void* search(const void* key) = 0;
 
-    virtual void scan(const void *min_key, std::function<bool(const void *, void *, bool)> scan_processor) = 0;
+    virtual void scan(const void* min_key,
+                      std::function<bool(const void*, void*, bool)> scan_processor) = 0;
 
-    virtual bool insert(const void *key, void *row, bool is_placeholder = false) = 0;
+    virtual bool insert(const void* key, void* row, bool is_placeholder = false) = 0;
 
-    virtual bool remove(const void *key, void *row) = 0;
+    virtual bool remove(const void* key, void* row) = 0;
+
+    virtual std::size_t key_size() const = 0;
 
     virtual std::size_t tableID() = 0;
 
     virtual std::size_t partitionID() = 0;
+  protected:
+    const Context& context;
 };
 
 template <class KeyType> class CXLTableHashMap : public CXLTableBase {
   public:
     virtual ~CXLTableHashMap() override = default;
 
-    CXLTableHashMap(CCHashTable *cxl_hashtable, std::size_t tableID, std::size_t partitionID)
-        : cxl_hashtable_(cxl_hashtable), tableID_(tableID), partitionID_(partitionID) {}
+    CXLTableHashMap(CCHashTable* cxl_hashtable, std::size_t tableID, std::size_t partitionID, const Context& context)
+        : CXLTableBase(context), cxl_hashtable_(cxl_hashtable), tableID_(tableID), partitionID_(partitionID) {}
 
-    virtual void *search(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    virtual void* search(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
         return cxl_hashtable_->search(k.get_plain_key());
     }
 
-    virtual void scan(const void *min_key, std::function<bool(const void *, void *, bool)> scan_processor) override {
+    virtual void scan(const void* min_key,
+                      std::function<bool(const void*, void*, bool)> scan_processor) override {
         CHECK(0);
     }
 
-    virtual bool insert(const void *key, void *row, bool is_placeholder = false) override {
+    virtual bool insert(const void* key, void* row, bool is_placeholder = false) override {
         CHECK(is_placeholder == false);
-        const auto &k = *static_cast<const KeyType *>(key);
-        return cxl_hashtable_->insert(k.get_plain_key(), reinterpret_cast<char *>(row));
+        const auto& k = *static_cast<const KeyType*>(key);
+        return cxl_hashtable_->insert(k.get_plain_key(), reinterpret_cast<char*>(row));
     }
 
-    virtual bool remove(const void *key, void *row) override {
-        const auto &k = *static_cast<const KeyType *>(key);
-        return cxl_hashtable_->remove(k.get_plain_key(), reinterpret_cast<char *>(row));
+    virtual bool remove(const void* key, void* row) override {
+        const auto& k = *static_cast<const KeyType*>(key);
+        return cxl_hashtable_->remove(k.get_plain_key(), reinterpret_cast<char*>(row));
     }
 
     virtual std::size_t tableID() override { return tableID_; }
 
     virtual std::size_t partitionID() override { return partitionID_; }
 
+    std::size_t key_size() const override { return sizeof(KeyType); }
+
   private:
-    CCHashTable *cxl_hashtable_;
+    CCHashTable* cxl_hashtable_;
     std::size_t tableID_;
     std::size_t partitionID_;
 };
@@ -76,12 +86,12 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
     struct BTreeOLCValue {
         BTreeOLCValue() = default;
 
-        BTreeOLCValue(const BTreeOLCValue &value) {
+        BTreeOLCValue(const BTreeOLCValue& value) {
             this->row = value.row.get();
             this->is_valid.store(value.is_valid.load());
         }
 
-        BTreeOLCValue &operator=(const BTreeOLCValue &value) {
+        BTreeOLCValue& operator=(const BTreeOLCValue& value) {
             this->row = value.row.get();
             this->is_valid.store(value.is_valid.load());
             return *this;
@@ -92,7 +102,7 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
     };
 
     struct BTreeOLCValueComparator {
-        int operator()(const BTreeOLCValue &a, const BTreeOLCValue &b) const {
+        int operator()(const BTreeOLCValue& a, const BTreeOLCValue& b) const {
             if (a.row.get() == b.row.get())
                 return 0;
             else
@@ -100,16 +110,21 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
         }
     };
 
-    using CXLBTree = btreeolc_cxl::BPlusTree<KeyType, BTreeOLCValue, KeyComparator, BTreeOLCValueComparator,
-                                             update_threshold, leaf_page_size, inner_page_size>;
+    using CXLBTree = btreeolc_cxl::BPlusTree<KeyType,
+                                             BTreeOLCValue,
+                                             KeyComparator,
+                                             BTreeOLCValueComparator,
+                                             update_threshold,
+                                             leaf_page_size,
+                                             inner_page_size>;
 
     virtual ~CXLTableBTreeOLC() override = default;
 
-    CXLTableBTreeOLC(CXLBTree *cxl_btree, std::size_t tableID, std::size_t partitionID)
-        : cxl_btree_(cxl_btree), tableID_(tableID), partitionID_(partitionID) {}
+    CXLTableBTreeOLC(CXLBTree* cxl_btree, std::size_t tableID, std::size_t partitionID, const Context& context)
+        : CXLTableBase(context), cxl_btree_(cxl_btree), tableID_(tableID), partitionID_(partitionID) {}
 
-    virtual void *search(const void *key) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    virtual void* search(const void* key) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         bool success = cxl_btree_->lookup(k, value);
@@ -122,10 +137,11 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
         }
     }
 
-    virtual void scan(const void *min_key, std::function<bool(const void *, void *, bool)> scan_processor) override {
-        const auto &min_k = *static_cast<const KeyType *>(min_key);
+    virtual void scan(const void* min_key,
+                      std::function<bool(const void*, void*, bool)> scan_processor) override {
+        const auto& min_k = *static_cast<const KeyType*>(min_key);
 
-        auto processor = [&](const KeyType &key, BTreeOLCValue &value, bool is_last_tuple) -> bool {
+        auto processor = [&](const KeyType& key, BTreeOLCValue& value, bool is_last_tuple) -> bool {
             bool should_end = scan_processor(&key, value.row.get(), is_last_tuple);
 
             if (should_end == false) {
@@ -138,8 +154,8 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
         cxl_btree_->scanForUpdate(min_k, processor);
     }
 
-    virtual bool insert(const void *key, void *row, bool is_placeholder = false) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    virtual bool insert(const void* key, void* row, bool is_placeholder = false) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         BTreeOLCValue value;
         value.row = row;
@@ -152,8 +168,8 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
         return success;
     }
 
-    virtual bool remove(const void *key, void *row) override {
-        const auto &k = *static_cast<const KeyType *>(key);
+    virtual bool remove(const void* key, void* row) override {
+        const auto& k = *static_cast<const KeyType*>(key);
 
         bool success = cxl_btree_->remove(k);
         CHECK(success == true);
@@ -165,8 +181,10 @@ template <class KeyType, class KeyComparator> class CXLTableBTreeOLC : public CX
 
     virtual std::size_t partitionID() override { return partitionID_; }
 
+    std::size_t key_size() const override { return sizeof(KeyType); }
+
   private:
-    CXLBTree *cxl_btree_;
+    CXLBTree* cxl_btree_;
     std::size_t tableID_;
     std::size_t partitionID_;
 };

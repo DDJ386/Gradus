@@ -21,7 +21,9 @@ class SiloRWKey {
         bitvec |= LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET;
     }
 
-    void clear_local_index_read_bit() { bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET); }
+    void clear_local_index_read_bit() {
+        bitvec &= ~(LOCAL_INDEX_READ_BIT_MASK << LOCAL_INDEX_READ_BIT_OFFSET);
+    }
 
     uint64_t get_local_index_read_bit() const {
         return (bitvec >> LOCAL_INDEX_READ_BIT_OFFSET) & LOCAL_INDEX_READ_BIT_MASK;
@@ -36,7 +38,9 @@ class SiloRWKey {
 
     void clear_read_request_bit() { bitvec &= ~(READ_REQUEST_BIT_MASK << READ_REQUEST_BIT_OFFSET); }
 
-    uint64_t get_read_request_bit() const { return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK; }
+    uint64_t get_read_request_bit() const {
+        return (bitvec >> READ_REQUEST_BIT_OFFSET) & READ_REQUEST_BIT_MASK;
+    }
 
     // write lock bit
     void set_write_lock_bit() {
@@ -46,7 +50,9 @@ class SiloRWKey {
 
     void clear_write_lock_bit() { bitvec &= ~(WRITE_LOCK_BIT_MASK << WRITE_LOCK_BIT_OFFSET); }
 
-    bool get_write_lock_bit() const { return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK; }
+    bool get_write_lock_bit() const {
+        return (bitvec >> WRITE_LOCK_BIT_OFFSET) & WRITE_LOCK_BIT_MASK;
+    }
 
     // table id
 
@@ -69,7 +75,9 @@ class SiloRWKey {
 
     void clear_partition_id() { bitvec &= ~(PARTITION_ID_MASK << PARTITION_ID_OFFSET); }
 
-    uint64_t get_partition_id() const { return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK; }
+    uint64_t get_partition_id() const {
+        return (bitvec >> PARTITION_ID_OFFSET) & PARTITION_ID_MASK;
+    }
 
     // tid
     uint64_t get_tid() const { return tid; }
@@ -77,14 +85,25 @@ class SiloRWKey {
     void set_tid(uint64_t tid) { this->tid = tid; }
 
     // key
-    void set_key(const void *key) { this->key = key; }
+    void set_key(const void* key) { this->key = key; }
 
-    const void *get_key() const { return key; }
+    const void* get_key() const { return key; }
 
     // value
-    void set_value(void *value) { this->value = value; }
+    void set_value(void* value) { this->value = value; }
 
-    void *get_value() const { return value; }
+    void* get_value() const { return value; }
+
+    void set_value_slot(void** value_slot) { this->value_slot = value_slot; }
+
+    void** get_value_slot() const { return value_slot; }
+
+    void bind_value(void* value) {
+        this->value = value;
+        if (value_slot != nullptr) {
+            *value_slot = value;
+        }
+    }
 
   private:
     /*
@@ -101,8 +120,9 @@ class SiloRWKey {
 
     uint64_t bitvec = 0;
     uint64_t tid = 0;
-    const void *key = nullptr;
-    void *value = nullptr;
+    const void* key = nullptr;
+    void* value = nullptr;
+    void** value_slot = nullptr;
 
   public:
     static constexpr uint64_t TABLE_ID_MASK = 0x1f;

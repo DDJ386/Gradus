@@ -1,7 +1,7 @@
 import subprocess as sp
 import os
 import sys
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 Fail_MSG = 'Failed to run command: '
 
@@ -68,7 +68,7 @@ def run_local_shell_command(cmd: str, allow_fail=False):
     return ret
 
 
-def run_local_command(cmd: List[str], env: Optional[dict] = None, capture = True, allow_fail=False):
+def run_local_command(cmd: Sequence[str], env: Optional[dict] = None, capture = True, allow_fail=False):
     if env:
         new_env = dict(os.environ, **env)
     else:
@@ -88,7 +88,7 @@ def run_local_command(cmd: List[str], env: Optional[dict] = None, capture = True
     return ret
 
 
-def run_local_command_allow_fail(cmd: List[str], capture = True):
+def run_local_command_allow_fail(cmd: Sequence[str], capture = True):
     print(f"{' '.join(cmd)}")
     if capture:
         ret = sp.run(cmd, stdout=sp.PIPE, stderr=sp.PIPE, encoding='utf8')

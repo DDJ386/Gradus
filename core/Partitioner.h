@@ -8,13 +8,12 @@
 #include <memory>
 #include <numeric>
 #include <string>
-#define ALL_GRANULES ((1 << 12) - 1)
 namespace star {
 
 class Partitioner {
   public:
     Partitioner(std::size_t coordinator_id, std::size_t coordinator_num) {
-        DCHECK(coordinator_id < coordinator_num);
+        DCHECK(coordinator_id < coordinator_num) << coordinator_id << " " << coordinator_num;
         this->coordinator_id = coordinator_id;
         this->coordinator_num = coordinator_num;
     }
@@ -35,11 +34,17 @@ class Partitioner {
 
     virtual std::size_t master_coordinator(std::size_t partition_id) const = 0;
 
-    virtual std::size_t get_ith_replica_coordinator(std::size_t partition_id, std::size_t ith) const { return 0; }
+    virtual std::size_t get_ith_replica_coordinator(std::size_t partition_id,
+                                                    std::size_t ith) const {
+        return 0;
+    }
 
-    virtual std::vector<std::size_t> get_replica_coordinators(std::size_t partition_id) const { return {}; }
+    virtual std::vector<std::size_t> get_replica_coordinators(std::size_t partition_id) const {
+        return {};
+    }
 
-    virtual bool is_partition_replicated_on(std::size_t partition_id, std::size_t coordinator_id) const = 0;
+    virtual bool is_partition_replicated_on(std::size_t partition_id,
+                                            std::size_t coordinator_id) const = 0;
 
     bool is_partition_replicated_on_me(std::size_t partition_id) const {
         return is_partition_replicated_on(partition_id, coordinator_id);
@@ -75,9 +80,12 @@ template <std::size_t N> class HashReplicatedPartitioner : public Partitioner {
         return master_coordinator(partition_id) == coordinator_id;
     }
 
-    std::size_t master_coordinator(std::size_t partition_id) const override { return partition_id % coordinator_num; }
+    std::size_t master_coordinator(std::size_t partition_id) const override {
+        return partition_id % coordinator_num;
+    }
 
-    std::size_t get_ith_replica_coordinator(std::size_t partition_id, std::size_t ith) const override {
+    std::size_t get_ith_replica_coordinator(std::size_t partition_id,
+                                            std::size_t ith) const override {
         DCHECK(ith < replica_num());
         std::size_t first_replica = master_coordinator(partition_id);
         if (ith == 0)
@@ -115,7 +123,8 @@ template <std::size_t N> class HashReplicatedPartitioner : public Partitioner {
         return res;
     }
 
-    bool is_partition_replicated_on(std::size_t partition_id, std::size_t coordinator_id) const override {
+    bool is_partition_replicated_on(std::size_t partition_id,
+                                    std::size_t coordinator_id) const override {
         DCHECK(coordinator_id < coordinator_num);
         std::size_t first_replica = master_coordinator(partition_id);
         std::size_t last_replica = (first_replica + N - 1) % coordinator_num;
@@ -138,9 +147,13 @@ class HStorePBPartitioner : public Partitioner {
         DCHECK(total_coordinators() > 1);
     }
 
-    size_t current_replica() const { return coordinator_id < num_coordinator_for_one_replica() ? 0 : 1; }
+    size_t current_replica() const {
+        return coordinator_id < num_coordinator_for_one_replica() ? 0 : 1;
+    }
 
-    std::size_t num_coordinator_for_one_replica() const override { return total_coordinators() / 2; }
+    std::size_t num_coordinator_for_one_replica() const override {
+        return total_coordinators() / 2;
+    }
 
     ~HStorePBPartitioner() override = default;
 
@@ -152,9 +165,11 @@ class HStorePBPartitioner : public Partitioner {
 
     std::size_t master_coordinator(std::size_t partition_id) const override { CHECK(false); }
 
-    std::size_t get_ith_replica_coordinator(std::size_t partition_id, std::size_t ith) const override {
+    std::size_t get_ith_replica_coordinator(std::size_t partition_id,
+                                            std::size_t ith) const override {
         DCHECK(ith < replica_num());
-        return partition_id % num_coordinator_for_one_replica() + ith * num_coordinator_for_one_replica();
+        return partition_id % num_coordinator_for_one_replica()
+               + ith * num_coordinator_for_one_replica();
         // std::size_t first_replica = master_coordinator(partition_id);
         // if (ith == 0)
         //   return first_replica;
@@ -175,11 +190,13 @@ class HStorePBPartitioner : public Partitioner {
         return {};
     }
 
-    bool is_partition_replicated_on(std::size_t partition_id, std::size_t coordinator_id) const override {
+    bool is_partition_replicated_on(std::size_t partition_id,
+                                    std::size_t coordinator_id) const override {
         DCHECK(coordinator_id < coordinator_num);
-        return partition_id % num_coordinator_for_one_replica() == coordinator_id || // either on primary
-               partition_id % num_coordinator_for_one_replica() + num_coordinator_for_one_replica() ==
-                   coordinator_id; // or on secondary
+        return partition_id % num_coordinator_for_one_replica() == coordinator_id
+               || // either on primary
+               partition_id % num_coordinator_for_one_replica() + num_coordinator_for_one_replica()
+                   == coordinator_id; // or on secondary
     }
 
     bool is_backup() const override { return false; }
@@ -200,13 +217,18 @@ class PrimaryBackupPartitioner : public Partitioner {
 
     bool is_replicated() const override { return true; }
 
-    bool has_master_partition(std::size_t partition_id) const override { return coordinator_id == 0; }
+    bool has_master_partition(std::size_t partition_id) const override {
+        return coordinator_id == 0;
+    }
 
-    std::vector<std::size_t> get_replica_coordinators(std::size_t partition_id) const override { return {0, 1}; }
+    std::vector<std::size_t> get_replica_coordinators(std::size_t partition_id) const override {
+        return {0, 1};
+    }
 
     std::size_t master_coordinator(std::size_t partition_id) const override { return 0; }
 
-    bool is_partition_replicated_on(std::size_t partition_id, std::size_t coordinator_id) const override {
+    bool is_partition_replicated_on(std::size_t partition_id,
+                                    std::size_t coordinator_id) const override {
         DCHECK(coordinator_id < coordinator_num);
         return true;
     }
@@ -249,9 +271,12 @@ class StarSPartitioner : public Partitioner {
         return master_coordinator(partition_id) == coordinator_id;
     }
 
-    std::size_t master_coordinator(std::size_t partition_id) const override { return partition_id % coordinator_num; }
+    std::size_t master_coordinator(std::size_t partition_id) const override {
+        return partition_id % coordinator_num;
+    }
 
-    bool is_partition_replicated_on(std::size_t partition_id, std::size_t coordinator_id) const override {
+    bool is_partition_replicated_on(std::size_t partition_id,
+                                    std::size_t coordinator_id) const override {
         DCHECK(coordinator_id < coordinator_num);
 
         auto master_id = master_coordinator(partition_id);
@@ -278,11 +303,14 @@ class StarCPartitioner : public Partitioner {
 
     bool is_replicated() const override { return true; }
 
-    bool has_master_partition(std::size_t partition_id) const override { return coordinator_id == 0; }
+    bool has_master_partition(std::size_t partition_id) const override {
+        return coordinator_id == 0;
+    }
 
     std::size_t master_coordinator(std::size_t partition_id) const override { return 0; }
 
-    bool is_partition_replicated_on(std::size_t partition_id, std::size_t coordinator_id) const override {
+    bool is_partition_replicated_on(std::size_t partition_id,
+                                    std::size_t coordinator_id) const override {
         DCHECK(coordinator_id < coordinator_num);
 
         if (coordinator_id == 0)
@@ -296,7 +324,8 @@ class StarCPartitioner : public Partitioner {
 
 class CalvinPartitioner : public Partitioner {
   public:
-    CalvinPartitioner(std::size_t coordinator_id, std::size_t coordinator_num,
+    CalvinPartitioner(std::size_t coordinator_id,
+                      std::size_t coordinator_num,
                       std::vector<std::size_t> replica_group_sizes)
         : Partitioner(coordinator_id, coordinator_num) {
         std::size_t size = 0;
@@ -311,7 +340,8 @@ class CalvinPartitioner : public Partitioner {
                 break;
             }
         }
-        CHECK(std::accumulate(replica_group_sizes.begin(), replica_group_sizes.end(), 0u) == coordinator_num);
+        CHECK(std::accumulate(replica_group_sizes.begin(), replica_group_sizes.end(), 0u)
+              == coordinator_num);
     }
 
     ~CalvinPartitioner() override = default;
@@ -331,7 +361,8 @@ class CalvinPartitioner : public Partitioner {
         return partition_id % replica_group_size + coordinator_start_id;
     }
 
-    bool is_partition_replicated_on(std::size_t partition_id, std::size_t coordinator_id) const override {
+    bool is_partition_replicated_on(std::size_t partition_id,
+                                    std::size_t coordinator_id) const override {
         // replica group in calvin is independent
         return false;
     }
@@ -349,7 +380,8 @@ class CalvinPartitioner : public Partitioner {
 
 class PartitionerFactory {
   public:
-    static std::unique_ptr<Partitioner> create_partitioner(const std::string &part, std::size_t coordinator_id,
+    static std::unique_ptr<Partitioner> create_partitioner(const std::string& part,
+                                                           std::size_t coordinator_id,
                                                            std::size_t coordinator_num) {
         if (part == "hash") {
             return std::make_unique<HashPartitioner>(coordinator_id, coordinator_num);

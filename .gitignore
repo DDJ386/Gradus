@@ -1,4 +1,7 @@
 .vscode
+.github
+.codex
+.worktrees
 settings.json
 build
 tmp*
@@ -11,8 +14,14 @@ mkosi.extra
 root.img
 root.img.manifest
 
+docs/
+results/
+
 qemu_log*.txt
 OVMF_VARS.fd
 iptables.rules.old
 pid
 gdb.cmds
+_non_group_commit.txt
+
+AGENTS.md

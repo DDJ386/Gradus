@@ -5,6 +5,7 @@
 #pragma once
 
 #include "core/Context.h"
+#include <glog/logging.h>
 
 namespace star {
 namespace tatp {
@@ -21,8 +22,8 @@ class Context : public star::Context {
     }
 
     uint64_t getGlobalAccountID(uint64_t subscriber_id, std::size_t partitionID) const {
-        DCHECK(subscriber_id >= 0 && subscriber_id < numSubScriberPerPartition && partitionID >= 0 &&
-               partitionID < partition_num);
+        DCHECK(subscriber_id >= 0 && subscriber_id < numSubScriberPerPartition && partitionID >= 0
+               && partitionID < partition_num);
         uint64_t ret_key = partitionID * numSubScriberPerPartition + subscriber_id;
         DCHECK(ret_key >= 0 && ret_key < partition_num * numSubScriberPerPartition);
         return ret_key;

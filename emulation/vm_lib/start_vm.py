@@ -60,19 +60,17 @@ def setup_bridge_tap_network(vmdir: str, num_vms: int):
     with open(os.path.join(vmdir, 'iptables.rules.old'), 'w') as f:
         f.write(ret.stdout)
     run_local_command(['sudo', 'sysctl', '-w', 'net.ipv4.ip_forward=1'])
-    user_name = os.environ.get('USERNAME')
-    if user_name is None:
-        user_name = os.environ.get('USER')
+    user_name = os.environ.get('USERNAME') or os.environ.get('USER') or ""
     print(f"user name: {user_name}")
     uid = getpwnam(user_name).pw_uid
 
     with IPRoute() as ipr:
-        br_arr = ipr.link_lookup(ifname=bridge)
+        br_arr = list(ipr.link_lookup(ifname=bridge))
         if len(br_arr) == 0:
             print(f"creating {bridge}")
             ipr.link("add", ifname=bridge,
                      kind="bridge")
-        br = ipr.link_lookup(ifname=bridge)[0]
+        br = list(ipr.link_lookup(ifname=bridge))[0]
         ipr.link('set', index=br, state='down')
         try:
             ipr.addr('add', address=bridge_addr, mask=24,
@@ -85,13 +83,13 @@ def setup_bridge_tap_network(vmdir: str, num_vms: int):
         print("creating tap device")
         for i in range(num_vms):
             tap_name = f'tap{i}'
-            tap = ipr.link_lookup(ifname=tap_name)
+            tap = list(ipr.link_lookup(ifname=tap_name))
             if len(tap) == 0:
                 print(f"creating {tap_name}")
                 ipr.link("add", ifname=tap_name,
                          kind="tuntap", mode="tap", uid=uid)
-            tap = ipr.link_lookup(ifname=tap_name)[0]
-            br = ipr.link_lookup(ifname=bridge)[0]
+            tap = list(ipr.link_lookup(ifname=tap_name))[0]
+            br = list(ipr.link_lookup(ifname=bridge))[0]
             ipr.link("set", index=tap, state='up')
             time.sleep(0.5)
             ipr.link("set", index=tap, master=br)

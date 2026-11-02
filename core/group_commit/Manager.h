@@ -13,7 +13,10 @@ class Manager : public star::Manager {
   public:
     using base_type = star::Manager;
 
-    Manager(std::size_t coordinator_id, std::size_t id, const Context &context, std::atomic<bool> &stopFlag)
+    Manager(std::size_t coordinator_id,
+            std::size_t id,
+            const Context& context,
+            std::atomic<bool>& stopFlag)
         : base_type(coordinator_id, id, context, stopFlag) {}
 
     void coordinator_start() override {

@@ -18,24 +18,24 @@ namespace star {
 
 class StringPiece {
   public:
-    using iterator = const char *;
+    using iterator = const char*;
     using size_type = std::size_t;
 
     StringPiece() : data_(nullptr), length_(0) {}
 
-    StringPiece(const char *str) : data_(str), length_(0) {
+    StringPiece(const char* str) : data_(str), length_(0) {
         if (data_ != nullptr) {
             length_ = strlen(data_);
         }
     }
 
-    StringPiece(const char *str, size_type length) : data_(str), length_(length) {}
+    StringPiece(const char* str, size_type length) : data_(str), length_(length) {}
 
-    StringPiece(const std::string &str) : data_(str.data()), length_(str.length()) {}
+    StringPiece(const std::string& str) : data_(str.data()), length_(str.length()) {}
 
-    StringPiece(const StringPiece &that) : data_(that.data_), length_(that.length_) {}
+    StringPiece(const StringPiece& that) : data_(that.data_), length_(that.length_) {}
 
-    const char *data() const { return data_; }
+    const char* data() const { return data_; }
 
     size_type size() const { return length_; }
 
@@ -48,12 +48,12 @@ class StringPiece {
         length_ = 0;
     }
 
-    void set(const char *data, size_type length) {
+    void set(const char* data, size_type length) {
         data_ = data;
         length_ = length;
     }
 
-    void set(const char *data) {
+    void set(const char* data) {
         data_ = data;
         if (data_ == nullptr) {
             length_ = 0;
@@ -78,7 +78,7 @@ class StringPiece {
         length_ -= len;
     }
 
-    int compare(const StringPiece &that) const {
+    int compare(const StringPiece& that) const {
         size_type minSize = length_ < that.length_ ? length_ : that.length_;
         int r = strncmp(data_, that.data_, minSize);
         if (r < 0)
@@ -92,17 +92,17 @@ class StringPiece {
         return 0;
     }
 
-    bool operator<(const StringPiece &that) const { return compare(that) < 0; }
+    bool operator<(const StringPiece& that) const { return compare(that) < 0; }
 
-    bool operator<=(const StringPiece &that) const { return compare(that) <= 0; }
+    bool operator<=(const StringPiece& that) const { return compare(that) <= 0; }
 
-    bool operator>(const StringPiece &that) const { return compare(that) > 0; }
+    bool operator>(const StringPiece& that) const { return compare(that) > 0; }
 
-    bool operator>=(const StringPiece &that) const { return compare(that) >= 0; }
+    bool operator>=(const StringPiece& that) const { return compare(that) >= 0; }
 
-    bool operator==(const StringPiece &that) const { return compare(that) == 0; }
+    bool operator==(const StringPiece& that) const { return compare(that) == 0; }
 
-    bool operator!=(const StringPiece &that) const { return compare(that) != 0; }
+    bool operator!=(const StringPiece& that) const { return compare(that) != 0; }
 
     std::string toString() const {
         if (data_ == nullptr)
@@ -116,7 +116,7 @@ class StringPiece {
     iterator end() const { return data_ + length_; }
 
   private:
-    const char *data_;
+    const char* data_;
     size_t length_;
 };
 } // namespace star
