@@ -142,6 +142,7 @@ class GradusHot2PLCold2PLMessageHandler {
                 }
                 lmeta.set_pending(pending);
                 if (lmeta.has_ownership(self)) {
+                    lmeta.discard_replica();
                     lmeta.reset_ownership(self);
                     GradusHelper::clflush(ldata, value_size);
                 }
@@ -179,6 +180,7 @@ class GradusHot2PLCold2PLMessageHandler {
 
             const auto destination_host = static_cast<HostId>(source_node_id);
             const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+            lmeta.discard_replica();
             lmeta.reset_ownership(self);
             lmeta.set_ownership(source_node_id);
             lmeta.set_exclusive();
@@ -315,6 +317,7 @@ class GradusHot2PLCold2PLMessageHandler {
         CHECK(rw_key.get_value_slot() != nullptr)
             << "Cold 2PL read response must bind a value pointer instead of copying.";
         uint64_t read_tid = rmeta.load_tid();
+        if (SwccRegion::copies) data_ptr = rmeta.replica(data_ptr, value_size);
         txn->bind_read_value(rw_key, data_ptr, value_size);
         rw_key.set_meta(meta);
         rw_key.set_tid(read_tid);
@@ -418,6 +421,7 @@ class GradusHot2PLCold2PLMessageHandler {
             }
             lmeta.set_pending(pending);
             if (lmeta.has_ownership(self)) {
+                lmeta.discard_replica();
                 lmeta.reset_ownership(self);
                 GradusHelper::clflush(ldata, value_size);
             }
@@ -456,6 +460,7 @@ class GradusHot2PLCold2PLMessageHandler {
             const auto destination_host = static_cast<HostId>(source_node_id);
             const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
 
+            lmeta.discard_replica();
             lmeta.reset_ownership(self);
             lmeta.set_ownership(source_node_id);
             lmeta.set_exclusive();
@@ -886,6 +891,7 @@ class GradusHot2PLCold2PLMessageHandler {
             }
             lmeta.set_pending(pending);
             if (lmeta.has_ownership(self)) {
+                lmeta.discard_replica();
                 lmeta.reset_ownership(self);
                 GradusHelper::clflush(ldata, value_size);
             }
@@ -923,6 +929,7 @@ class GradusHot2PLCold2PLMessageHandler {
 
             const auto destination_host = static_cast<HostId>(source_node_id);
             const auto destination_worker = destination_host == source_node_id ? source_worker_id : buffers.worker_id();
+            lmeta.discard_replica();
             lmeta.reset_ownership(self);
             lmeta.set_ownership(source_node_id);
             lmeta.set_exclusive();
@@ -1292,6 +1299,7 @@ class GradusHot2PLCold2PLMessageHandler {
             }
             CHECK(readKey.get_value_slot() != nullptr)
                 << "Cold 2PL shared invalidate response must bind a value pointer instead of copying.";
+            if (SwccRegion::copies) value_ptr = lmeta.replica(value_ptr, table.value_size());
             txn->bind_read_value(readKey, value_ptr, table.value_size());
             readKey.set_meta(&lmeta);
             readKey.set_tid(tid);
@@ -1375,6 +1383,7 @@ class GradusHot2PLCold2PLMessageHandler {
                 void* value_ptr = cxl_offset_to_pointer(value_offset);
                 CHECK(rw_key.get_value_slot() != nullptr)
                     << "Cold 2PL invalidate response must bind a value pointer instead of copying.";
+                if (SwccRegion::copies) value_ptr = lmeta.replica(value_ptr, table.value_size());
                 txn->bind_read_value(rw_key, value_ptr, table.value_size());
                 rw_key.set_meta(&lmeta);
                 rw_key.set_tid(tid);

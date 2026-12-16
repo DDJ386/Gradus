@@ -1,9 +1,17 @@
 #include "core/Context.h"
+#include "common/SwccRegion.h"
 
 #include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
 #include <gflags/gflags.h>
 #include <glog/logging.h>
+
+DEFINE_string(gradus_swcc, "baseline", "baseline, copy (WB), flush (WB proxy), uc or wc (driver-provided)");
+DEFINE_bool(gradus_local_rebuild, false, "Stage hotset buffers in DRAM and precompute immutable slot assignments");
+DEFINE_string(gradus_replica_allocator, "malloc", "malloc or unbounded thread-local bump arena");
+DEFINE_bool(gradus_cold_writeback, false, "Publish cold replicas on ownership handoff");
+DEFINE_string(gradus_uc_device, "", "dedicated UC device shared by all hosts");
+DEFINE_uint64(gradus_uc_bytes, 0, "device mapping length covering cxlalloc offsets");
 
 // Define the flags
 DEFINE_string(servers, "127.0.0.1:10010", "semicolon-separated list of servers");
@@ -112,6 +120,24 @@ void setup_context(Context& context) {
     context.batch_flush = FLAGS_batch_flush;
     context.sleep_time = FLAGS_sleep_time;
     context.protocol = FLAGS_protocol;
+    if (FLAGS_gradus_swcc != "baseline") {
+        CHECK_EQ(context.protocol, "hot_2pl-cold_2pl");
+        CHECK_EQ(FLAGS_gradus_promotion_sample_probability, 0);
+        SwccRegion::wc = FLAGS_gradus_swcc == "wc";
+        CHECK(FLAGS_gradus_replica_allocator == "malloc" || FLAGS_gradus_replica_allocator == "arena");
+        SwccRegion::replica_arena = FLAGS_gradus_replica_allocator == "arena";
+        CHECK(FLAGS_gradus_swcc == "copy" || FLAGS_gradus_swcc == "flush" || FLAGS_gradus_swcc == "uc" || SwccRegion::wc);
+        SwccRegion::local_rebuild = FLAGS_gradus_local_rebuild;
+        SwccRegion::delayed_writeback = FLAGS_gradus_cold_writeback;
+        SwccRegion::copies = true;
+        SwccRegion::flush_proxy = FLAGS_gradus_swcc == "flush";
+        if (FLAGS_gradus_swcc == "uc" || SwccRegion::wc) {
+            SwccRegion::map_device(FLAGS_gradus_uc_device, FLAGS_gradus_uc_bytes);
+        }
+    }
+    LOG(INFO) << "Gradus SWCC mode=" << FLAGS_gradus_swcc << " replica_allocator="
+              << (SwccRegion::replica_arena ? "arena" : "malloc") << " local_rebuild=" << SwccRegion::local_rebuild
+              << " cold_writeback=" << SwccRegion::delayed_writeback;
     context.read_on_replica = FLAGS_read_on_replica;
     context.local_validation = FLAGS_local_validation;
     context.rts_sync = FLAGS_rts_sync;
@@ -180,7 +206,10 @@ void setup_context(Context& context) {
     context.gradus_hotset_sketch_depth = FLAGS_gradus_hotset_sketch_depth;
     context.gradus_hotset_sample_decay_shift = FLAGS_gradus_hotset_sample_decay_shift;
     context.gradus_hotset_reuse_difference_rate = FLAGS_gradus_hotset_reuse_difference_rate;
-    context.gradus_hotset_precompute_before_pause = FLAGS_gradus_hotset_precompute_before_pause;
+    // Rebuilding moves or frees local values. Active transactions still pin
+    // these pointers until workers have reached the pause barrier.
+    context.gradus_hotset_precompute_before_pause = FLAGS_gradus_hotset_precompute_before_pause
+                                                  && (!SwccRegion::copies || SwccRegion::local_rebuild);
     context.gradus_promotion_sample_probability = FLAGS_gradus_promotion_sample_probability;
     context.gradus_promotion_local_memory_bytes = FLAGS_gradus_promotion_local_memory_bytes;
     context.gradus_promotion_max_slots = FLAGS_gradus_promotion_max_slots;

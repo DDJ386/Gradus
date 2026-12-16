@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocol/Gradus/GradusReplica.h"
+
 #include "common/CXLMemory.h"
 #include "common/RWLock.h"
 #include "common/SpinLock.h"
@@ -178,6 +180,7 @@ struct GradusHot2PLCold2PLMetadataLocal {
     [[nodiscard]] bool is_valid() const { return (atomic_word.load(acquire) >> IS_VALID_OFFSET) & IS_VALID_MASK; }
 
     void set_valid(bool is_valid) {
+        if (!is_valid) discard_replica();
         if (is_valid) {
             atomic_word.fetch_or(IS_VALID_MASK << IS_VALID_OFFSET, acq_rel);
         } else {
@@ -199,6 +202,7 @@ struct GradusHot2PLCold2PLMetadataLocal {
         assert_write_latched();
         assert_valid();
         assert_unlocked();
+        GradusReplica::sync_cold(*this);
 
         auto expected = atomic_word.load(relaxed);
         while (true) {
@@ -300,6 +304,7 @@ struct GradusHot2PLCold2PLMetadataLocal {
     }
 
     void clear_ownership() {
+        discard_replica();
         assert_write_latched();
         assert_valid();
         assert_unlocked();
@@ -318,6 +323,18 @@ struct GradusHot2PLCold2PLMetadataLocal {
     ///////////////////////////////////////////////////////////////////////////////
 
     static constexpr uint32_t INVALID_PROMOTION_SLOT = 0x7fffffff;
+
+    void* replica(void* data, size_t bytes) {
+        assert_write_latched();
+        return GradusReplica::acquire(local_ptr, data, bytes);
+    }
+
+    void discard_replica() {
+        if (SwccRegion::copies) {
+            GradusReplica::sync_cold(*this);
+            GradusReplica::discard(local_ptr);
+        }
+    }
 
     void* get_local_ptr() const { return local_ptr; }
 
@@ -589,6 +606,7 @@ struct GradusHot2PLCold2PLMetadataRemote {
     bool is_valid() const { return (atomic_word.load(acquire) >> IS_VALID_OFFSET) & IS_VALID_MASK; }
 
     void set_valid(bool is_valid) {
+        if (!is_valid) discard_replica();
         if (is_valid) {
             atomic_word.fetch_or(IS_VALID_MASK << IS_VALID_OFFSET, acq_rel);
         } else {
@@ -629,6 +647,8 @@ struct GradusHot2PLCold2PLMetadataRemote {
         assert_write_latched();
         assert_valid();
         assert_unlocked();
+        if (ownership == Ownership::SHARED) GradusReplica::sync_cold(*this);
+        if (ownership == Ownership::NONE) discard_replica();
 
         auto expected = atomic_word.load(acquire);
         while (true) {
@@ -646,6 +666,18 @@ struct GradusHot2PLCold2PLMetadataRemote {
     // Promotion state for remote cached rows.  The layout is independent from
     // MetadataLocal; only this interface is shared with the promotion manager.
     static constexpr uint32_t INVALID_PROMOTION_SLOT = 0x7fffffff;
+    void* replica(void* data, size_t bytes) {
+        assert_write_latched();
+        return GradusReplica::acquire(local_ptr, data, bytes);
+    }
+
+    void discard_replica() {
+        if (SwccRegion::copies) {
+            GradusReplica::sync_cold(*this);
+            GradusReplica::discard(local_ptr);
+        }
+    }
+
     void* get_local_ptr() const { return local_ptr; }
     void publish_local_ptr(void* ptr, uint32_t slot_id) {
         assert_write_latched(); CHECK(ptr != nullptr); CHECK(local_ptr == nullptr);

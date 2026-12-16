@@ -98,6 +98,7 @@ template <typename HotMetadata> class GradusHotSharedState {
             set_metadata_buffer(host, metadata);
             set_value_offset_buffer(host, value_offsets);
         }
+        if (SwccRegion::wc) GradusHelper::sfence();
     }
 
     GradusHotSample* sample_buffer(std::size_t host_id, std::size_t buffer_id) const {
@@ -192,7 +193,12 @@ template <typename HotMetadata> class GradusHotSharedState {
         CHECK(host_id < host_num);
         CHECK(buffer_id < SAMPLE_BUFFER_COUNT);
         CHECK(count <= sample_capacity);
-        CHECK(samples == sample_buffer(host_id, buffer_id));
+        if (SwccRegion::local_rebuild) {
+            if (count) std::memcpy(sample_buffer(host_id, buffer_id), samples, count * sizeof(*samples));
+            GradusHelper::sfence();
+        } else {
+            CHECK(samples == sample_buffer(host_id, buffer_id));
+        }
         const bool can_reuse = samples_are_close_to_hotset(host_id, hotset, samples, count, reuse_difference_rate);
         publish_sample_buffer(host_id, buffer_id, count);
         if (can_reuse) {
@@ -237,6 +243,7 @@ template <typename HotMetadata> class GradusHotSharedState {
                 while_waiting();
             }
         }
+        if (SwccRegion::wc) _mm_mfence();
         return;
     }
 
@@ -263,15 +270,24 @@ template <typename HotMetadata> class GradusHotSharedState {
         value_offset_offsets[host_id].store(cxl_pointer_to_offset(value_offsets), std::memory_order_release);
     }
 
-    bool samples_are_close_to_hotset(std::size_t host_id, GradusHotSet<HotMetadata>* hotset, const GradusHotSample* samples,
-                                     std::size_t count, double reuse_difference_rate) const {
+    bool samples_are_close_to_hotset(std::size_t host_id, GradusHotSet<HotMetadata>* hotset,
+                                     const GradusHotSample* samples, std::size_t count,
+                                     double reuse_difference_rate) const {
         CHECK(host_id < host_num);
+        const auto sample_count = std::min(count, sample_capacity);
+        const auto required_hit_rate = 1 - reuse_difference_rate;
         if (reuse_difference_rate <= 0 || hotset == nullptr) {
+            LOG(INFO) << "Gradus hotset reuse check: host=" << host_id << ", hotset_size="
+                      << (hotset == nullptr ? 0 : hotset->size()) << ", sample_count=" << sample_count
+                      << ", hotset_hits=0, sample_hit_rate=0, required_hit_rate=" << required_hit_rate
+                      << ", reuse_difference_rate=" << reuse_difference_rate << ", can_reuse=0";
             return false;
         }
 
-        const auto sample_count = std::min(count, sample_capacity);
         if (sample_count == 0) {
+            LOG(INFO) << "Gradus hotset reuse check: host=" << host_id << ", hotset_size=" << hotset->size()
+                      << ", sample_count=0, hotset_hits=0, sample_hit_rate=1, required_hit_rate=" << required_hit_rate
+                      << ", reuse_difference_rate=" << reuse_difference_rate << ", can_reuse=1";
             return true;
         }
 
@@ -282,7 +298,13 @@ template <typename HotMetadata> class GradusHotSharedState {
             }
         }
 
-        return static_cast<double>(hotset_hits) / static_cast<double>(sample_count) >= (1 - reuse_difference_rate);
+        const auto sample_hit_rate = static_cast<double>(hotset_hits) / static_cast<double>(sample_count);
+        const bool can_reuse = sample_hit_rate >= required_hit_rate;
+        LOG(INFO) << "Gradus hotset reuse check: host=" << host_id << ", hotset_size=" << hotset->size()
+                  << ", sample_count=" << sample_count << ", hotset_hits=" << hotset_hits
+                  << ", sample_hit_rate=" << sample_hit_rate << ", required_hit_rate=" << required_hit_rate
+                  << ", reuse_difference_rate=" << reuse_difference_rate << ", can_reuse=" << can_reuse;
+        return can_reuse;
     }
 
     const std::size_t host_num;
@@ -306,8 +328,13 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
           gradus_hot_shared_state(gradus_hot_shared_state) {
         CHECK(worker_num <= MAX_WORKERS);
         for (std::size_t buffer_id = 0; buffer_id < GradusHotSharedState<HotMetadata>::SAMPLE_BUFFER_COUNT; ++buffer_id) {
+            auto* buffer = sample_buffer_for(gradus_hot_shared_state, host_id, buffer_id);
+            if (SwccRegion::local_rebuild) {
+                local_samples[buffer_id].resize(sample_capacity);
+                buffer = local_samples[buffer_id].data();
+            }
             samplers[buffer_id] =
-                std::make_unique<GradusHotSampler>(sample_buffer_for(gradus_hot_shared_state, host_id, buffer_id),
+                std::make_unique<GradusHotSampler>(buffer,
                                                    sample_capacity, sketch_width, sketch_depth);
         }
         sample_rings.reserve(worker_num);
@@ -340,10 +367,33 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
         GradusHotSet<HotMetadata>* old_hotset = current_hotset.load(std::memory_order_acquire);
+        const auto old_hotset_size_before_rebuild = old_hotset == nullptr ? 0 : old_hotset->size();
 
         publish_active_sampler_or_reuse_and_rotate(context, *shared_state, old_hotset);
         shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
         if (shared_state->all_hosts_reused_samples()) {
+            const auto reused_hotset_size = old_hotset == nullptr ? 0 : old_hotset->size();
+            const auto configured_capacity = context.gradus_hotset_size;
+            const auto effective_capacity =
+                std::min(configured_capacity, shared_state->hosts() * shared_state->metadata_capacity_value());
+            const auto fill_rate = configured_capacity == 0
+                                       ? 0.0
+                                       : static_cast<double>(reused_hotset_size) / static_cast<double>(configured_capacity);
+            const auto effective_fill_rate = effective_capacity == 0
+                                                 ? 0.0
+                                                 : static_cast<double>(reused_hotset_size)
+                                                       / static_cast<double>(effective_capacity);
+            int64_t reuse_elapsed_ms = -1;
+            if constexpr (requires { context.benchmark_elapsed_ms(); }) {
+                reuse_elapsed_ms = context.benchmark_elapsed_ms();
+            }
+            const auto reuse_count = reuse_count_since_start.fetch_add(1, std::memory_order_relaxed) + 1;
+            LOG(INFO) << "Gradus hotset reuse: reuse=" << reuse_count
+                      << ", reuse_elapsed_ms=" << reuse_elapsed_ms
+                      << ", sample_count=" << shared_state->sample_count(context.coordinator_id)
+                      << ", hotset_size=" << reused_hotset_size << ", configured_capacity=" << configured_capacity
+                      << ", effective_capacity=" << effective_capacity << ", fill_rate=" << fill_rate
+                      << ", effective_fill_rate=" << effective_fill_rate;
             last_rebuild_time = std::chrono::steady_clock::now();
             return;
         }
@@ -359,46 +409,91 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         }
         auto plan = choose_rebuild_plan(context, *shared_state, partitioner);
         const bool insert_only = can_insert_only(context, *shared_state, old_hotset, plan);
-        prepare_primary_inserted_candidates(context, db, plan.inserted);
-        if (!insert_only) {
-            release_local_removed_slots(context, db, *shared_state, old_hotset, plan);
-            shared_state->barrier(context.coordinator_id, next_rebuild_epoch(),
-                                  [this] { drain_samples_while_waiting(); });
-        }
-        assign_slots(*shared_state, old_hotset, plan, insert_only);
-
         GradusHotSet<HotMetadata>* target_hotset = nullptr;
-        if (insert_only) {
-            CHECK(old_hotset != nullptr);
-            target_hotset = old_hotset;
-        } else {
-            target_hotset = build_replacement_hotset_with_retained(context, old_hotset, plan.retained);
-        }
-        for (const auto& candidate : plan.inserted) {
-            auto* metadata = shared_state->metadata_slot(candidate.owner, candidate.slot);
-            if (target_hotset->find(candidate.key) == nullptr) {
-                CHECK(target_hotset->insert(candidate.key, GradusHotEntry<HotMetadata>(metadata, nullptr)));
+        if (SwccRegion::local_rebuild) {
+            // No reads of live row pointers, replicas or B-tree entries before quiescence.
+            const auto& kept = insert_only ? cached_hot_candidates : plan.retained;
+            target_hotset = prepare_local_hotset(context, *shared_state, kept, plan.inserted);
+            if (context.gradus_hotset_precompute_before_pause) {
+                pause_start = std::chrono::steady_clock::now();
+                block_local_workers();
             }
-        }
+            shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
+            if (!insert_only) release_local_removed_slots(context, db, *shared_state, old_hotset, plan);
+            for (const auto& candidate : kept) {
+                auto* previous = old_hotset->find(candidate.key);
+                auto* next = target_hotset->find(candidate.key);
+                CHECK(previous && next && previous->metadata == next->metadata);
+                next->value = previous->value;
+                next->local_value = std::exchange(previous->local_value, nullptr);
+            }
+        } else {
+            prepare_primary_inserted_candidates(context, db, plan.inserted);
+            if (!insert_only) {
+                release_local_removed_slots(context, db, *shared_state, old_hotset, plan);
+                shared_state->barrier(context.coordinator_id, next_rebuild_epoch(),
+                                      [this] { drain_samples_while_waiting(); });
+            }
+            assign_slots(*shared_state, old_hotset, plan, insert_only);
 
-        if (context.gradus_hotset_precompute_before_pause) {
-            pause_start = std::chrono::steady_clock::now();
-            block_local_workers();
+            if (insert_only) {
+                CHECK(old_hotset != nullptr);
+                target_hotset = old_hotset;
+            } else {
+                target_hotset = build_replacement_hotset_with_retained(context, old_hotset, plan.retained);
+            }
+            for (const auto& candidate : plan.inserted) {
+                auto* metadata = shared_state->metadata_slot(candidate.owner, candidate.slot);
+                if (target_hotset->find(candidate.key) == nullptr) {
+                    CHECK(target_hotset->insert(candidate.key, GradusHotEntry<HotMetadata>(metadata, nullptr)));
+                }
+            }
+
+            if (context.gradus_hotset_precompute_before_pause) {
+                pause_start = std::chrono::steady_clock::now();
+                block_local_workers();
+            }
+            shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
         }
-        shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
         initialize_inserted_hot_slots(context, db, *shared_state, plan.inserted);
         shared_state->barrier(context.coordinator_id, next_rebuild_epoch(), [this] { drain_samples_while_waiting(); });
 
         finalize_preinserted_candidates(*shared_state, target_hotset, plan.inserted);
+        const auto old_hotset_size = old_hotset_size_before_rebuild;
+        const auto new_hotset_size = target_hotset->size();
+        const auto overlap_count = old_hotset == nullptr ? 0 : (insert_only ? old_hotset_size : plan.retained.size());
         publish_rebuild_result(old_hotset, target_hotset, std::move(plan), insert_only);
         const auto pause_us = std::chrono::duration_cast<std::chrono::microseconds>(
                                   std::chrono::steady_clock::now() - pause_start)
                                   .count();
+        const auto overlap_old_ratio = old_hotset_size == 0
+                                           ? 0.0
+                                           : static_cast<double>(overlap_count) / static_cast<double>(old_hotset_size);
+        const auto overlap_new_ratio = new_hotset_size == 0
+                                           ? 0.0
+                                           : static_cast<double>(overlap_count) / static_cast<double>(new_hotset_size);
+        const auto union_size = old_hotset_size + new_hotset_size - overlap_count;
+        const auto overlap_jaccard = union_size == 0 ? 0.0 : static_cast<double>(overlap_count) / union_size;
+        const auto configured_capacity = context.gradus_hotset_size;
+        const auto effective_capacity =
+            std::min(configured_capacity, shared_state->hosts() * shared_state->metadata_capacity_value());
+        const auto fill_rate = configured_capacity == 0
+                                   ? 0.0
+                                   : static_cast<double>(new_hotset_size) / static_cast<double>(configured_capacity);
+        const auto effective_fill_rate = effective_capacity == 0
+                                             ? 0.0
+                                             : static_cast<double>(new_hotset_size)
+                                                   / static_cast<double>(effective_capacity);
         total_pause_us.fetch_add(static_cast<uint64_t>(pause_us), std::memory_order_relaxed);
         const auto rebuild_count = pause_count.fetch_add(1, std::memory_order_relaxed) + 1;
         LOG(INFO) << "Gradus hotset switch: rebuild=" << rebuild_count
-                  << ", rebuild_start_elapsed_ms=" << rebuild_start_elapsed_ms << ", pause_us=" << pause_us;
+                  << ", rebuild_start_elapsed_ms=" << rebuild_start_elapsed_ms << ", pause_us=" << pause_us
+                  << ", old_size=" << old_hotset_size << ", new_size=" << new_hotset_size
+                  << ", overlap_count=" << overlap_count << ", overlap_old_ratio=" << overlap_old_ratio
+                  << ", overlap_new_ratio=" << overlap_new_ratio << ", overlap_jaccard=" << overlap_jaccard
+                  << ", configured_capacity=" << configured_capacity << ", effective_capacity=" << effective_capacity
+                  << ", fill_rate=" << fill_rate << ", effective_fill_rate=" << effective_fill_rate;
         last_rebuild_time = std::chrono::steady_clock::now();
         return;
     }
@@ -487,7 +582,8 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     uint64_t next_rebuild_epoch() { return current_epoch.fetch_add(1, std::memory_order_acq_rel) + 1; }
 
     template <typename ContextType>
-    void publish_active_sampler_or_reuse_and_rotate(const ContextType& context, GradusHotSharedState<HotMetadata>& shared_state,
+    void publish_active_sampler_or_reuse_and_rotate(const ContextType& context,
+                                                    GradusHotSharedState<HotMetadata>& shared_state,
                                                     GradusHotSet<HotMetadata>* old_hotset) {
         const auto published_sampler_id = active_sampler_id;
         auto& published_sampler = active_sampler();
@@ -499,12 +595,18 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     }
 
     SampleScoreMap collect_and_merge_published_samples(const GradusHotSharedState<HotMetadata>& shared_state) const {
+        std::vector<GradusHotSample> scratch;
         SampleScoreMap key_partitions;
         key_partitions.reserve(shared_state.hosts() * shared_state.sample_capacity_value());
 
         for (std::size_t host = 0; host < shared_state.hosts(); ++host) {
             const GradusHotSample* buffer = shared_state.published_sample_buffer(host);
             const auto count = std::min(shared_state.sample_count(host), shared_state.sample_capacity_value());
+            if (SwccRegion::local_rebuild && count) {
+                scratch.resize(count);
+                std::memcpy(scratch.data(), buffer, count * sizeof(*buffer));
+                buffer = scratch.data();
+            }
             for (std::size_t i = 0; i < count; ++i) {
                 const auto& sample = buffer[i];
                 auto [it, inserted] = key_partitions.try_emplace(sample.key, std::make_pair(sample.partition_id, 0));
@@ -682,6 +784,34 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
         }
 
         return true;
+    }
+
+    // Every host has the same sorted plan. Only retained slots are occupied,
+    // so assigning free slots needs no shared offset scans or worker pause.
+    template <typename ContextType>
+    GradusHotSet<HotMetadata>* prepare_local_hotset(const ContextType& context,
+                                                   const GradusHotSharedState<HotMetadata>& shared,
+                                                   const std::vector<GradusHotCandidate>& kept,
+                                                   std::vector<GradusHotCandidate>& inserted) const {
+        auto* target = GradusHotSet<HotMetadata>::create(context.gradus_hotset_size);
+        const auto capacity = shared.metadata_capacity_value();
+        std::vector<uint8_t> occupied(shared.hosts() * capacity);
+        std::vector<size_t> cursor(shared.hosts());
+        auto add = [&](const GradusHotCandidate& c) {
+            CHECK(target->insert(c.key, GradusHotEntry<HotMetadata>(shared.metadata_slot(c.owner, c.slot), nullptr)));
+        };
+        for (const auto& c : kept) {
+            occupied[c.owner * capacity + c.slot] = 1;
+            add(c);
+        }
+        for (auto& c : inserted) {
+            auto& slot = cursor[c.owner];
+            while (slot < capacity && occupied[c.owner * capacity + slot]) ++slot;
+            CHECK_LT(slot, capacity);
+            c.slot = slot++;
+            add(c);
+        }
+        return target;
     }
 
     void assign_slots(const GradusHotSharedState<HotMetadata>& shared_state, GradusHotSet<HotMetadata>* old_hotset, RebuildPlan& plan,
@@ -906,13 +1036,25 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
 
     void finalize_preinserted_candidates(GradusHotSharedState<HotMetadata>& shared_state, GradusHotSet<HotMetadata>* hotset,
                                          std::vector<GradusHotCandidate>& inserted) const {
+        std::vector<uint64_t> offsets;
+        const auto capacity = shared_state.metadata_capacity_value();
+        if (SwccRegion::local_rebuild && !inserted.empty()) {
+            offsets.resize(shared_state.hosts() * capacity);
+            for (size_t owner = 0; owner < shared_state.hosts(); ++owner) {
+                std::memcpy(offsets.data() + owner * capacity, shared_state.value_offset_buffer(owner),
+                            capacity * sizeof(uint64_t));
+            }
+        }
         std::size_t initialized_count = 0;
         for (auto& candidate : inserted) {
             auto* entry = hotset->find(candidate.key);
             auto* metadata = shared_state.metadata_slot(candidate.owner, candidate.slot);
             if (metadata->is_valid()) {
                 CHECK(entry != nullptr);
-                entry->value = cxl_offset_to_pointer(shared_state.hot_value_offset(candidate.owner, candidate.slot));
+                auto offset = offsets.empty() ? shared_state.hot_value_offset(candidate.owner, candidate.slot)
+                                              : offsets[candidate.owner * capacity + candidate.slot];
+                CHECK_NE(offset, 0u);
+                entry->value = cxl_offset_to_pointer(offset);
                 inserted[initialized_count++] = candidate;
             } else if (entry != nullptr) {
                 hotset->erase(candidate.key);
@@ -946,6 +1088,7 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     }
 
     std::size_t worker_num;
+    std::array<std::vector<GradusHotSample>, GradusHotSharedState<HotMetadata>::SAMPLE_BUFFER_COUNT> local_samples;
     std::array<std::unique_ptr<GradusHotSampler>, GradusHotSharedState<HotMetadata>::SAMPLE_BUFFER_COUNT> samplers;
     std::size_t active_sampler_id{0};
     std::vector<std::unique_ptr<GradusHotSampleRingBuffer>> sample_rings;
@@ -956,6 +1099,7 @@ template <typename HotMetadata, typename MetadataLocal, typename MetadataRemote>
     std::atomic<GradusHotSet<HotMetadata>*> current_hotset{nullptr};
     std::atomic<uint64_t> total_pause_us{0};
     std::atomic<uint64_t> pause_count{0};
+    std::atomic<uint64_t> reuse_count_since_start{0};
     GradusHotSharedState<HotMetadata>* gradus_hot_shared_state = nullptr;
     std::vector<GradusHotCandidate> cached_hot_candidates;
 };
@@ -987,9 +1131,16 @@ template <typename HotRuntime> class GradusHotRebuildThread {
             }
 
             auto* runtime = static_cast<HotRuntime*>(context.gradus_hot_runtime);
+            const auto final_hotset_size = runtime != nullptr && runtime->hotset() != nullptr
+                                               ? runtime->hotset()->size()
+                                               : 0;
+            const auto final_fill_rate = context.gradus_hotset_size == 0
+                                             ? 0.0
+                                             : static_cast<double>(final_hotset_size)
+                                                   / static_cast<double>(context.gradus_hotset_size);
             LOG(INFO) << "Gradus hotset rebuild thread exits. final hotset size: "
-                      << (runtime != nullptr && runtime->hotset() != nullptr ? runtime->hotset()->size() : 0)
-                      << ", capacity: " << context.gradus_hotset_size
+                      << final_hotset_size << ", capacity: " << context.gradus_hotset_size
+                      << ", fill rate: " << final_fill_rate
                       << ", total pause time: " << (runtime != nullptr ? runtime->total_pause_time_us() : 0)
                       << " us, pause count: " << (runtime != nullptr ? runtime->pause_rebuild_count() : 0);
         };

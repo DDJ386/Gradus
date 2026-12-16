@@ -1068,6 +1068,7 @@ class GradusBTreeOLCTable : public ITable {
     bool insert(const void* key, const void* value, bool is_placeholder = false) override {
         BTreeOLCValue btree_value(!is_placeholder);
         std::memcpy(btree_value.row.data, value, value_size());
+        if (SwccRegion::wc) _mm_sfence();
 
         // insert BTreeOLCValue to BTreeOLC
         const auto& k = *static_cast<const KeyType*>(key);
@@ -1096,6 +1097,7 @@ class GradusBTreeOLCTable : public ITable {
         CHECK(success == true);
         on_update(key, btree_value.row.data);
         std::memcpy(btree_value.row.data, value, value_size());
+        if (SwccRegion::wc) _mm_sfence();
     }
 
     void update_alias(

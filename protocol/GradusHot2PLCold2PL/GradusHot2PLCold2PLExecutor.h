@@ -336,11 +336,16 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
         const bool had_ownership = hot_meta.has_ownership(this->coordinator_id);
         if (!had_ownership) {
             gradus_demote_hot_local_value<GradusHot2PLCold2PLMetadataLocal>(context, *hot_entry, value_size);
-            GradusHelper::clflush(data, value_size);
+            if (!SwccRegion::copies) GradusHelper::clflush(data, value_size);
             hot_meta.set_ownership(this->coordinator_id);
         }
+        if (SwccRegion::copies) {
+            data = GradusReplica::acquire(hot_entry->local_value, data, value_size);
+        }
         if (lock_for_write) {
-            gradus_demote_hot_local_value<GradusHot2PLCold2PLMetadataLocal>(context, *hot_entry, value_size);
+            if (!SwccRegion::copies) {
+                gradus_demote_hot_local_value<GradusHot2PLCold2PLMetadataLocal>(context, *hot_entry, value_size);
+            }
             if (!hot_meta.try_lock_row()) {
                 txn.set_abort_source(GradusHot2PLCold2PLAbortSource::LOCK_COMMIT_LOCAL);
                 return false;
@@ -499,7 +504,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             CHECK(read_key.get_value_slot() != nullptr)
                 << "Cold 2PL read-for-update/delete must bind a value pointer instead of copying.";
             uint64_t tid = lmeta.load_tid();
-            txn.bind_read_value(read_key, gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
+            txn.bind_read_value(read_key, SwccRegion::copies ? lmeta.replica(const_cast<void*>(src), size)
+                                          : gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
             read_key.set_meta(meta);
             read_key.set_tid(tid);
             read_key.set_write_lock_bit();
@@ -519,7 +525,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
             CHECK(read_key.get_value_slot() != nullptr)
                 << "Cold 2PL read must bind a value pointer instead of copying.";
             uint64_t tid = lmeta.load_tid();
-            txn.bind_read_value(read_key, gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
+            txn.bind_read_value(read_key, SwccRegion::copies ? lmeta.replica(const_cast<void*>(src), size)
+                                          : gradus_select_value_locked(context, lmeta, const_cast<void*>(src)), size);
             txn.readSet[key_offset].set_meta(meta);
             txn.readSet[key_offset].set_tid(tid);
             txn.readSet[key_offset].set_read_lock_bit();
@@ -593,7 +600,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
+                txn.bind_read_value(read_key, SwccRegion::copies ? rmeta.replica(const_cast<void*>(src), size)
+                                          : gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
                 txn.readSet[key_offset].set_meta(meta);
                 txn.readSet[key_offset].set_tid(tid);
                 txn.readSet[key_offset].set_read_lock_bit();
@@ -607,7 +615,8 @@ template <class Workload> class GradusHot2PLCold2PLExecutor : public Executor<Wo
                 CHECK(read_key.get_value_slot() != nullptr)
                     << "Cold 2PL remote read-for-update/delete must bind a value pointer instead of copying.";
                 uint64_t tid = rmeta.load_tid();
-                txn.bind_read_value(read_key, gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
+                txn.bind_read_value(read_key, SwccRegion::copies ? rmeta.replica(const_cast<void*>(src), size)
+                                          : gradus_select_value_locked(context, rmeta, const_cast<void*>(src)), size);
                 read_key.set_meta(meta);
                 read_key.set_tid(tid);
                 read_key.set_write_lock_bit();

@@ -5,6 +5,7 @@
 #pragma once
 
 #include "common/SpinLock.h"
+#include "common/SwccRegion.h"
 #include "cxlalloc.h"
 
 #include <boost/interprocess/offset_ptr.hpp>
@@ -237,7 +238,19 @@ constexpr uint64_t cxl_global_ebr_meta_root_index = 4;
 constexpr uint64_t cxl_gradus_hot_state_root_index = 7;
 constexpr uint64_t cxl_global_hotset_offset_root_index = 8;
 
+// Reserve the same byte range in cxlalloc for allocation/reclamation only.
+// Payload bytes live on a physically separate device, never a WB alias.
+inline void free_cxl_allocation(void* ptr) {
+    if (SwccRegion::contains(ptr)) {
+        ptr = cxlalloc_offset_to_pointer(static_cast<std::byte*>(ptr) - SwccRegion::base);
+    }
+    cxlalloc_free(ptr);
+}
+
 inline uint64_t cxl_pointer_to_offset(const void* ptr) {
+    if (SwccRegion::contains(ptr)) {
+        return SwccRegion::tag | (static_cast<const std::byte*>(ptr) - SwccRegion::base);
+    }
     uint64_t offset = 0;
     bool success = cxlalloc_pointer_to_offset(ptr, &offset);
     if (!success) {
@@ -247,6 +260,10 @@ inline uint64_t cxl_pointer_to_offset(const void* ptr) {
 }
 
 inline void* cxl_offset_to_pointer(const uint64_t offset) {
+    if (SwccRegion::base && (offset & SwccRegion::tag)) {
+        CHECK_LT(offset & ~SwccRegion::tag, SwccRegion::length);
+        return SwccRegion::base + (offset & ~SwccRegion::tag);
+    }
     return cxlalloc_offset_to_pointer(offset);
 }
 
@@ -390,6 +407,14 @@ template <typename T, CXLCCType MT> class CXLAllocator {
         auto tracker = MT == CXLCCType::HWcc ? HWcc : SWcc;
         CHECK(tracker != nullptr) << "CXLAllocator: tracker is null";
 
+        if constexpr (MT == CXLCCType::SWcc) {
+            if (SwccRegion::base) {
+                auto offset = cxl_pointer_to_offset(p);
+                CHECK(offset < SwccRegion::length);
+                CHECK(n * sizeof(T) <= SwccRegion::length - offset);
+                p = SwccRegion::base + offset;
+            }
+        }
         tracker->add_usage(n * sizeof(T));
 
         return pointer(reinterpret_cast<T*>(reinterpret_cast<std::byte*>(p)));
@@ -403,7 +428,7 @@ template <typename T, CXLCCType MT> class CXLAllocator {
         if (!p)
             return;
 
-        cxlalloc_free(reinterpret_cast<void*>(reinterpret_cast<std::byte*>(p.get())));
+        free_cxl_allocation(p.get());
 
         auto tracker = MT == CXLCCType::HWcc ? HWcc : SWcc;
         CHECK(tracker != nullptr) << "CXLAllocator: tracker is null";

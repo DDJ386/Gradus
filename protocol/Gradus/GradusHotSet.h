@@ -1,5 +1,7 @@
 #pragma once
 
+#include "protocol/Gradus/GradusReplica.h"
+
 #include "common/parallel_hashmap/btree.h"
 #include "protocol/Gradus/GradusHotKey.h"
 #include "protocol/Gradus/GradusPromotionRuntime.h"
@@ -38,6 +40,10 @@ template <typename Metadata> struct GradusHotEntry {
 template <typename PromotionMetadata, typename Metadata, typename Context>
 void gradus_demote_hot_local_value(const Context& context, GradusHotEntry<Metadata>& entry, std::size_t value_size) {
     if (entry.local_value == nullptr) return;
+    if (SwccRegion::copies) {
+        GradusReplica::discard(entry.local_value);
+        return;
+    }
     auto* promotion_manager = gradus_promotion_manager<PromotionMetadata>(context);
     CHECK(promotion_manager != nullptr);
     promotion_manager->demote_hot_value(value_size);
@@ -71,7 +77,10 @@ template <typename Metadata> class GradusHotSet {
                                      Entry,
                                      GradusHotKeyHash>;
 
-    explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {}
+    explicit GradusHotSet(const std::size_t capacity_hint) : max_size_(capacity_hint) {
+        // Rehashing copies entries without their process-local replica.
+        if (SwccRegion::copies) entries.reserve(capacity_hint);
+    }
 
     static GradusHotSet* create(const std::size_t capacity_hint) {
         return new GradusHotSet(capacity_hint);

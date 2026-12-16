@@ -917,13 +917,20 @@ template <class Database> class GradusHot2PLCold2PL {
         CHECK(hot_entry != nullptr);
         CHECK(writeKey.get_write_lock_bit());
         CHECK(hot_entry->hot_metadata().is_row_locked());
-        gradus_demote_hot_local_value<GradusHot2PLCold2PLMetadataLocal>(context, *hot_entry, table->value_size());
+        if (!SwccRegion::copies) {
+            gradus_demote_hot_local_value<GradusHot2PLCold2PLMetadataLocal>(context, *hot_entry, table->value_size());
+        }
         auto* data = hot_entry->value;
         CHECK(data != nullptr);
 
         {
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
-            GradusHelper::clwb(data, table->value_size());
+            if (SwccRegion::copies) {
+                CHECK_EQ(hot_entry->local_value, writeKey.get_value());
+                GradusReplica::publish(hot_entry->local_value, table->value_size());
+            } else {
+                GradusHelper::clwb(data, table->value_size());
+            }
         }
         {
             auto& hot_metadata = hot_entry->hot_metadata();
@@ -932,7 +939,7 @@ template <class Database> class GradusHot2PLCold2PL {
         }
     }
 
-    void commit_cold_write(TransactionType& txn, GradusHot2PLCold2PLRWKey& writeKey, ITable*) {
+    void commit_cold_write(TransactionType& txn, GradusHot2PLCold2PLRWKey& writeKey, ITable* table) {
         auto partitionId = writeKey.get_partition_id();
         auto meta = writeKey.get_meta();
         CHECK(meta != nullptr);
@@ -945,12 +952,19 @@ template <class Database> class GradusHot2PLCold2PL {
             CHECK(value != nullptr);
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            if (SwccRegion::copies) {
+                CHECK_EQ(lmeta.get_local_ptr(), value);
+                if (SwccRegion::delayed_writeback) {
+                    lmeta.set_dirty();
+                } else {
+                    GradusReplica::publish(value, table->value_size());
+                }
+            } else if (lmeta.get_local_ptr() == value) {
+                lmeta.set_dirty();
+            }
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-            if (lmeta.get_local_ptr() == value) {
-                lmeta.set_dirty();
-            }
             lmeta.store_tid(txn.commit_tid);
             lmeta.unlock_row();
             unlock_timer.end();
@@ -962,12 +976,19 @@ template <class Database> class GradusHot2PLCold2PL {
             CHECK(value != nullptr);
 
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            if (SwccRegion::copies) {
+                CHECK_EQ(rmeta.get_local_ptr(), value);
+                if (SwccRegion::delayed_writeback) {
+                    rmeta.set_dirty();
+                } else {
+                    GradusReplica::publish(value, table->value_size());
+                }
+            } else if (rmeta.get_local_ptr() == value) {
+                rmeta.set_dirty();
+            }
             write_back_timer.end();
 
             ScopedTimerNs unlock_timer([&](uint64_t ns) { txn.record_commit_unlock_time(ns); });
-            if (rmeta.get_local_ptr() == value) {
-                rmeta.set_dirty();
-            }
             rmeta.store_tid(txn.commit_tid);
             rmeta.unlock_row();
             unlock_timer.end();
@@ -983,6 +1004,7 @@ template <class Database> class GradusHot2PLCold2PL {
 
         {
             ScopedTimerNs write_back_timer([&](uint64_t ns) { txn.record_commit_write_back_time(ns); });
+            if (SwccRegion::copies) GradusReplica::discard(hot_entry->local_value);
             hot_entry->value = nullptr;
 
             auto key = deleteKey.get_key();

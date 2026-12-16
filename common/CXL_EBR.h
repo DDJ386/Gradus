@@ -177,7 +177,7 @@ class CXL_EBR {
                     if (obj.cc_type == CXLCCType::Local) {
                         ::operator delete(obj.ptr);
                     } else {
-                        cxlalloc_free(obj.ptr);
+                        free_cxl_allocation(obj.ptr);
                     }
                     gc_size += obj.size;
                 }
